@@ -54,7 +54,7 @@ jobs:
           if ($LASTEXITCODE) { throw "selftest exited $LASTEXITCODE" }
 
       # The real app, window and WebView2 included, driven over CDP: Node's own fetch and WebSocket, no packages.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
       # Not required yet: on the hosted runner the app starts with a window, but WebView2 ignores the WEBVIEW2_* variables
