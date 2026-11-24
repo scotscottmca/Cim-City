@@ -1,0 +1,117 @@
+name: Site
+
+on:
+  pull_request:
+    paths: ['web/**', 'docs/guide.md', 'docs/privacy.md', 'docs/terms.md', 'docs/live-contract.md', 'tests/**', 'LICENSE', '.github/workflows/site.yml']
+  push:
+    branches: [main]
+    paths: ['web/**', 'docs/guide.md', 'docs/privacy.md', 'docs/terms.md', 'docs/live-contract.md', 'tests/**', 'LICENSE', '.github/workflows/site.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: powershell   # Windows PowerShell 5.1, what colleagues have
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: build.py self-check (missing marker and list mismatches must fail)
+        run: |
+          python web/build.py --self-check
+          if ($LASTEXITCODE) { throw "self-check failed ($LASTEXITCODE)" }
+
+      - name: Build
+        run: |
+          $eol = git ls-files --eol
+          if ($LASTEXITCODE -or -not $eol) { throw 'git ls-files --eol gave no output' }
+          $crlf = $eol | Where-Object { $_ -match '\sw/(crlf|mixed)\s' -and $_ -notmatch '\.cmd$' }
+          if ($crlf) { throw "CRLF checkout: $($crlf -join '; ')" }
+          python web/build.py
+          if ($LASTEXITCODE) { throw "build failed ($LASTEXITCODE)" }
+
+      - name: Parse the dist exporter
+        run: |
+          $bad = 0
+          foreach ($f in 'web\dist\Export-CimCity.ps1') {
+            $errs = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f).Path, [ref]$null, [ref]$errs)
+            "$f : $($errs.Count) parse errors"
+            $errs | ForEach-Object { "  line $($_.Extent.StartLineNumber): $($_.Message)" }
+            $bad += $errs.Count
+          }
+          if ($bad) { throw "$bad parse errors" }
+
+      - name: Built exporter reads Win32_OperatingSystem
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'export.json'
+          powershell -NoProfile -ExecutionPolicy Bypass -File web\dist\Export-CimCity.ps1 -Namespace root\cimv2 -MaxInstances 1 -Path $out
+          if ($LASTEXITCODE) { throw "exporter exited $LASTEXITCODE" }
+          $j = Get-Content $out -Raw | ConvertFrom-Json
+          $os = @(@($j.namespaces)[0].classes) | Where-Object { $_.n -eq 'Win32_OperatingSystem' }
+          if (-not $os) { throw 'Win32_OperatingSystem missing' }
+          if ($os.c -ne 1) { throw "Win32_OperatingSystem c = $($os.c), expected 1" }
+          if (@($os.p).Count -eq 0) { throw 'Win32_OperatingSystem p is empty' }
+          "ok: c = $($os.c), $(@($os.p).Count) properties"
+          # 74: the exporter reads each class shallow, so a parent class can't reach a skip-list subclass. Stand-ins for the
+          # CIM cmdlets record how the one class is read; nothing real is read.
+          $reads = [Collections.ArrayList]@()
+          function Get-CimClass { [pscustomobject]@{ CimClassName = 'CimCity_Parent'; CimSuperClassName = $null; CimClassQualifiers = @{}; CimClassProperties = @(); CimClassMethods = @() } }
+          function Get-CimInstance { param($Namespace, $ClassName, $OperationTimeoutSec, $Filter, [switch]$Shallow) if ($ClassName -eq 'CimCity_Parent') { [void]$reads.Add([bool]$Shallow) } }
+          & web\dist\Export-CimCity.ps1 -Namespace root\fake -Path (Join-Path $env:RUNNER_TEMP 'export-fake.json')
+          if ("$reads" -ne 'True') { throw "the exporter read CimCity_Parent with Shallow = '$reads', expected one read, True" }
+          'ok: the exporter reads a class shallow'
+
+  ubuntu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: pip install playwright==1.65.1
+      - run: python -m playwright install chromium || python -m playwright install chromium || python -m playwright install chromium
+      - run: python3 web/build.py
+      - run: python3 tests/smoke.py
+      - run: python3 tests/live.py
+      - run: python3 tests/zoom.py
+      - run: python3 tests/story.py
+      - run: npm install --prefix /tmp/axe axe-core@4.14.0
+      - run: python3 tests/a11y.py /tmp/axe/node_modules/axe-core/axe.min.js
+
+  # The site serves a script that people run elevated, so it goes out only after both test jobs pass.
+  deploy:
+    needs: [windows, ubuntu]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build (inlines Export-CimCity.ps1 into the page)
+        run: python3 web/build.py
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: web/dist
+      - id: deployment
+        uses: actions/deploy-pages@v4

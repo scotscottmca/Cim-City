@@ -1,0 +1,163 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>CimCity art bake</title>
+<style>html,body{margin:0;background:#000}</style>
+<!-- Bakes Kenney's CC0 kits into the map's sprite sheets. Run by tools/art/bake.mjs, which serves this folder with the
+     kits unpacked in ./kits and saves what window.BAKE returns. three.js comes from a CDN: only this tool uses it, never the page. -->
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+
+// The map's projection: P(i, j, z) = [(i - j) * 20, (i + j) * 10 - z]. Three's X is i, Z is j, Y is up, one unit a tile. A camera
+// at elevation 30 degrees from +i +j gives that 2:1 view: a tile's side spans 20 map units across, a tile of height 24.49 up.
+// S sprite pixels per map unit, so a sprite drawn at 1/S its size lands on the map's own scale.
+const S = 3, K = 20 * S / Math.SQRT1_2, UP = K * Math.cos(Math.PI / 6) / S;   // UP: map units per tile of height (24.49)
+const KIT = { com: 'kits/kenney_city-kit-commercial_2.1', sub: 'kits/kenney_city-kit-suburban_2.0', ind: 'kits/kenney_city-kit-industrial_2.0',
+  road: 'kits/kenney_city-kit-roads_2.2', car: 'kits/kenney_car-kit_3.1', ppl: 'kits/kenney_mini-characters_2.0' };
+const loader = new GLTFLoader(), cache = new Map();
+const load = (kit, name) => { const k = kit + name; if (!cache.has(k)) cache.set(k, loader.loadAsync(`${KIT[kit]}/Models/GLB format/${name}.glb`).then(g => g.scene)); return cache.get(k); };
+const img = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
+
+// Palettes. Kenney colours each kit from one colormap: walls are the grey and white cells, glass the blue ones. A zone repaints
+// the walls; night lights the glass (an emissive map with only the glass in it).
+const WALLS = [[192, 256, 64, 128], [128, 256, 64, 128], [0, 256, 64, 128]];
+const GLASS = { com: [[256, 128, 128, 128]], sub: [[320, 128, 64, 128]], ind: [[64, 0, 64, 128], [256, 384, 64, 128]] };
+const pals = new Map();
+async function palette(kit, zone, glow) {
+  const key = kit + zone + glow; if (pals.has(key)) return pals.get(key);
+  const base = await img(`${KIT[kit]}/Models/GLB format/Textures/colormap.png`), c = document.createElement('canvas'); c.width = base.width; c.height = base.height;
+  const x = c.getContext('2d'); x.drawImage(base, 0, 0); const f = base.width / 512;
+  if (zone) for (const [a, b, w, h] of WALLS) { const g = x.createLinearGradient(0, b * f, 0, (b + h) * f); g.addColorStop(0, new THREE.Color(zone).lerp(new THREE.Color('#fff'), .45).getStyle()); g.addColorStop(1, zone); x.fillStyle = g; x.fillRect(a * f, b * f, w * f, h * f); }
+  if (glow) { x.fillStyle = '#000'; x.fillRect(0, 0, c.width, c.height); for (const [a, b, w, h] of GLASS[kit] || []) { x.fillStyle = '#FFC870'; x.fillRect(a * f, b * f, w * f, h * f); } }
+  const t = new THREE.CanvasTexture(c); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.NearestFilter; pals.set(key, t); return t;
+}
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+const FW = 1400, FH = 1100, OX = FW / 2, OY = 820;   // the frame, and where the ground origin lands in it
+renderer.setPixelRatio(1); renderer.setSize(FW, FH); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.setClearColor(0, 0); renderer.localClippingEnabled = true;
+document.body.append(renderer.domElement);
+const cam = new THREE.OrthographicCamera(-OX / K, (FW - OX) / K, OY / K, -(FH - OY) / K, -100, 200);
+{ const el = Math.PI / 6; cam.position.set(Math.cos(el) * Math.SQRT1_2 * 50, Math.sin(el) * 50, Math.cos(el) * Math.SQRT1_2 * 50); cam.lookAt(0, 0, 0); }
+
+function stage(night) {
+  const sc = new THREE.Scene();
+  sc.add(new THREE.HemisphereLight(night ? '#6f86b8' : '#ffffff', night ? '#1a2230' : '#8a9a7a', night ? .5 : 1.6));
+  if (night) sc.add(new THREE.AmbientLight('#8090c0', .3));
+  const sun = new THREE.DirectionalLight(night ? '#9fb3dd' : '#fff6e8', night ? .45 : 2.2);
+  sun.position.set(-12, 30, 7); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);   // from -i and +j: shadows fall to +i, -j, as the map's do
+  Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 1, far: 80 }); sun.shadow.bias = -.0005; sc.add(sun);
+  const catcher = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.ShadowMaterial({ opacity: night ? .25 : .32 }));
+  catcher.rotation.x = -Math.PI / 2; catcher.receiveShadow = true; sc.add(catcher);
+  return sc;
+}
+// A model scaled to fit (its larger side a footprint of `fit` tiles, or scale s), turned by rot, standing centred on the origin.
+async function model(kit, name, { fit = 0, s = 1, h = 0, rot = 0, zone = '', night = false } = {}) {
+  const src = await load(kit, name), m = kit === 'ppl' ? SkeletonUtils.clone(src) : src.clone(true);
+  m.rotation.y = rot; m.updateMatrixWorld(true);
+  const b = new THREE.Box3().setFromObject(m, true), sz = b.getSize(new THREE.Vector3());
+  const k = h ? h / sz.y : fit ? fit / Math.max(sz.x, sz.z) : s;
+  m.scale.setScalar(k);
+  const map = zone ? await palette(kit, zone, false) : null, glow = night && GLASS[kit] ? await palette(kit, '', true) : null;
+  m.traverse(o => { if (!o.isMesh) return; o.castShadow = o.receiveShadow = true; if (map || glow) { o.material = o.material.clone(); if (map) o.material.map = map; if (glow) { o.material.emissive = new THREE.Color('#fff'); o.material.emissiveMap = glow; o.material.emissiveIntensity = .9; } } });
+  const b2 = new THREE.Box3().setFromObject(m, true), c = b2.getCenter(new THREE.Vector3());
+  m.position.set(-c.x, -b2.min.y, -c.z);
+  return { m, height: b2.max.y - b2.min.y };
+}
+// Render a scene, crop to what was drawn, and give back the crop with the ground origin's place in it.
+const crop = document.createElement('canvas'), cx = crop.getContext('2d', { willReadFrequently: true });
+function shoot(sc) {
+  renderer.render(sc, cam);
+  crop.width = FW; crop.height = FH; cx.clearRect(0, 0, FW, FH); cx.drawImage(renderer.domElement, 0, 0);
+  const d = cx.getImageData(0, 0, FW, FH).data; let x0 = FW, y0 = FH, x1 = -1, y1 = -1;
+  for (let y = 0; y < FH; y++) for (let x = 0; x < FW; x++) if (d[(y * FW + x) * 4 + 3] > 6) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) return null;
+  const w = x1 - x0 + 2, h = y1 - y0 + 2, out = document.createElement('canvas'); out.width = w; out.height = h;
+  out.getContext('2d').drawImage(renderer.domElement, x0 - 1, y0 - 1, w, h, 0, 0, w, h);
+  return { c: out, ax: OX - x0 + 1, ay: OY - y0 + 1 };
+}
+// Shelf packing into one sheet a group.
+function pack(items) {
+  const W = 2048; let x = 0, y = 0, row = 0;
+  items.sort((a, b) => b.c.height - a.c.height);
+  for (const it of items) { if (x + it.c.width > W) { x = 0; y += row + 1; row = 0; } it.x = x; it.y = y; x += it.c.width + 1; row = Math.max(row, it.c.height); }
+  const sheet = document.createElement('canvas'); sheet.width = W; sheet.height = y + row + 1; const g = sheet.getContext('2d');
+  for (const it of items) g.drawImage(it.c, it.x, it.y);
+  return { png: sheet.toDataURL('image/png'), sprites: Object.fromEntries(items.map(it => [it.name, [it.x, it.y, it.c.width, it.c.height, it.ax, it.ay, +(it.hz || 0).toFixed(1)]])) };
+}
+
+const COM = [...'abcdefghijklmn'].map(x => 'building-' + x).concat([...'abcde'].map(x => 'building-skyscraper-' + x));
+const SUB = [...'abcdefghijklmnopqrstu'].map(x => 'building-type-' + x);
+const IND = [...'abcdefghijklmnopqrst'].map(x => 'building-' + x);
+// Walls by zone (ZONES and PAL in web/index.html): CIM grey, Win32 brick and sand, MSFT blue, vendor teal, SMS violet, inventory pink.
+const ZONE = { core: '#A7AEB8', win: '#C9705A', win2: '#E8B77D', msft: '#86AEDD', vend: '#7FB7A9', sms: '#9B7BD6', inv: '#D9608F' };
+// Vehicles: [model, length in tiles]. Heading 0..3 is +i, +j, -i, -j; the kit's cars face +Z (j).
+const VEH = { crew: ['truck-flat', .62], van: ['delivery', .6], sedan: ['sedan', .5], taxi: ['taxi', .5], police: ['police', .52], ambulance: ['ambulance', .62], garbage: ['garbage-truck', .7], suv: ['suv', .52] };
+const ROT = [Math.PI / 2, 0, -Math.PI / 2, Math.PI];
+const PPL = ['character-female-a', 'character-female-b', 'character-male-a', 'character-male-c', 'character-female-d', 'character-male-e', 'character-worker'];
+
+const out = {}, add = (sheet, entry) => (out[sheet] = out[sheet] || []).push(entry);
+async function one(sheet, name, parts, night, hz) {
+  const sc = stage(night); for (const p of parts) sc.add(p);
+  const r = shoot(sc); if (r) add(sheet, { name, ...r, hz });
+}
+const want = new URLSearchParams(location.search).get('only');
+const go = g => !want || want.split(',').includes(g);
+for (const night of [false, true]) {
+  const T = night ? 'night' : 'day';
+  if (go('city')) for (const [z, col] of Object.entries(ZONE)) for (const n of COM) { const { m, height } = await model('com', n, { fit: 1, zone: col, night }); await one(`city-${z}-${T}`, n, [m], night, height * UP); }
+  if (go('sub')) for (const n of SUB) { const { m, height } = await model('sub', n, { fit: 1, night }); await one(`sub-${T}`, n, [m], night, height * UP); }
+  if (go('ind')) for (const n of IND) { const { m, height } = await model('ind', n, { fit: 1, night }); await one(`ind-${T}`, n, [m], night, height * UP); }
+  if (go('veh')) for (const [k, [n, len]] of Object.entries(VEH)) for (let dir = 0; dir < 4; dir++) { const { m } = await model('car', n, { fit: len, rot: ROT[dir], night }); await one(`veh-${T}`, `${k}-${dir}`, [m], night, 0); }
+  if (go('ppl')) for (const n of PPL) for (let dir = 0; dir < 4; dir++) { const { m } = await model('ppl', n, { h: .2, rot: ROT[dir], night }); await one(`ppl-${T}`, `${n.replace('character-', '')}-${dir}`, [m], night, 0); }
+  if (go('site')) { for (let k = 1; k <= 6; k++) await one(`site-${T}`, `lot-${k}`, await lotSite(k, night), night, 0); await one(`site-${T}`, 'yard', await yard(night), night, 0); }
+}
+window.BAKE = Object.fromEntries(Object.entries(out).map(([k, v]) => [k, pack(v)]));
+document.title = 'baked';
+
+// --- the construction sites (no crane): a lot going up in six stages, and the region's yard ---
+function box(w, h, d, x, y, z, col, op = 1) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: col, transparent: op < 1, opacity: op })); m.position.set(x, y + h / 2, z); m.castShadow = op === 1; m.receiveShadow = true; return m; }
+async function rising(parts, ci, cj, w, d, done) {
+  const FH = .245, i0 = ci - w / 2, j0 = cj - d / 2, conc = '#C9C4BA';
+  for (let f = 0; f <= done; f++) parts.push(box(w, .045, d, ci, f * FH, cj, f === done ? '#B9B3A8' : conc));
+  for (let f = 0; f < done; f++) { for (const x of [0, .5, 1]) for (const z of [0, .5, 1]) parts.push(box(.06, FH, .06, i0 + w * x, f * FH, j0 + d * z, conc)); parts.push(box(w * .96, FH * .7, d * .96, ci, f * FH + .04, cj, '#3A3D42')); }
+  const top = done * FH; for (let k = 0; k <= 8; k++) parts.push(box(.015, .12, .015, i0 + .1 + (w - .2) * k / 8, top, j0 + .1, '#B5652E'));
+  const sc = '#9AA0A8', o = .08, H = top + FH * .8;
+  for (let k = 0; k <= 4; k++) parts.push(box(.025, H, .025, i0 + w * k / 4, 0, j0 + d + o, sc), box(.025, H, .025, i0 + w + o, 0, j0 + d * k / 4, sc));
+  for (let f = 1; f * FH <= H; f++) parts.push(box(w + o, .02, .1, ci + o / 2, f * FH - .02, j0 + d + o, '#B08A5A'), box(.1, .02, d + o, i0 + w + o, f * FH - .02, cj + o / 2, '#B08A5A'), box(w, .015, .015, ci, f * FH + .12, j0 + d + o, sc), box(.015, .015, d, i0 + w + o, f * FH + .12, cj, sc));
+  if (done > 1) parts.push(box(w * .55, H * .5, .01, i0 + w * .3, H * .45, j0 + d + o + .02, '#2E7D5B', .55), box(.01, H * .5, d * .5, i0 + w + o + .02, H * .45, j0 + d * .65, '#2E7D5B', .55));
+  return top;
+}
+async function at(kit, name, i, j, opt) { const { m } = await model(kit, name, opt); m.position.x += i; m.position.z += j; m.position.y += opt.y || 0; return m; }
+async function fence(parts, i0, j0, w, d, gate, night) {
+  for (let i = 0; i < w - .01; i += .38) { parts.push(await at('road', 'construction-fence', i0 + i + .19, j0, { rot: Math.PI / 2, night })); if (gate == null || Math.abs(i0 + i + .19 - gate) > .5) parts.push(await at('road', 'construction-fence', i0 + i + .19, j0 + d, { rot: Math.PI / 2, night })); }
+  for (let j = 0; j < d - .01; j += .38) parts.push(await at('road', 'construction-fence', i0, j0 + j + .19, { night }), await at('road', 'construction-fence', i0 + w, j0 + j + .19, { night }));
+}
+// A lot (2 x 2 tiles round the origin) going up: k of six stages. The frame rises a floor a stage, from the slab.
+async function lotSite(k, night) {
+  const parts = [box(1.9, .02, 1.9, 0, 0, 0, '#A89A7E')];
+  await fence(parts, -.95, -.95, 1.9, 1.9, .5, night);
+  const top = await rising(parts, -.1, -.1, 1.3, 1.3, k);
+  parts.push(box(.3, .05, .3, .6, 0, -.6, '#B08A5A'), box(.26, .16, .26, .6, .05, -.6, '#A9A49A'));
+  parts.push(await at('ppl', 'character-worker', .55, .5, { h: .2, rot: 1, night }), await at('ppl', 'character-worker', 0, -.2, { h: .2, rot: 2.5, night, y: top + .045 }));
+  return parts;
+}
+// The yard, 8 x 6 tiles with its corner (i, j) at the origin's -4, -3: plant, materials, crews, a building going up.
+async function yard(night) {
+  const p = [], w = 8, d = 6, X = -4, Z = -3; p.push(box(w, .02, d, 0, 0, 0, '#A89A7E'));
+  await fence(p, X, Z, w, d, X + 6.3, night);
+  await rising(p, X + 2.3, Z + 2.4, 2.2, 2, 3);
+  const put = async (kit, n, i, j, o = {}) => p.push(await at(kit, n, X + i, Z + j, { night, ...o }));
+  await put('car', 'tractor-shovel', 5.1, 3.4, { fit: .55, rot: -1.2 }); await put('car', 'truck', 4.7, 5.1, { fit: .65, rot: Math.PI / 2 }); await put('car', 'truck-flat', 6.5, 4.4, { fit: .62, rot: Math.PI }); await put('car', 'delivery-flat', 7.1, 2.8, { fit: .6, rot: Math.PI });
+  await put('ind', 'shipping-container-a', 6.9, .7, { fit: 1.3, rot: Math.PI / 2 }); await put('ind', 'shipping-container-c', 6.9, 1.4, { fit: 1.3, rot: Math.PI / 2 });
+  await put('road', 'dumpster', 5.2, .6);
+  for (const [x, z, c] of [[4.4, .6, '#A9A49A'], [4.8, .6, '#A9A49A'], [4.4, 1, '#C8553D'], [4.8, 1, '#E8E1D0'], [3.9, 4.7, '#A9A49A']]) p.push(box(.3, .05, .3, X + x, 0, Z + z, '#B08A5A'), box(.26, .16, .26, X + x, .05, Z + z, c));
+  for (const [i, j] of [[.6, .6], [7.4, 5.4], [.6, 5.4]]) await put('road', 'construction-light', i, j);
+  for (const [i, j] of [[1.2, 4.3], [2.1, 4.3], [3, 4.3]]) await put('road', 'construction-barrier', i, j, { rot: Math.PI / 2 });
+  for (const [i, j, r] of [[4.4, 2, 1], [3.7, 5.3, 4], [6, 3, 2], [5.7, 1.4, 5], [1, 3.6, 0]]) await put('ppl', 'character-worker', i, j, { h: .2, rot: r });
+  for (const [i, j] of [[5.8, 5.7], [6.8, 5.7]]) await put('road', 'construction-cone', i, j);
+  return p;
+}
+</script>

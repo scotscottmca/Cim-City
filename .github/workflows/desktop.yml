@@ -1,0 +1,120 @@
+name: Desktop
+
+on:
+  pull_request:
+    paths: ['desktop/**', 'web/**', 'tests/desktop.mjs', '.github/workflows/desktop.yml']
+  push:
+    branches: [main]
+    paths: ['desktop/**', 'web/**', 'tests/desktop.mjs', '.github/workflows/desktop.yml']
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      HAS_CERT: ${{ secrets.WINDOWS_CERT_PFX != '' }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build the page
+        run: |
+          python web/build.py --self-check   # also: the classes never read by key match CimShared.ps1
+          if ($LASTEXITCODE) { throw "build.py --self-check failed ($LASTEXITCODE)" }
+          python web/build.py
+          if ($LASTEXITCODE) { throw "build.py failed ($LASTEXITCODE)" }
+
+      # win-x64 only: no runner or device runs a win-arm64 build, so none is published. The project still builds one (-r win-arm64).
+      - name: Publish win-x64 (self-contained single exe + web\)
+        run: |
+          # The version: the tag on a release build (v1.1.0 gives 1.1.0; one v, then a digit, as in build.py), else <Version>
+          # in the csproj. The commit follows a + in both.
+          $version = @("-p:SourceRevisionId=$env:GITHUB_SHA") + @(if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cmatch '^v(\d.*)$') { "-p:Version=$($Matches[1])" })
+          dotnet publish desktop/CimCity.Desktop -c Release -r win-x64 -o out/win-x64 @version
+          if ($LASTEXITCODE) { throw "publish win-x64 failed ($LASTEXITCODE)" }
+          if (-not (Test-Path out/win-x64/web/learn/index.html)) { throw 'web/learn/index.html missing next to the exe' }
+
+      - name: Selftest (live bridge handler against this runner's CIM)
+        run: |
+          # The way users run it: selftest.cmd waits for the windowed exe and returns its exit code.
+          & out/win-x64/selftest.cmd
+          if ($LASTEXITCODE) { throw "selftest exited $LASTEXITCODE" }
+
+      # The real app, window and WebView2 included, driven over CDP: Node's own fetch and WebSocket, no packages.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      # Not required yet: on the hosted runner the app starts with a window, but WebView2 ignores the WEBVIEW2_* variables
+      # that open the debugging port, unlike on a real machine. Its log says why when it fails.
+      - name: Drive the app over CDP (tests/desktop.mjs)
+        continue-on-error: true
+        run: |
+          node tests/desktop.mjs --exe out/win-x64/CimCity.Desktop.exe
+          if ($LASTEXITCODE) { throw "tests/desktop.mjs exited $LASTEXITCODE" }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: desktop-test
+          path: tests/out/desktop*
+
+      # Runs only when the signing secrets exist; without them the zips are unsigned.
+      - name: Sign (Authenticode)
+        env:
+          CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}
+          CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        if: env.HAS_CERT == 'true' && github.event_name == 'push'
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP 'cert.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT_PFX))
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1
+          try {
+            & $signtool.FullName sign /f $pfx /p $env:CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 out/win-x64/CimCity.Desktop.exe
+            if ($LASTEXITCODE) { throw "signtool failed ($LASTEXITCODE)" }
+          } finally { Remove-Item $pfx }
+
+      - name: Zip
+        run: |
+          Compress-Archive -Path out/win-x64/* -DestinationPath CimCity-win-x64.zip
+          # The license files the docs promise must be in the zip itself: the MIT license that docs/terms.md says comes
+          # with the code, and the SIL Open Font License of each of the three fonts (DESIGN.md).
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path CimCity-win-x64.zip).Path)
+          try { $names = @($zip.Entries.FullName -replace '\\', '/') } finally { $zip.Dispose() }
+          # Listed so the log shows what the publish output has: it is not known to hold a .NET or WebView2 notice file.
+          'License and notice files in the zip:'; $names -match 'licen[sc]e|notice|OFL-'
+          $missing = @('web/LICENSE.txt', 'web/brand/fonts/OFL-Bricolage-Grotesque.txt', 'web/brand/fonts/OFL-IBM-Plex-Sans.txt',
+                       'web/brand/fonts/OFL-IBM-Plex-Mono.txt' | Where-Object { $names -notcontains $_ })
+          if ($missing) { throw "license files missing from the zip: $($missing -join ', ')" }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: CimCity-zips
+          path: CimCity-*.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: CimCity-zips
+      - run: gh release create "$GITHUB_REF_NAME" CimCity-win-x64.zip --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

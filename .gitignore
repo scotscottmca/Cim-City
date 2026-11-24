@@ -1,0 +1,14 @@
+web/dist/
+tests/out/
+__pycache__/
+cimcity-*.json
+desktop/**/bin/
+desktop/**/obj/
+
+# Kenney kits downloaded by tools/art/bake.mjs
+tools/art/kits/
+
+# Local tool state
+.claude/
+.impeccable/
+.superpowers/

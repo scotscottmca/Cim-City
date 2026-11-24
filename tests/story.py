@@ -1,0 +1,249 @@
+# change on the map as a story, on the sample city with made-up events (no host): a class is created and a crew builds
+# it in a spare lot, residents move in, a full estate shrinks its new lots, a deleted class is boarded up then demolished, one
+# van for a burst, floors rise under a crane. Nothing that was in the layout ever moves. Screenshots go to tests/out/story-*.png.
+import sys, pathlib, http.server, threading, functools
+from playwright.sync_api import sync_playwright
+from live import watch
+
+root = pathlib.Path(__file__).parent.parent / 'web' / 'dist'
+out = pathlib.Path(__file__).parent / 'out'; out.mkdir(exist_ok=True)
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a): pass
+srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(root)))
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+BASE = f'http://127.0.0.1:{srv.server_address[1]}'
+fails, passed = [], [0]
+def check(name, cond):
+    if cond: passed[0] += 1; print('PASS', name)
+    else: fails.append(name); print('FAIL', name)
+
+LOAD = "typeof M !== 'undefined' && M && M.painted > 0"
+# Where every building that is in the layout stands, as text.
+SNAP = "M.blds.filter(b => !b.lot).map(b => [b.c.n, b.i0, b.i1, b.j0, b.j1].join(',')).join(';')"
+FOCUS = "(() => { const y = M.yard, [x, yy] = P(y.i + y.w / 2, y.j + y.d / 2); vb.w = 900; vb.h = vb.w * innerHeight / innerWidth; vb.x = x - vb.w / 2; vb.y = yy - vb.h / 2; setVB(); })()"
+# the region's one yard stands apart: YARD_GAP clear of every town (the newest too).
+APART = "M.towns.every(t => M.yard.i0 >= t.i1 + YARD_GAP || M.yard.i1 <= t.i0 - YARD_GAP || M.yard.j0 >= t.j1 + YARD_GAP || M.yard.j1 <= t.j0 - YARD_GAP)"
+
+def page(br, **kw):
+    ctx = br.new_context(viewport={'width': 1280, 'height': 800}, **kw)
+    pg = ctx.new_page(); pg.on('pageerror', lambda e: fails.append('pageerror: ' + str(e)))
+    pg.goto(BASE + '/learn/cim/'); pg.wait_for_function(LOAD, timeout=15000); pg.wait_for_timeout(300)
+    return pg
+
+with sync_playwright() as p:
+    br = p.chromium.launch(); watch(br, fails)
+    pg = page(br)
+    ns = pg.evaluate('D.namespaces[0].name')
+    # --- the layout reserves spare lots and a yard ---
+    lots = pg.evaluate("M.districts.map(d => [d.spare, d.used])")
+    check('layout: every estate has at least 15% spare lots, and at least 3', all(s >= max(3, -(-u * 15 // 100)) for s, u in lots))
+    FD = """(() => { const c = (n, ext = '') => ({ n, chain: [{ n }], external: ext, kids: [], p: [] });
+      const cls = [...Array.from({ length: 234 }, (_, k) => c('MSFT_NetThing' + k)), ...Array.from({ length: 60 }, (_, k) => c('CIM_Policy' + k)),
+        ...Array.from({ length: 19 }, (_, k) => c('MSFT_Printer' + k)), ...['CIM_InstCreation', 'CIM_InstDeletion'].map(n => c(n, '__InstanceOperationEvent'))];
+      return estatesOf({ name: 'root\\\\StandardCimv2' }, cls).map(e => [e.name, e.cls.length, !!e.radio, !!e.whole]); })()"""
+    q = pg.evaluate(FD)
+    check('quarters: a 315-class town splits; every quarter has 20+ classes; no name twice (%s)' % q, len(q) >= 2 and all(n >= 20 for _, n, _, _ in q) and len({x[0] for x in q}) == len(q) and sum(x[1] for x in q) == 315)
+    check('quarters: a 59-class town stays whole, under its own name', pg.evaluate("(() => { const e = estatesOf({ name: 'root\\\\Small' }, Array.from({ length: 59 }, (_, k) => ({ n: 'MSFT_A' + k, chain: [], external: '' }))); return e.length === 1 && e[0].whole; })()"))
+    check('quarters: a 60-class town of one family stays whole, under its own name', pg.evaluate("(() => { const e = estatesOf({ name: 'root\\\\Small' }, Array.from({ length: 60 }, (_, k) => ({ n: 'MSFT_A' + k, chain: [], external: '' }))); return e.length === 1 && e[0].whole && e[0].name === townName('root\\\\Small'); })()"))
+    ROWS = """(() => { const bad = [];
+      for (const r of M.rows) { const bs = M.blds.filter(b => b.d === r.d && b.rowJ === r.j && !b.lot), st = new Set(bs.map(b => b.s));
+        if (!r.close && st.size > 1) bad.push('two streets ' + r.j); if (r.close && bs.length > 8) bad.push('big close');
+        if (r.i0 !== r.d.i0 || r.i1 > r.d.i1) bad.push('extent'); }
+      for (const d of M.districts) { const sq = M.squares.filter(s => s.d === d); if (sq.length !== 1 || sq[0].j0 !== d.j0) bad.push('square ' + d.name); }
+      for (const b of M.blds) if (M.rows.some(r => r.d === b.d && b.j0 < r.j + 1 && b.j1 > r.j && b.i0 < r.i1 && b.i1 > r.i0)) bad.push('lot under road ' + b.c.n);
+      return bad; })()"""
+    check('quarters: one street a row, closes of 8 at most, a square at each head, no lot under a road (%s)' % pg.evaluate(ROWS)[:3], pg.evaluate(ROWS) == [])
+    check('quarters: every row has a zebra where it meets the avenue', pg.evaluate("M.rows.every(r => M.cross.some(c => c.mouth && c.d === r.d && c.j === r.j))"))
+    check('quarters: two classes with the same name (a bad import) get a lot each', pg.evaluate("""(() => { const c = n => ({ n, chain: [{ n: 'R' }, { n }], external: '', kids: [], p: [] }), a = c('X_A'), b = c('X_A');
+      const p = makeParcel({ name: 'root\\\\T' }, [a, b, c('X_B'), c('X_C')], 'T', 'city', true); return String(p.lots.get(a)) !== String(p.lots.get(b)); })()"""))
+    check('quarters: a town of one family too big for one quarter is cut into quarters', pg.evaluate("""estatesOf({ name: 'root\\\\N' }, Array.from({ length: 500 }, (_, k) => ({ n: 'MSFT_NetAdapterX' + k, chain: [{ n: 'MSFT_NetAdapterX' + k }], external: '', kids: [], p: [] }))).length >= 3"""))
+    check('quarters: one landmark rule (ties to the first name), the same in the layout and the flag', pg.evaluate("landmarkOf([{ n: 'B', kids: [1] }, { n: 'A', kids: [1] }]).n === 'A'") and pg.evaluate("M.districts.every(d => { const bs = M.blds.filter(b => b.d === d && !b.gone); return bs.length < 6 || bs.find(b => b.lm).c === landmarkOf(bs.map(b => b.c)); })"))
+    check('quarters: a crossing knows its row, and an empty spare row has one with no buildings (drawn as park, no zebra)', pg.evaluate("M.lc.filter(o => o.zebra).every(o => o.row && M.rows.includes(o.row)) && M.lc.some(o => o.zebra && !(o.row.d.rowN && o.row.d.rowN[o.row.j]))"))
+    check('see-through: selecting a building behind others fades just those in front (painted later, outlines overlapping); deselecting restores them', pg.evaluate("""(() => { const b = M.blds.filter(b => !b.gone).map(b => [b, frontOf(b).size]).sort((x, y) => y[1] - x[1])[0][0];
+      selectBuilding(b); const f = M.front, ok = f && f.size > 0 && [...f].every(x => M.items.indexOf(x.it) > M.items.indexOf(b.it)) && !f.has(b) && overlap(silhouette(b), silhouette([...f][0]));
+      sel = null; markSel(null); return ok && M.front === null; })()"""))
+    check('cab: a taxi rank on open ground, clear of every town and the yard, with a road of its own', pg.evaluate("""(r => r && r.road && r.road.pts.length > 1 && [...M.towns, M.yard].every(o => r.i0 >= o.i1 || r.i1 <= o.i0 || r.j0 >= o.j1 || r.j1 <= o.j0) && M.items.some(o => o.rank))(M.rank)"""))
+    CAB = """(() => { const b = M.blds.find(b => b.c.n === 'Win32_Processor'), p = cabPlan(b), st = routeStops(b), eq = (u, v) => Math.abs(u[0] - v[0]) < .01 && Math.abs(u[1] - v[1]) < .01;
+      const r = M.rank.road.pts, gate = r[r.length - 1];
+      return p.at.length === st.length && p.at.every((k, n) => eq(p.pts[k], P(...st[n].front)) && (!n || k > p.at[n - 1])) && eq(p.pts[0], P(...gate)) && p.at[p.at.length - 1] === p.pts.length - 1; })()"""
+    check('cab: it drives from the rank to the first stop (the ultimate parent), then through every stop in order, ending at the class', pg.evaluate(CAB))
+    CTL = """(() => { const b = M.blds.find(b => b.c.n === 'Win32_Processor'); showRoute(b); const out = [!!side.querySelector('#cab [data-act=cab]')];
+      callCab(sel); out.push(!!cab && !!side.querySelector('#cab [data-act=cab-pause]'));
+      cabNext(); out.push(cab.next === 1 && cab.cur === routeStops(b)[0] && side.querySelector('ol.dir li.here') !== null);
+      cabPause(); out.push(cab.paused && /Resume/.test(side.querySelector('[data-act=cab-pause]').textContent));
+      cabRate(1); out.push(cab.rate === 2); cabRate(-1); cabRate(-1); cabRate(-1); out.push(cab.rate === .5 && side.querySelector('[data-act=cab-slow]').disabled);
+      endRide(); out.push(cab === null && !!side.querySelector('#cab [data-act=cab]') && !side.querySelector('ol.dir li.here'));
+      home(); anim++; setVB(); return out; })()"""   # anim++: stop the view the cab set flying, so the scenes after start still
+    check('cab: call, next stop (lights its line), pause and resume, slower and faster within limits, end ride', pg.evaluate(CTL) == [True] * 7)
+    check('quarters: neighbourhood names never end in Close or Square', pg.evaluate("LOTS.every(n => !/ (Close|Square)$/.test(n))"))
+    LONG = """(() => { const c = (n, base) => ({ n, chain: [{ n: 'R' }, { n: 'M' }, { n: base }, { n }], external: '', kids: [], p: [] });
+      const p = makeParcel({ name: 'root\\\\T' }, [...Array.from({ length: 40 }, (_, k) => c('X_Long' + k, 'X_Base')), ...Array.from({ length: 5 }, (_, k) => c('X_Ab' + k, 'X_B' + k))], 'T', 'city', true);
+      const p2 = makeParcel({ name: 'root\\\\T' }, Array.from({ length: 12 }, (_, k) => c('X_Ab' + k, 'X_B' + k)), 'T', 'city', true);
+      const ok = q => { const seen = new Set(); for (const [i, j] of [...q.lots.values(), ...q.spareLots]) { const k = i + ',' + j; if (seen.has(k) || j % 3 || j < 3 || i >= q.w || j >= q.d) return false; seen.add(k); } return true; };
+      return [p.bands.filter(b => b.kind === 'street').length >= 2, ok(p), p2.bands.every(b => b.kind !== 'street'), ok(p2), p.spare >= 3]; })()"""
+    check('quarters: a long street takes rows of its own, a quarter of only closes lines up (%s)' % pg.evaluate(LONG), all(pg.evaluate(LONG)))
+    check('quarters: a close road stops at its turning head (no curb past it)', pg.evaluate("M.rows.some(r => r.close) && M.rows.filter(r => r.close).every(r => !M.curbs.some(o => o.row === r && o.i >= r.i1) && M.curbs.some(o => o.row === r && o.i === r.i1 - 1 && o.j === r.j - 2))"))
+    check('quarters: lamps only along a row', pg.evaluate("M.trees.filter(t => t.lamp).every(t => M.rows.some(r => Math.abs(t.j - (r.j - .08)) < .01 && t.i >= r.i0 - .01 && t.i <= r.i1 + .01))"))
+    check('quarters: radio masts stand on their square', pg.evaluate("M.districts.every(d => (([i, j], s) => i >= s.i0 && i <= s.i1 && j >= s.j0 && j <= s.j1)(mastOf(d), M.squares.find(s => s.d === d))) && M.masts.every(([i, j]) => M.squares.some(s => i >= s.i0 && i <= s.i1 && j >= s.j0 && j <= s.j1))"))
+    check('labels: no street name is cut short; every line fits its row', pg.evaluate("M.labels.length > 0 && M.labels.every(l => l.lines.every(t => !t.endsWith('…')) && l.lines.join('').length >= 3)") and pg.evaluate("M.labels.every(l => { const r = M.rows.find(r => r.d === l.d && r.j === l.j); return !r || l.lines.every(t => t.length * .228 * l.fs / 8.5 <= r.i1 - r.i0); })"))
+    check('labels: a very long one-word name wraps into lines that each fit, none lost', pg.evaluate("(n => { const l = wrapName(n, 3.4, 6); return l.length > 1 && l.join('').replace(/ /g, '') === n.replace(/ /g, '') && l.every(t => t.length * .228 * 6 / 8.5 <= 3.4); })('MSFT_NetAdapterEncapsulatedPacketTaskOffloadCapabilities Close')") and pg.evaluate("wrapName('Win32 Close', 20, 8.5)") == ['Win32 Close'] and pg.evaluate("wrapName('MSFT_NetAdapterRss St.', 2.5, 6)") == ['MSFT_NetAdapter', 'Rss St.'])
+    FILL = "M.districts.map(d => { const b = d.bands.filter(b => b.kind === 'street' || b.kind === 'close'); return [d.name, b.reduce((a, x) => a + x.n, 0) / (b.length * d.wl)]; })"
+    check('quarters: rows are mostly houses, 60%% at least in every quarter (%s)' % [x for x in pg.evaluate(FILL) if x[1] < .6], all(f >= .6 for _, f in pg.evaluate(FILL)))
+    check('quarters: a quarter of short streets is not a sliver (at least half of square wide)', pg.evaluate("(() => { const c = (n, base) => ({ n, chain: [{ n: 'R' }, { n: 'M' }, { n: base }, { n }], external: '', kids: [], p: [] }); const p = makeParcel({ name: 'root\\\\T' }, Array.from({ length: 300 }, (_, k) => c('X_Q' + k, 'X_B' + (k >> 2))), 'T', 'city', true); return p.wl >= 10; })()"))
+    check('quarters: a class added live goes to the quarter of its family, not by alphabet', pg.evaluate("(() => { const c = n => ({ n, chain: [{ n }], external: '', kids: [], p: [], as: false }); const T = makeTown({ name: 'root\\\\Fam', classes: [...Array.from({ length: 150 }, (_, k) => c(String.fromCharCode(65 + k % 26) + 'v' + k + '_Q' + k)), ...Array.from({ length: 100 }, (_, k) => c('Acme_WidgetThing' + k))] }); const has = d => d.streets.some(s => s.cls.some(x => x.n.startsWith('Acme_'))); return T.estates.length === 2 && ['Acme_WidgetZebra', 'Acme_WidgetAAA'].every(n => has(estatesFor(T, c(n))[0])); })()"))
+    check('labels: one name a street or close, on its first row (no name stacked down a 1-house row)', pg.evaluate("M.labels.length === new Set(M.rows.filter(r => r.close || r.s).map(r => r.close || r.s)).size && M.labels.every(l => l.lines.length <= 3)"))
+    check('quarters: family and close keys', pg.evaluate("[familyKey('MSFT_NetAdapterRssElementSetting'), closeKey('MSFT_NetAdapterRssElementSetting'), familyKey('CIM_PolicySet'), familyKey('Win32_Process'), familyKey('EventTrace'), closeKey('Prov03_Ev2'), familyKey('__Something')]") == ['MSFT_Net', 'MSFT_NetAdapter', 'CIM_Policy', 'Win32_Process', 'EventTrace', 'Prov03_Ev2', '__Something'])
+    check('layout: one construction yard for the region, apart from every town, none in an estate', pg.evaluate('M.yards.length === 1 && M.yards[0] === M.yard && !M.districts.some(d => d.yard) && ' + APART))
+    check('layout: the yard has a road of its own to a town, not counted among the roads between towns', pg.evaluate('!!M.yardRoad && M.yardRoad.a === M.yard.town && M.yardRoad.b === M.yard && !M.roads.includes(M.yardRoad)'))
+    check('layout: Kenney curbs line the roads, never an estate lot or the yard', pg.evaluate("M.curbs.length > 0 && M.curbs.every(o => !M.yards.some(y => o.i >= y.i0 && o.i < y.i1 && o.j >= y.j0 && o.j < y.j1) && (o.row || M.cross.some(c => o.i >= c.i - 1 && o.i < c.i + 1 && o.j === c.j) ||!M.districts.some(d => o.i >= d.i0 && o.i < d.i1 && o.j >= d.j0 && o.j < d.j1)))"))
+    pg.evaluate(FOCUS); pg.wait_for_timeout(300); pg.screenshot(path=str(out / 'story-0-yard.png'))
+    # --- a class is created: a crew builds it ---
+    pg.evaluate('listClasses()')   # the search list exists once something has asked for it; a new class is added to it
+    before = pg.evaluate(SNAP); n0 = pg.evaluate('M.blds.length')
+    pg.evaluate("demo.create(D.namespaces[0].name, 'Win32_DemoOne', 'Win32_Service')")
+    pg.wait_for_timeout(150)
+    check('create: a building was added, not inserted', pg.evaluate('M.blds.length') == n0 + 1 and pg.evaluate("M.by.has(D.namespaces[0].name + '|Win32_DemoOne')"))
+    check('create: it stands in a spare lot, which is no park any more', pg.evaluate("(b => !!b.lot && !M.lc.some(o => o.park && o.at[0] === b.lot[0] && o.at[1] === b.lot[1]))(M.by.get(D.namespaces[0].name + '|Win32_DemoOne'))"))
+    check('create: the crew is on the road', pg.evaluate("document.querySelectorAll('#life g').length") >= 1 and pg.evaluate("crewN") == 1)
+    check('create: the crew starts at the yard and ends at the building', pg.evaluate("(b => { const p = crewPath(b), y = P(...M.yardRoad.pts[M.yardRoad.pts.length - 1]), f = P(...b.front); return p[0][0] === y[0] && p[0][1] === y[1] && p[p.length - 1][0] === f[0] && p[p.length - 1][1] === f[1]; })(M.by.get(D.namespaces[0].name + '|Win32_DemoOne'))"))
+    check('create: it is said in the live region', 'New building in' in pg.text_content('#liveSay') and 'Win32_DemoOne' in pg.text_content('#liveSay'))
+    pg.wait_for_timeout(500); pg.screenshot(path=str(out / 'story-1-crew.png'))
+    pg.wait_for_function("(b => b.frame && b.h > 0)(M.by.get(D.namespaces[0].name + '|Win32_DemoOne'))", timeout=10000)
+    check('create: it goes up as a building site, no crane', not pg.evaluate("document.querySelector('#life path[stroke=\"#E8A33D\"]')"))
+    pg.screenshot(path=str(out / 'story-1b-frame.png'))
+    pg.wait_for_function("(b => b.h === b.fl * FL && !b.rising)(M.by.get(D.namespaces[0].name + '|Win32_DemoOne'))", timeout=10000)
+    pg.screenshot(path=str(out / 'story-2-built.png'))
+    check('create: it rose to its full height, with its windows', pg.evaluate("!M.by.get(D.namespaces[0].name + '|Win32_DemoOne').frame"))
+    pg.wait_for_function("crewN === 0", timeout=10000)
+    check('create: then the crew drove home to the yard', pg.evaluate("document.querySelectorAll('#life > g:not(.walker)').length") == 0)
+    check('create: no building of the layout moved', pg.evaluate(SNAP) == before)
+    check('create: the animation layer is aria-hidden', pg.get_attribute('#life', 'aria-hidden') == 'true')
+    check('create: it is in the side lists and the search list', pg.evaluate("M.blds.filter(b => b.d.ns.name === D.namespaces[0].name).some(b => b.c.n === 'Win32_DemoOne')") and 'Win32_DemoOne' in pg.evaluate("document.querySelector('#classList').innerHTML"))
+    check('create: a click finds it', pg.evaluate("(b => { const [x, y] = P((b.i0 + b.i1) / 2, (b.j0 + b.j1) / 2, b.h / 2); return hitBld(x, y) === b; })(M.by.get(D.namespaces[0].name + '|Win32_DemoOne'))"))
+    # --- a full estate shrinks its new lots: up to four share a lot, nobody overlaps ---
+    spare = pg.evaluate("M.towns.find(t => t.ns.name === D.namespaces[0].name).estates.reduce((a, d) => a + d.slots.length, 0)")   # every quarter of the town: a full one spills into the next
+    pg.evaluate("window.__lifeOff = document.body.classList.remove('life')")   # no animations: the lots fill at once
+    pg.evaluate("(spare => { for (let k = 0; k < spare * 4 + 3; k++) demo.create(D.namespaces[0].name, 'Win32_Fill' + k, 'Win32_Service'); })(%d)" % spare)
+    pg.wait_for_timeout(400)
+    r = pg.evaluate("""(() => { const d = M.towns.find(t => t.ns.name === D.namespaces[0].name).estates[0], big = d.slots.map(g => g.length);
+      const boxes = M.blds.filter(b => b.lot && !b.gone && b.d === d), bad = [];
+      for (let a = 0; a < boxes.length; a++) for (let c = a + 1; c < boxes.length; c++) { const x = boxes[a], y = boxes[c]; if (x.i0 < y.i1 && y.i0 < x.i1 && x.j0 < y.j1 && y.j0 < x.j1) bad.push(x.c.n + '/' + y.c.n); }
+      return { big, bad, small: boxes.filter(b => b.i1 - b.i0 < 1).length, total: boxes.length, max: Math.max(...big) }; })()""")
+    check('shrink: no lot holds more than four buildings (%s)' % r['max'], r['max'] <= 4)
+    check('shrink: buildings that share a lot do not overlap (%s)' % r['bad'][:3], not r['bad'])
+    check('shrink: shared lots hold smaller buildings (%d of %d)' % (r['small'], r['total']), r['small'] >= 2)
+    check('shrink: still no building of the layout moved', pg.evaluate(SNAP) == before)
+    pg.evaluate(FOCUS); pg.wait_for_timeout(500); pg.screenshot(path=str(out / 'story-3-shrunk.png'))
+    # --- nothing left: a site marker and a line, no crash ---
+    pg.evaluate("demo.create(D.namespaces[0].name, 'Win32_NoRoom', 'Win32_Service')"); pg.wait_for_timeout(200)
+    full = pg.evaluate("M.by.has(D.namespaces[0].name + '|Win32_NoRoom')")
+    check('full: a class that finds no lot gets no building', not full)
+    check('full: the line says the city has to load again', 'next time the city loads' in pg.text_content('#liveSay'))
+    # --- boarded up, then demolished; the lot is empty (a park) and nothing moves ---
+    pg.evaluate("window.__d = M.by.get(D.namespaces[0].name + '|Win32_Fill0'); demo.remove(D.namespaces[0].name, 'Win32_Fill0')")
+    pg.wait_for_timeout(200)
+    check('delete: the building is boarded up first', pg.evaluate('!!__d.boarded && !__d.gone') and 'boarded up' in pg.text_content('#liveSay'))
+    pg.screenshot(path=str(out / 'story-4-boarded.png'))
+    pg.wait_for_function('__d.gone', timeout=8000)
+    check('delete: then demolished, and a click goes through it', pg.evaluate("(b => { const [x, y] = P((b.i0 + b.i1) / 2, (b.j0 + b.j1) / 2, b.h / 2); return hitBld(x, y) !== b; })(__d)") and 'demolished' in pg.text_content('#liveSay'))
+    check('delete: still no building of the layout moved', pg.evaluate(SNAP) == before)
+    # --- the street at the bottom of a building has traffic ---
+    pg.evaluate("(b => { selectBuilding(b); openInterior(b); })(M.blds.find(b => b.c.n === 'Win32_Process') || M.blds[0])"); pg.wait_for_timeout(300)
+    cars = pg.evaluate("[...document.querySelectorAll('#interior .street-line i')].map(i => getComputedStyle(i).animationName + ':' + Math.round(i.getBoundingClientRect().width))")
+    check('street: four cars drive on the street at the bottom of a building %s' % cars, len(cars) == 4 and all(c.startswith('drive:') for c in cars))
+    pg.screenshot(path=str(out / 'story-5a-street.png'))
+    pg.evaluate("closeInterior()")
+    # --- a class made again (a MOF recompile deletes and makes it): the boards come down, or a new building stands ---
+    pg.evaluate("document.body.classList.remove('life')")
+    pg.evaluate("demo.create(D.namespaces[0].name, 'Win32_Recompile', 'Win32_Service')")
+    pg.evaluate("demo.remove(D.namespaces[0].name, 'Win32_Recompile')"); pg.wait_for_timeout(100)
+    boarded = pg.evaluate("!!M.by.get(D.namespaces[0].name + '|Win32_Recompile').boarded")
+    pg.evaluate("demo.create(D.namespaces[0].name, 'Win32_Recompile', 'Win32_Service')"); pg.wait_for_timeout(100)
+    check('recompile: deleted and made again before the demolition, the building opens again', boarded and pg.evaluate("(b => !b.boarded && !b.c.gone && !b.gone)(M.by.get(D.namespaces[0].name + '|Win32_Recompile'))") and 'is back' in pg.text_content('#liveSay'))
+    pg.evaluate("demo.remove(D.namespaces[0].name, 'Win32_Recompile')"); pg.wait_for_function("M.blds.some(b => b.c.n === 'Win32_Recompile' && b.gone)", timeout=8000)
+    n1 = pg.evaluate('M.blds.length')
+    pg.evaluate("demo.create(D.namespaces[0].name, 'Win32_Recompile', 'Win32_Service')"); pg.wait_for_timeout(100)
+    check('recompile: made again after the demolition, a new building stands in its place', pg.evaluate('M.blds.length') == n1 + 1 and pg.evaluate("(b => !b.gone && !b.boarded)(M.by.get(D.namespaces[0].name + '|Win32_Recompile'))"))
+    pg.evaluate("document.body.classList.add('life')")
+    # --- floors under a crane: a count that grows adds its floors one at a time ---
+    pg.evaluate("window.__g = M.blds.find(b => !b.c.a && !b.c.as && b.c.c >= 1 && b.c.c < 10 && !b.gone)"); fl0 = pg.evaluate('__g.fl')
+    pg.evaluate("document.body.classList.add('life')")
+    pg.evaluate("(b => { const [x, y] = P((b.i0 + b.i1) / 2, (b.j0 + b.j1) / 2); vb.w = 900; vb.h = vb.w * innerHeight / innerWidth; vb.x = x - vb.w / 2; vb.y = y - vb.h / 2; setVB(); })(__g)")
+    pg.evaluate("demo.grow(__g, 20000)"); pg.wait_for_timeout(500)
+    check('crane: the floors go up one at a time', pg.evaluate("__g.rising && __g.h < __g.fl * FL"))
+    pg.screenshot(path=str(out / 'story-5b-crane.png'))
+    pg.wait_for_function('!__g.rising', timeout=10000)
+    check('crane: it ends at the new height, the crane is gone, and the floors are said (%d to %d)' % (fl0, pg.evaluate('__g.fl')), pg.evaluate("__g.fl > %d && __g.h === __g.fl * FL && document.querySelectorAll('#life > g:not(.walker)').length === 0" % fl0) and 'gained' in pg.text_content('#liveSay'))
+    # --- a burst: one van, not one per event; arrivals walk ---
+    pg.evaluate("document.body.classList.add('life')")
+    pg.evaluate(FOCUS); pg.wait_for_timeout(300)
+    pg.evaluate("window.__k = actKey(M.blds.find(b => b.c.n === 'Win32_Process'))")
+    pg.evaluate("demo.arrive(__k, 9, 0)"); pg.wait_for_timeout(100)
+    vans = pg.evaluate('crewN')
+    pg.evaluate("demo.arrive(__k, 9, 0); demo.arrive(__k, 12, 0)"); pg.wait_for_timeout(100)
+    check('burst: one van for a burst of arrivals (%d), not one per answer (%d)' % (vans, pg.evaluate('crewN')), vans == 1 and pg.evaluate('crewN') == 1)
+    check('burst: people walk, at most 8 at once (%d)' % pg.evaluate("document.querySelectorAll('#life > .walker').length"), 0 < pg.evaluate("document.querySelectorAll('#life > .walker').length") <= 8)
+    pg.screenshot(path=str(out / 'story-5-burst.png'))
+    pg.close()
+    # --- a new namespace: a town in free ground, a road to the nearest town, a crew, then every building rises; nothing moves ---
+    pg = page(br)
+    nb = pg.evaluate('M.blds.length'); SN = "M.blds.slice(0, %d).map(b => [b.c.n, b.i0, b.i1, b.j0, b.j1].join(',')).join(';')" % nb
+    snap = pg.evaluate(SN + " + '|' + M.towns.map(t => [t.ns.name, t.i0, t.j0, t.i1, t.j1].join(',')).join(';') + '|' + M.coast(40) + '|' + M.coast(300)")
+    nt, nr = pg.evaluate('[M.towns.length, M.roads.length]')
+    pg.evaluate("demo.town('root\\\\DemoTown', 14)"); pg.wait_for_timeout(200)
+    check('town: one more town, one more road', pg.evaluate('[M.towns.length, M.roads.length]') == [nt + 1, nr + 1])
+    check('town: a town that appears later has a square, rows with an extent, a zebra at each and curbs', pg.evaluate("(T => M.squares.some(s => s.d.town === T) && M.rows.filter(r => r.d.town === T).every(r => r.i1 > r.i0 && M.cross.some(c => c.mouth && c.d === r.d && c.j === r.j) && M.lc.some(o => o.row === r) && M.curbs.some(o => o.row === r)))(M.towns[M.towns.length - 1])"))
+    check('town: nothing that stood moved, and the coast is where it was', pg.evaluate(SN + " + '|' + M.towns.slice(0, %d).map(t => [t.ns.name, t.i0, t.j0, t.i1, t.j1].join(',')).join(';') + '|' + M.coast(40) + '|' + M.coast(300)" % nt) == snap)
+    check('town: clear of every other town and of the sea', pg.evaluate("(T => M.towns.slice(0, -1).every(o => T.i0 >= o.i1 + 10 || T.i1 <= o.i0 - 10 || T.j0 >= o.j1 + 10 || T.j1 <= o.j0 - 10) && T.j1 < M.wj && T.i0 > 0 && T.j0 > 0)(M.towns[M.towns.length - 1])"))
+    check('town: it is said, with its road', 'New town' in pg.text_content('#liveSay') and 'A road joins it' in pg.text_content('#liveSay'))
+    check('town: still one yard, apart from the new town too, and the buildings are in the painter order', pg.evaluate("M.yards.length === 1 && " + APART + " && M.items.every((o, k, a) => !k || a[k - 1].k <= o.k + 1e-9)"))
+    pg.evaluate("(T => { const [x, y] = P((T.i0 + T.i1) / 2, (T.j0 + T.j1) / 2); vb.w = 1500; vb.h = vb.w * innerHeight / innerWidth; vb.x = x - vb.w / 2; vb.y = y - vb.h / 2; setVB(); })(M.towns[M.towns.length - 1])")
+    pg.wait_for_timeout(700); pg.screenshot(path=str(out / 'story-6-town-rising.png'))
+    pg.wait_for_function("M.blds.filter(b => b.d.ns.name === 'root\\\\DemoTown').every(b => !b.rising && !b.frame && b.h === b.fl * FL)", timeout=12000)
+    pg.screenshot(path=str(out / 'story-7-town.png'))
+    pg.wait_for_function("crewN === 0", timeout=10000)
+    check('town: every building stands at full height at the end, and the crew drove home', True)
+    pg.evaluate("window.__says = []; new MutationObserver(m => __says.push(...m.map(r => r.target.textContent))).observe(document.querySelector('#liveSay'), { childList: true, characterData: true, subtree: true })")
+    pg.evaluate("applyActivity({ spaces: [{ ns: 'root\\\\DemoTown', t: 'deleted' }] })"); pg.wait_for_timeout(200)
+    check('town: a deleted namespace is said once for the town, not once for each building (%s)' % pg.evaluate('__says.length'), pg.evaluate('__says.length') == 1)
+    check('town: a deleted namespace boards its whole town up', pg.evaluate("M.blds.filter(b => b.d.ns.name === 'root\\\\DemoTown').every(b => b.boarded)"))
+    # a city switch mid-crew: the layer is clear, no crew is counted, nothing is left half built
+    pg.evaluate("demo.create(D.namespaces[0].name, 'Win32_SwitchMe', 'Win32_Service')"); pg.wait_for_timeout(150)
+    pg.evaluate("showTab(tab === 'windows' ? 'configmgr' : 'windows')"); pg.wait_for_timeout(300)
+    check('switch: a city switch ends the crews and clears the layer', pg.evaluate("crewN === 0 && document.querySelector('#life').children.length === 0"))
+    pg.evaluate("showTab(tab === 'windows' ? 'configmgr' : 'windows')"); pg.wait_for_timeout(300)
+    check('switch: back again, the building that was going up stands finished', pg.evaluate("(b => !!b && !b.rising && b.h === b.fl * FL)(M.by.get(D.namespaces[0].name + '|Win32_SwitchMe'))"))
+    pg.close()
+    # --- reduced motion: the end state at once, no sprites ---
+    pg = page(br, reduced_motion='reduce')
+    pg.evaluate("demo.create(D.namespaces[0].name, 'Win32_DemoR', 'Win32_Service')")
+    check('reduced motion: the building stands at full height at once, no crew, no people',
+          pg.evaluate("(b => b.h === b.fl * FL && !b.rising && crewN === 0 && document.querySelectorAll('#life *').length === 0)(M.by.get(D.namespaces[0].name + '|Win32_DemoR'))"))
+    check('reduced motion: it is still said', 'Win32_DemoR' in pg.text_content('#liveSay'))
+    pg.evaluate("(b => { selectBuilding(b); openInterior(b); })(M.blds[0])"); pg.wait_for_timeout(200)
+    check('reduced motion: the cars on the street stand still', pg.evaluate("[...document.querySelectorAll('#interior .street-line i')].every(i => getComputedStyle(i).animationName === 'none')"))
+    pg.evaluate('closeInterior()')
+    pg.evaluate("document.body.classList.add('life')"); pg.evaluate("demo.on()")
+    k = pg.evaluate("actKey(M.blds.find(b => b.c.n === 'Win32_Process'))")
+    pg.evaluate("(k => { const b = M.by.get(k); const [x, y] = P((b.i0 + b.i1) / 2, (b.j0 + b.j1) / 2); vb.w = 700; vb.h = vb.w * innerHeight / innerWidth; vb.x = x - vb.w / 2; vb.y = y - vb.h / 2; setVB(); demo.arrive(k, 3, 2); })(%r)" % k); pg.wait_for_timeout(200)
+    check('reduced motion: arrivals show as a marker at the door (%s)' % pg.evaluate("[...document.querySelectorAll('#life text')].map(t => t.textContent)"), pg.evaluate("[...document.querySelectorAll('#life text')].some(t => t.textContent.includes('+3'))") and pg.evaluate("document.querySelectorAll('#life > .walker').length") == 0)
+    check('reduced motion: it says why, once, and how to show motion anyway', 'Animation effects are off' in pg.text_content('#toast') and 'Settings' in pg.text_content('#toast'))
+    pg.screenshot(path=str(out / 'story-8-reduced-marker.png'))
+    # Settings: Animation effects starts off (Windows says reduced), a slide switch turns it on, and that is kept
+    pg.click('#tSettings'); pg.wait_for_timeout(150)
+    check('settings: Animation effects starts off here, because the system asks for reduced motion', pg.get_attribute('#swAnim', 'aria-checked') == 'false' and 'Windows has animation effects off' in pg.text_content('#animHint'))
+    gfx = pg.text_content('#gfxHint')
+    check('settings: Graphics says what the window draws with (%s)' % gfx[:90], gfx.startswith(('Software: ', 'Hardware: ', 'WebGL not available')) and 'threads' in gfx and pg.is_visible('#copyGfx'))
+    pg.screenshot(path=str(out / 'story-9-settings.png'))
+    pg.click('#swAnim'); pg.wait_for_timeout(100)
+    check('settings: the switch turns animation on, says so, and keeps it', pg.get_attribute('#swAnim', 'aria-checked') == 'true' and pg.evaluate("store('cimcity-animations')") == 'on' and not pg.evaluate("document.body.classList.contains('calm')") and 'Animation effects on' in pg.text_content('#liveSay') and pg.is_visible('#animSystem'))
+    pg.click('#closeSettings'); pg.wait_for_timeout(100)
+    pg.evaluate("demo.arrive(%r, 2, 0)" % k); pg.wait_for_timeout(150)
+    check('settings: with animation on, people walk even though the system asked for reduced motion', pg.evaluate("document.querySelectorAll('#life > .walker').length") > 0)
+    pg.click('#tSettings'); pg.click('#animSystem'); pg.wait_for_timeout(100)
+    check('settings: Use the Windows setting puts it back to off here', pg.get_attribute('#swAnim', 'aria-checked') == 'false' and pg.evaluate("document.body.classList.contains('calm')") and not pg.is_visible('#animSystem'))
+    pg.click('#closeSettings')
+    pg.close()
+    br.close()
+print(f'{passed[0]} passed, {len(fails)} failed')
+sys.exit(1 if fails else 0)

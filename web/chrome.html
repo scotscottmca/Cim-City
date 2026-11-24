@@ -1,0 +1,105 @@
+The site header and footer: the one copy for every site page (/, /docs/, /docs/live-contract/, /privacy/, /terms/, /contact/).
+build.py puts each part below at the line of the same name in web/site/index.html and web/docs.html, and marks the
+link to the page being built with aria-current="page". Links are root-absolute, so the same HTML works on every page.
+The site's colour tokens are the :root rule below: the one copy for both shells. Nothing in this file animates, so reduced motion needs no rule.
+
+<!-- __SITE_CSS__ -->
+<style>
+:root{--bg:#0E141C;--bg2:#121A24;--line:#243041;--line2:#3A4759;--band:#1E2836;--text:#E6EDF3;--soft:#C9D3E0;--muted:#A3ADBB;--amber:#E8A33D;--brick:#E39A80;--link:#8FB8FF;color-scheme:dark}
+.site-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 28px;padding-block:20px;font-size:15px}
+.site-top img{height:36px;width:auto;display:block}
+.site-top :focus-visible,.site-foot :focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.site-top .menu-btn{display:none}
+.site-menu{flex:1;display:flex;align-items:center;gap:28px}
+.site-menu>ul{display:flex;flex-direction:row;gap:4px;margin:0 0 0 auto;padding:0;list-style:none}
+.site-top details{position:relative}
+.site-top summary{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 12px;border-radius:10px;color:var(--soft);cursor:pointer;list-style:none;user-select:none}
+.site-top summary::-webkit-details-marker{display:none}
+.site-top summary::after{content:"";width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg)}
+.site-top details[open]>summary::after{transform:translateY(2px) rotate(225deg)}
+.site-top summary:hover,.site-top details[open]>summary,.site-top details:has([aria-current])>summary{color:var(--text)}
+.site-top details ul{position:absolute;top:calc(100% + 6px);left:0;z-index:20;min-width:200px;margin:0;padding:6px;list-style:none;display:flex;flex-direction:column;gap:0;border-radius:12px;background:var(--bg2);border:1px solid var(--line2);box-shadow:0 20px 50px rgba(0,0,0,.45)}
+.site-top details a{display:flex;align-items:center;min-height:44px;padding:0 12px;border-radius:8px;color:var(--soft);text-decoration:none;white-space:nowrap}
+.site-top details a:hover{background:var(--line);color:var(--text)}
+.site-top details a[aria-current]{color:var(--text);font-weight:600;border-radius:0 8px 8px 0;box-shadow:inset 3px 0 var(--amber)}
+.site-top .cta{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 18px;border-radius:12px;font-size:17px;font-weight:600;text-decoration:none;background:var(--amber);color:#1A1306}
+.site-top .cta:hover{background:#F0B456;color:#1A1306}
+.site-top .cta:focus-visible{outline-color:var(--text)}
+@media (max-width:720px){
+  .site-top{gap:8px 12px}
+  .site-top .menu-btn{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;margin-left:auto;padding:0;border:0;border-radius:10px;background:var(--bg2);color:var(--text);cursor:pointer}
+  .site-top .menu-btn[hidden],.site-top .menu-btn[aria-expanded=false]+.site-menu{display:none}
+  .site-menu{flex:1 0 100%;flex-direction:column;align-items:stretch;gap:8px;padding:8px;border-radius:16px;background:var(--bg2);border:1px solid var(--line)}
+  .site-menu>ul{flex-direction:column;gap:0;margin:0}
+  .site-top details ul{position:static;min-width:0;padding:0 0 6px 12px;border:0;box-shadow:none;background:none}
+}
+.site-foot{border-top:1px solid var(--band)}
+.site-foot .wrap{padding-block:32px;display:flex;flex-wrap:wrap;align-items:center;gap:16px 28px;font-size:14px;color:var(--muted)}
+.site-foot img{height:26px;width:auto;display:block}
+.site-foot nav{display:flex;flex-wrap:wrap;gap:8px 20px}
+.site-foot nav a{color:var(--soft);padding-block:1px}
+.site-foot p{margin:0 0 0 auto;max-width:52ch}
+@media (max-width:640px){.site-foot p{margin-left:0}}
+</style>
+<!-- __SITE_HEADER__ -->
+<header class="wrap site-top">
+  <a href="/" aria-label="CimCity home"><img src="/brand/cimcity-logo-dark.svg" alt="CimCity" width="196" height="48"></a>
+  <button class="menu-btn" type="button" aria-label="Menu" aria-expanded="true" aria-controls="site-menu" hidden><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h14M4 11h14M4 16h14"/></svg></button>
+  <nav id="site-menu" class="site-menu" aria-label="Main">
+    <ul>
+      <li><details name="site-menu"><summary>How it works</summary><ul>
+        <li><a href="/learn/">Learn mode</a></li>
+        <li><a href="/#how">Overview</a></li>
+        <li><a href="/docs/">Guide</a></li>
+        <li><a href="/docs/live-contract/">Live API</a></li>
+      </ul></details></li>
+      <li><details name="site-menu"><summary>Cities</summary><ul>
+        <li><a href="/learn/cim/">Windows CIM</a></li>
+        <li><a href="/learn/configmgr/">ConfigMgr</a></li>
+      </ul></details></li>
+      <li><details name="site-menu"><summary>About</summary><ul>
+        <li><a href="/privacy/">Privacy</a></li>
+        <li><a href="/terms/">Terms</a></li>
+        <li><a href="/contact/">Contact</a></li>
+      </ul></details></li>
+    </ul>
+    <a class="cta" href="/learn/cim/">Open the city</a>
+  </nav>
+</header>
+<script>
+// Without this script the groups still open (they are <details>) and the narrow menu is simply always open.
+(() => {
+  const bar = document.querySelector('.site-top'), btn = bar.querySelector('.menu-btn'), groups = [...bar.querySelectorAll('details')];
+  const menu = open => btn.setAttribute('aria-expanded', open);
+  btn.hidden = false; menu(false);
+  btn.addEventListener('click', () => menu(btn.getAttribute('aria-expanded') !== 'true'));
+  // One group open at a time, also where <details name> is not supported.
+  groups.forEach(d => d.addEventListener('toggle', () => d.open && groups.forEach(o => o !== d && (o.open = false))));
+  // Escape closes the open group, or else the narrow menu, and focus goes back to the toggle.
+  bar.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    const d = groups.find(d => d.open);
+    if (d) { d.open = false; d.querySelector('summary').focus(); }
+    else if (btn.getAttribute('aria-expanded') === 'true') { menu(false); btn.focus(); }
+  });
+  // A click or a focus move outside closes what is open; so does following a link (Overview stays on the landing page).
+  const away = e => {
+    const link = e.type === 'click' && e.target.closest('.site-top a');
+    groups.forEach(d => (link || !d.contains(e.target)) && (d.open = false));
+    if (link || !bar.contains(e.target)) menu(false);
+  };
+  document.addEventListener('click', away); document.addEventListener('focusin', away);
+  // Across the breakpoint the menu button appears or goes: start closed, and keep focus if the button had it. The
+  // browser may already have taken focus off the hidden button when this runs, so remember where focus last went.
+  let had = false; document.addEventListener('focusin', e => had = e.target === btn);
+  matchMedia('(min-width:721px)').addEventListener('change', () => { if (had) groups[0].querySelector('summary').focus(); menu(false); });
+})();
+</script>
+<!-- __SITE_FOOTER__ -->
+<footer class="site-foot">
+  <div class="wrap">
+    <img src="/brand/cimcity-logo-dark.svg" alt="CimCity" width="106" height="26">
+    <nav aria-label="Footer"><a href="/learn/cim/">Open the city</a><a href="/#byo">Export script</a><a href="/docs/">Guide</a><a href="/docs/live-contract/">Live API</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/contact/">hello@cimcity.app</a></nav>
+    <p>Not affiliated with Microsoft. Microsoft, Windows and Configuration Manager are trademarks of the Microsoft group of companies.</p>
+  </div>
+</footer>

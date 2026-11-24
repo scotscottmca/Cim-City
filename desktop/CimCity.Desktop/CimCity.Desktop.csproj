@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- A warning fails the build. Not these, which stay warnings:
+         MSB3277: the WebView2 package also references its WPF assembly, which wants another WindowsBase. This app is
+         WinForms and never loads it. The warning is in every build and comes from the package, not from this code.
+         NU1901 to NU1904: a NuGet advisory published later must not fail a build of unchanged code. -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);MSB3277;NU1901;NU1902;NU1903;NU1904</WarningsNotAsErrors>
+    <MSBuildWarningsNotAsErrors>$(MSBuildWarningsNotAsErrors);MSB3277</MSBuildWarningsNotAsErrors>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- The one place the version is written. web/build.py reads it; a release build takes the tag instead (desktop.yml). -->
+    <Version>1.0.0</Version>
+  </PropertyGroup>
+
+  <!-- Only with -r: a plain `dotnet build` (any OS) stays framework-dependent. -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <!-- Publish: one self-contained exe (no .NET runtime needed) plus web\ beside it. Trimming stays off: WinForms isn't trim-safe. -->
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>embedded</DebugType>
+    <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Management.Infrastructure" Version="3.0.0" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
+  </ItemGroup>
+
+  <!-- The site as built by web/build.py, copied to web\ next to the exe and served at https://cimcity.example/. -->
+  <ItemGroup>
+    <None Include="../../web/dist/**" LinkBase="web" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="selftest.cmd" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="NeedBuiltPage" BeforeTargets="Build" Condition="!Exists('../../web/dist/learn/index.html')">
+    <Error Text="web/dist is missing. Run: python3 web/build.py" />
+  </Target>
+
+</Project>

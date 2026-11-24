@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="9 8 48 48" width="48" height="48"><style>.l{fill:#1E2A3A}.r{fill:#3B4656}.t{fill:#6B7480}@media (prefers-color-scheme:dark){.l{fill:#F2EEE5}.r{fill:#D2CEC4}.t{fill:#FFFFFF}}</style><polygon points="36,8 46,13 36,18 26,13" fill="#E39A80"/>
+<polygon points="26,13 36,18 36,50 26,45" fill="#C9705A"/>
+<polygon points="36,18 46,13 46,45 36,50" fill="#9E4F3E"/>
+<polygon points="46,30 54,34 46,38 38,34" class="t"/>
+<polygon points="38,34 46,38 46,56 38,52" class="l"/>
+<polygon points="46,38 54,34 54,52 46,56" class="r"/>
+<polygon points="20,26 28,30 20,34 12,30" fill="#F3C47A"/>
+<polygon points="12,30 20,34 20,54 12,50" fill="#E8A33D"/>
+<polygon points="20,34 28,30 28,50 20,54" fill="#C2832A"/></svg>

@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__ - CimCity</title>
+<link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
+<meta name="theme-color" content="#0E141C">
+<meta name="description" content="__DESCRIPTION__">
+<meta property="og:description" content="__DESCRIPTION__">
+__META__
+<link rel="stylesheet" href="/brand/fonts/fonts.css">
+<style>
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--bg);color:var(--text);font:17px/1.6 'IBM Plex Sans',system-ui,sans-serif}
+a{color:var(--link)}a:hover{color:#C2D8FF}
+h1,h2,h3,h4{font-family:'Bricolage Grotesque',sans-serif;margin:0}
+h1{font-weight:800;font-size:clamp(40px,6vw,60px);line-height:1.05;letter-spacing:-.02em}
+h2{font-weight:800;font-size:26px;line-height:1.15;scroll-margin-top:16px}
+h3{font-weight:700;font-size:20px;line-height:1.2;color:var(--text);margin-top:8px}
+h4{font-weight:700;font-size:17px;line-height:1.3;color:var(--text);margin-top:4px}
+p,ul,ol,pre{margin:0}
+ul,ol{padding-left:22px;display:flex;flex-direction:column;gap:6px}
+code{font-family:'IBM Plex Mono',monospace;font-size:.88em;overflow-wrap:anywhere;padding:1px 5px;border-radius:6px;background:#0A1017}
+pre{font:14px/1.5 'IBM Plex Mono',monospace;overflow-x:auto;padding:14px 16px;border-radius:12px;background:#0A1017;border:1px solid var(--line);color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere}
+pre code{padding:0;background:none;font-size:inherit}
+.hint{display:flex;flex-direction:column;gap:8px;padding:14px 18px;border-radius:12px;border:1px solid var(--line);border-left:4px solid var(--link);background:var(--bg2)}
+.hint-warning{border-left-color:var(--amber)}
+.wrap{max-width:1280px;margin:0 auto;padding:0 24px}
+.skip{position:absolute;left:-999px;top:8px;background:var(--amber);color:#1A1306;padding:8px 12px;border-radius:8px}
+.skip:focus{left:8px;z-index:9}
+.sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+article{max-width:72ch;padding-block:32px 80px;display:flex;flex-direction:column;gap:40px;overflow-wrap:break-word}
+main :focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.lede{display:flex;flex-direction:column;gap:14px}
+.lede p{font-size:20px;color:var(--soft)}
+.toc{padding:20px 24px;border-radius:16px;border:1px solid var(--line);background:var(--bg2);color:var(--soft)}
+.toc h2{font-size:18px;margin-bottom:8px;color:var(--text)}
+section{display:flex;flex-direction:column;gap:12px;color:var(--soft)}
+section h2{color:var(--text)}
+.toc ul{list-style:none;padding:0;gap:0}
+.toc a{display:block;padding-block:5px}
+.toc button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:44px;padding:0;border:0;border-radius:8px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.toc button::after{content:"";flex:none;width:8px;height:8px;margin-right:4px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg)}
+.toc button[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}
+.toc:has(button){padding-block:8px}
+.toc h2:has(button){margin:0}
+.toc h2:has([aria-expanded=false])+ul{display:none}
+.toc h2:has([aria-expanded=true])+ul{padding-bottom:10px}
+@media (max-width:640px){.toc{padding:18px}.toc:has(button){padding-block:6px}}
+/* Two columns from 1080px: the text keeps its 72ch; the right column holds the contents list, which stays in view, or
+   a page's .side card (the contact page's template), which scrolls with the page. A page with neither keeps one
+   column. Rows take no gap (the right column spans them all), so the blocks on the left carry the spacing. */
+@media (min-width:1080px){
+  article:has(>.toc,>.side){max-width:none;display:grid;grid-template-columns:minmax(0,72ch) 1fr;gap:0 48px}
+  article:has(>.toc,>.side)>*{grid-column:1;min-width:0}
+  article:has(>.toc,>.side)>:not(.lede,.toc,.side){margin-top:40px}
+  article>.toc,article>.side{grid-column:2;grid-row:1/span 50;align-self:start;justify-self:end;width:100%;max-width:300px}
+  article>.toc{position:sticky;top:24px;max-height:calc(100vh - 48px);overflow-y:auto}
+  /* The contact page's card is 440px wide, flush right. Where 72ch, the gap and 440px do not fit, the left column gives
+     way (down to 480px; under that the card would narrow instead, which no width from 1080px reaches). */
+  article:has(>.side){grid-template-columns:minmax(0,1fr) min(440px,100% - 528px)}
+  article:has(>.side)>:not(.side){max-width:72ch}
+  article>.side{max-width:none;padding:20px 24px;border-radius:16px;border:1px solid var(--line);background:var(--bg2)}
+  .side h2{font-size:18px}
+}
+.addr{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
+.addr b{font:500 20px 'IBM Plex Mono',monospace;color:var(--text);overflow-wrap:anywhere}
+.addr button,.send a{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line2);background:var(--bg2);color:var(--text);font:600 16px 'IBM Plex Sans',system-ui,sans-serif;text-decoration:none;cursor:pointer}
+.addr button:hover,.send a:hover{border-color:var(--link);color:var(--text)}
+.addr button[hidden]{display:none}
+.addr span{color:var(--soft)}
+.send{list-style:none;padding:0;gap:8px}
+.send a{display:flex}
+</style>
+__SITE_CSS__
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+__SITE_HEADER__
+
+<main id="main" class="wrap">
+  <article>
+__DOCS__
+  </article>
+</main>
+<script>
+// Below 1080px "On this page" becomes a button that opens the contents list, closed at first. From 1080px it is a
+// plain heading again. Without this script the list is simply always shown.
+(() => {
+  const h = document.getElementById('toc-title'), wide = matchMedia('(min-width:1080px)');
+  if (!h) return;
+  // Across the breakpoint the button goes or comes back. If focus was in the contents list, it moves to the first
+  // contents link (wide) or to the new button (narrow), not to the top of the page.
+  let had = false; document.addEventListener('focusin', e => had = h.parentNode.contains(e.target));
+  const set = () => {
+    h.innerHTML = wide.matches ? 'On this page' : '<button type="button" aria-expanded="false" aria-controls="toc-list">On this page</button>';
+    if (had) (h.querySelector('button') || h.nextElementSibling.querySelector('a')).focus();
+  };
+  h.addEventListener('click', e => { const b = e.target.closest('button'); if (b) b.setAttribute('aria-expanded', b.getAttribute('aria-expanded') !== 'true'); });
+  set(); wide.addEventListener('change', set);
+})();
+</script>
+
+__SITE_FOOTER__
+</body>
+</html>

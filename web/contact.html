@@ -1,0 +1,32 @@
+<div class="lede">
+<h1 id="contact">Contact</h1>
+<p>Send questions, bug reports, and ideas by email. Security reports go to the same address.</p>
+</div>
+<p class="addr"><b id="address">__ADDRESS__</b> <button type="button" id="copy" hidden>Copy address</button> <span id="copied" role="status" aria-live="polite"></span></p>
+<section aria-labelledby="send">
+<h2 id="send">Choose how to send it</h2>
+<p>Each option starts the same email, with the address, a subject, and a short template filled in.</p>
+<ul class="send">
+<li><a href="__MAILTO__">Your default mail app</a></li>
+<li><a href="__GMAIL__" target="_blank" rel="noopener">Gmail<span class="sr"> (opens in a new tab)</span></a></li>
+<li><a href="__OUTLOOK__" target="_blank" rel="noopener">Outlook.com<span class="sr"> (opens in a new tab)</span></a></li>
+<li><a href="__OFFICE__" target="_blank" rel="noopener">Outlook for work or school<span class="sr"> (opens in a new tab)</span></a></li>
+<li><a href="__YAHOO__" target="_blank" rel="noopener">Yahoo Mail<span class="sr"> (opens in a new tab)</span></a></li>
+</ul>
+<p>Gmail, Outlook, and Yahoo Mail open in a new tab, and you need to be signed in there. Nothing is sent until you select <b>Send</b>.</p>
+</section>
+<section class="side" aria-labelledby="template">
+<h2 id="template">What the email starts with</h2>
+<p>If you copy the address and write the email yourself, copy this too. Replace <code>&lt;Subject Line&gt;</code> with your own.</p>
+<pre><code id="subject">__SUBJECT__</code></pre>
+<pre><code id="body">__BODY__</code></pre>
+</section>
+<script>
+// The copy button is hidden until this script runs, so without JavaScript the page shows the address and no dead button.
+(() => {
+  const btn = document.getElementById('copy'), said = document.getElementById('copied');
+  btn.hidden = false;
+  btn.addEventListener('click', () => (navigator.clipboard ? navigator.clipboard.writeText(document.getElementById('address').textContent) : Promise.reject())
+    .then(() => said.textContent = 'Copied.', () => said.textContent = "Couldn't copy. Select the address and copy it yourself."));
+})();
+</script>

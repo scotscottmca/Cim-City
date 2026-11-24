@@ -1,0 +1,255 @@
+---
+description: "How to read the city, export a Windows machine or a Configuration Manager site, run live mode, and use the cimcity/1 import format."
+---
+
+# Guide
+
+CimCity shows the Windows Common Information Model (CIM) as a city. Use this guide to read the city, bring your own machine or Microsoft Configuration Manager site into it, and run it live.
+
+*Last updated November 9, 2026*
+
+## Explore the city in learn mode <a href="#learn-mode" id="learn-mode"></a>
+
+[Open the city](/learn/cim/) in any modern browser. You don't install anything, and nothing is uploaded. Learn mode starts with a sample city. It has two cities, each with its own page:
+
+- **Windows CIM** (`/learn/cim/`): `root\cimv2` and its neighbors, from a hand-made subset of a Windows 11 machine.
+- **ConfigMgr** (`/learn/configmgr/`): the SMS Provider of a sample Configuration Manager site, PS1.
+
+To move around the map:
+
+- Drag to pan.
+- Scroll or pinch to zoom, or double-click or double-tap to zoom in.
+- Use the zoom control at the bottom right to zoom in, zoom out, or show the whole city.
+
+To go inside a building:
+
+1. Select a building. It opens in the side panel.
+2. In the side panel, select **Enter building**.
+
+To browse without the map, or with the keyboard alone, use the list of towns in the side panel. Select a town to list its neighborhoods, select a neighborhood to list its buildings, and then select a building. Tab moves between the buttons, and Enter or Space selects one.
+
+To find a class, enter its name in **Find a class**, and then select **Route**. To get directions to the building that's open in the side panel, select **Directions here**.
+
+The toolbar turns on the **Traffic**, **Zoning**, and **Underground** overlays. In a live city, **Life** (on by default) shows change as it happens: with Traffic on, a building where residents arrived, left or changed glows amber, people walk to its door, a class that appears is built by a crew that drives out of the region's construction yard, puts it up as a frame under a crane, and drives back, a class that goes is boarded up and then demolished, and a new namespace becomes a new town. Reduced motion shows the end state at once: a change is a glow and a small marker at the building's door. **Settings** has a slide switch for **Animation effects**, which starts at what Windows says and keeps what you choose, and one for **Life**. It also opens **Data**, where you import an export, and switches **Dark mode** on or off. On a phone, these controls are behind the menu button.
+
+You can link straight into the city:
+
+- `/learn/` opens the Windows CIM city. Older `/learn/#windows` and `/learn/#configmgr` links still work.
+- `/learn/cim/?route=Win32_Process` opens directions to a class.
+
+## Read the city <a href="#reading-the-city" id="reading-the-city"></a>
+
+Every part of the city is a real piece of CIM:
+
+- **District and neighborhood**: a namespace. `root\cimv2` is Downtown. In Configuration Manager, the site namespace `root\SMS\site_<code>` is one district, split into neighborhoods by feature area, such as App Quarter, Device Heights, Inventory Archive, Collection Square, Update Docks, Task Sequence Rail Yard, Deployment Exchange, Package Wharf, Compliance Court, Defender Watch, Status Tower, Cloud Gate, and Civic Center. `root\SMS` is the Provider Gate, which says where the site lives.
+- **Street and block**: a base class. Every building on CIM_LogicalDevice Ave. inherits from `CIM_LogicalDevice`. Big streets are avenues, and small ones are streets. Classes with no base class sit on Founders Plaza.
+- **Building**: a class. Its height shows how many instances it has, and the height sets what it looks like up close: bungalows and houses for the smallest classes, then shops, offices and apartments, then high-rises and skyscrapers for the biggest. In the industrial zone and the port, buildings are sheds, factories and works. Abstract classes are blueprints: they have no residents of their own.
+- **Residents**: instances, such as the real CPU, disk, process, device, app, or collection. Inside a building, the lobby lists the class's properties and where each one was inherited from. A tower has at most 20 floors. Up to 20 residents, each floor is one resident. With more, each floor is a block of apartments, one per resident, in the same order as the list: 200 residents are 20 floors of 10 apartments, labeled **Apartments 191-200** and so on, and apartment 1 is the last resident listed. Select an apartment to open its resident. **Top floor** and **Lobby** jump to either end, and **Show more residents** adds apartments (the floors then regroup, still 20 at most). The grouping is a default, set by `TOWER_FLOORS` in the page source.
+- **Underground and transit**: subway lines are association classes, which link residents of two buildings. A building's basement is the station for its lines. Configuration Manager also has highways and trains. A highway is a property that holds another object's ID: `TargetCollectionID` drives to `SMS_Collection`. A train is a link class that declares two such IDs itself, such as collection membership (`CollectionID` and `ResourceID`), which runs between collections and resources. Classes that only inherit the IDs don't get their own train. Dashed lines are abstract.
+- **Zoning**: where a class comes from, such as the `CIM_` standard, `Win32_`, `MSFT_`, or a vendor. In Configuration Manager, zoning separates `SMS_` provider classes from the `SMS_G_` classes that hardware inventory generates.
+- **Traffic**: a performance snapshot of CPU, processes, disks, network, and memory. In Configuration Manager, it shows deployment and software update status. Busy buildings and their streets glow red.
+- **Directions**: the route to a class drives through its namespace and visits every base class it inherits from, in order. It also shows the same lookup in PowerShell. Select **Call a cab** to watch a CIMTaxi drive it: it leaves the taxi rank, picks you up at the class's ultimate parent, and stops at each base class on the way. You can pause it, change its speed, skip to the next stop, or end the ride.
+
+## Export your machine <a href="#export-your-machine" id="export-your-machine"></a>
+
+Export a Windows machine to see its own city. The exporter runs on Windows 10, Windows 11, and Windows Server, in Windows PowerShell 5.1 or PowerShell 7.
+
+1. [Download Export-CimCity.ps1](/Export-CimCity.ps1), or in the city, go to **Data** and select **Save Export-CimCity.ps1**.
+2. In PowerShell, go to the folder that has the script, and then run this command:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\Export-CimCity.ps1
+```
+
+3. In the city, select **Data**.
+4. Drop `cimcity-<COMPUTERNAME>.json` from the current folder onto the drop area.
+
+### Exporter parameters <a href="#exporter-parameters" id="exporter-parameters"></a>
+
+- `-Path`: where to write the file. The default is `.\cimcity-<COMPUTERNAME>.json`.
+- `-Namespace`: the namespaces to export. The default is `root\cimv2`, `root\StandardCimv2`, `root\wmi`, `root\Microsoft\Windows\Storage`, `root\ccm\ClientSDK`, and `root\dcim\sysman`. The exporter skips namespaces that don't exist and shows a warning.
+- `-MaxInstances`: how many sample residents to save per class, from `0` to `50`. The default is `3`.
+- `-NoInstances`: export the schema only, with no counts and no sample residents. The performance snapshot is still included.
+- `-CountCap`: stop counting a class at this many instances, so huge classes don't take too long. The default is `5000`. A capped count shows as 5,000+.
+- `-TimeoutSec`: how long to wait for each class's instances, from `1` to `120` seconds. The default is `5`. A class that times out shows an unknown count.
+- `-ConfigMgr`: export the Configuration Manager SMS Provider instead. For more information, see [Export a Configuration Manager site](#export-configmgr).
+
+### Permissions <a href="#permissions" id="permissions"></a>
+
+A standard user can export most of `root\cimv2`. To read every namespace, run PowerShell as administrator. Otherwise `root\ccm` and some providers refuse, and their classes show an unknown count.
+
+### What the exporter skips <a href="#what-is-skipped-and-why" id="what-is-skipped-and-why"></a>
+
+The exporter doesn't read these classes, because reading them is slow or has side effects:
+
+- `Win32_Product` and every other class from the Windows Installer provider (`MSIProv`), such as `Win32_SoftwareFeature` and `Win32_Patch`: listing any of them makes Windows Installer check and reconfigure every installed product. That's slow, can start repairs, and fills the Application log with MsiInstaller event 1035. CimCity finds these classes by their provider, not by a list of names.
+- File and directory classes (`CIM_DataFile`, `CIM_Directory`, `Win32_Directory`, `CIM_LogicalFile`, `Win32_ShortcutFile`, and `Win32_CodecFile`): they walk the whole disk.
+- Event logs and records (`Win32_NTLogEvent`, `Win32_ReliabilityRecords`, and Configuration Manager status messages) and `Win32_Perf*` counters: they're huge or always changing.
+
+It also limits or leaves out these classes:
+
+- Account classes (`Win32_Account`, `Win32_UserAccount`, and `Win32_Group`) are limited to local accounts, so a domain-joined machine doesn't list the whole domain.
+- Abstract and association classes have no residents of their own, so the exporter never lists their instances.
+
+Skipped classes still appear as buildings, with an unknown count.
+
+### Check an export before you share it <a href="#privacy" id="privacy"></a>
+
+The script sends nothing anywhere. It cuts long values at 200 characters. For more information, see [Privacy](privacy.md).
+
+{% hint style="warning" %}
+Sample residents are real values and can include user names, serial numbers, file paths, and command lines. Export with `-NoInstances` to leave them out, and read the file before you share it: the performance snapshot still names running processes.
+{% endhint %}
+
+## Export a Configuration Manager site <a href="#export-configmgr" id="export-configmgr"></a>
+
+Run the exporter on the site server or the SMS Provider machine, with an account that has read access to the site in Configuration Manager:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\Export-CimCity.ps1 -ConfigMgr
+```
+
+The exporter finds the local site through `SMS_ProviderLocation`, and then exports `root\SMS` and `root\SMS\site_<code>`. If there's no SMS Provider for a local site, it stops with a message.
+
+The traffic snapshot shows deployment status from `SMS_DeploymentSummary` (in progress or failing), and deployed software updates that devices are missing from `SMS_SoftwareUpdate`.
+
+Any file whose namespaces include `root\SMS` opens on the **ConfigMgr** tab.
+
+### How CimCity finds neighborhoods, highways, and trains <a href="#how-neighbourhoods-highways-and-trains-are-inferred" id="how-neighbourhoods-highways-and-trains-are-inferred"></a>
+
+CimCity uses only class and property names, not data. That's why the same lines appear for a schema-only export.
+
+- **Neighborhoods** come from class name patterns. For example, `SMS_Application*` and `SMS_DeploymentType*` are App Quarter, `SMS_R_*` and `SMS_G_*` are Device Heights, `SMS_GH_*` and `SMS_GEH_*` (inventory history) are Inventory Archive, and `SMS_Collection*` is Collection Square. The patterns were fitted to a real site's class names (about 1,250 buildings on one lab site). Event indication classes (`CIM_InstCreation`, `SMS_InstanceChangeNotification`) go to the Radio Tower Quarter, and the error objects a read can return (`CIM_Error`, `MSFT_WmiError`) go to Status Tower. Classes that match no pattern go to Site Hall, which keeps site administration: site control (`SMS_SCI_*`), sites and boundaries, discovery, migration, console data, schedule tokens, and the data warehouse. Site Hall holds 109 of those buildings, about as many as Task Sequence Rail Yard (115). A neighborhood is a guess made from names, not Microsoft's feature list, so a class can land in the wrong one.
+- **Highways**: a class with exactly one key property that ends in `ID` owns that ID. For example, `SMS_Collection` owns `CollectionID`. When several classes have the same key, the owner is the class named after it (`SMS_Resource` for `ResourceID`), then the class most other classes are built from. Any other class with a property whose name ends in that ID, such as `TargetCollectionID`, gets a highway to the owner. CimCity ignores generic keys such as `SiteID` and `GroupID`.
+- **Trains**: a class with two or more of these properties is a link class, so it becomes a train between the two owners.
+
+A few things in a live Configuration Manager city are the way they are on purpose:
+
+- **Some IDs have no ride.** An ID owned by a blueprint with more than 12 concrete classes (`CI_ID`) has no highway. A collection has no ride to the deployments that target it, because that highway starts at an abstract base class (`SMS_CIAssignmentBaseClass`). A collection reaches its devices in two rides: first its membership rows (`SMS_FullCollectionMembership`), then the device.
+- **Some classes can't be filtered.** A filtered read is a query, which also reads subclasses, so a class that has subclasses (such as `Win32_Service`) answers "skipped". The SMS Provider also refuses a filter on a Boolean property.
+- **The town board and the neighborhoods count differently.** The town board counts the classes the site serves. The neighborhood numbers count buildings, so they add up to fewer: association classes run underground and have no building. The list of towns closes the gap with an **Underground (associations)** row (15 on that lab site), so the numbers add up to the board.
+- **A resident of `SMS_Program` has two keys**, so its name reads `LAB00005 / Configuration Manager Client Upgrade Program`.
+- **New export files hold 64-bit values as text.** Old export files still import.
+
+## Run live mode <a href="#live-mode" id="live-mode"></a>
+
+Live mode shows your own machine right now. The landmark buildings show real counts, and every building you enter gets its live residents. It runs in the desktop app, which is the same page in a Windows window, live from the start, with no script, browser, or token. The desktop app is in development and isn't released yet; for now you build it yourself (see the README). In a browser tab, use [the exporter](#export-your-machine) and load the file with **Data**.
+
+The app reads only the machine it runs on, read-only, through the Microsoft Management Infrastructure (MI) .NET API. It needs Windows 11 or Windows 10 with the Microsoft Edge WebView2 runtime, which is built into Windows 11, on x64 or ARM64. It's self-contained, so you don't need to install .NET.
+
+Start as a standard user. Buildings that need more rights say "Access denied", and running the app as administrator fills them in.
+
+On a Configuration Manager site server or SMS Provider machine, the app finds the local site through `SMS_ProviderLocation` and shows it on the **ConfigMgr** tab, with nothing to turn on. You see what your account's role, its security scopes, and its collections allow; an account with no role sees a site where most buildings are empty, and CimCity says so. If there's no SMS Provider for a local site, or your account can't read `root\SMS`, that tab keeps its sample.
+
+In a live site you can also do the following:
+
+- **See every property of a resident.** A list from the SMS Provider leaves some properties empty, such as a collection's rules or an application's XML. When you open a resident, CimCity asks for that one object and fills them in.
+- **See more residents.** A building shows the first 200 residents. Select **Show more residents** to add the next 200.
+- **Follow an ID to the residents it points at.** Open a resident, and then choose a line under **Transit from this resident**. For example, open a collection and choose `SMS_FullCollectionMembership by CollectionID`. The building opens with only that collection's members. Open a member, and then choose `ResourceID to SMS_Resource` to arrive at the device. In the same way, a deployment's `TargetCollectionID` takes you to its collection. To see the whole building again, select **Show all residents**.
+- **See deployment and update status.** Turn on **Traffic**. `SMS_DeploymentSummary` shows the share of deployments in progress or failing, and `SMS_SoftwareUpdate` shows deployed updates that devices are missing. CimCity reads these numbers from the site at most every 30 seconds.
+
+Turn on **Traffic** to see live load: CPU, processes, disks, network, and memory, read about every 2 seconds. Busy buildings and their streets glow, and inside `Win32_Process` each process shows its CPU %. To stop reading, select **Pause** in the legend. Reading also stops while **Traffic** is off or the window is hidden.
+
+The app only reads. The page can call allowlisted routes and can't send its own queries. To follow an ID, the page sends a property name and a value, and the app builds the filter. For the routes and their error codes, see the [CimCity live contract](live-contract.md).
+
+### Live mode limits <a href="#live-mode-limits" id="live-mode-limits"></a>
+
+- Paging stops at 5000 residents. A class on the skip list, such as `SMS_StatusMessage`, is never read.
+- You can follow an ID only into a class that has no subclasses, and only when the ID is text or a whole number. An ID owned by a blueprint, such as `ResourceID`, is looked up in the buildings built from it when there are 12 or fewer.
+- Locked-down machines can't run the exporter: Constrained Language Mode makes it exit with a message, and an `AllSigned` execution policy set by Group Policy blocks it. The desktop app doesn't run a script, so it isn't affected.
+
+## Import format <a href="#import-format" id="import-format"></a>
+
+An export is one JSON file in the `cimcity/1` format. Live mode and the desktop app return the same shapes.
+
+```json
+{
+  "format": "cimcity/1",
+  "machine": "MYPC",
+  "os": "Microsoft Windows 11 Pro",
+  "exportedAt": "2026-11-09T10:00:00.0000000+00:00",
+  "namespaces": [
+    { "name": "root\\cimv2", "classes": [ ... ] }
+  ],
+  "perf": { ... }
+}
+```
+
+### Class keys <a href="#class-keys" id="class-keys"></a>
+
+Each class uses short keys to keep the file small:
+
+- `n`: the class name.
+- `s`: the superclass name, or empty for none.
+- `a`: `true` if the class is abstract.
+- `as`: `true` if it's an association class.
+- `p`: the properties, as `{ "n": name, "t": CIM type, "k": is key, "r": reference class }`. `r` appears only on references.
+- `m`: the method names.
+- `c`: the instance count, or `-1` when it's unknown because the class was skipped, refused, or timed out.
+- `cx`: `true` if the count stopped at `-CountCap`.
+- `i`: sample instances, as objects that map property names to values. Embedded objects are left out, lists are joined with commas, and long strings are cut at 200 characters.
+
+### Performance snapshot <a href="#performance-snapshot" id="performance-snapshot"></a>
+
+`perf` is the **Traffic** snapshot, keyed by class name. Configuration Manager entries are keyed `<namespace>|<class>`. Each entry is `{ "metric": label, "load": 0-100, "top": [{ "name", "value" }] }`. Windows exports cover `Win32_Processor`, `Win32_Process`, `Win32_LogicalDisk`, `Win32_NetworkAdapter`, and `Win32_PhysicalMemory`.
+
+The importer is forgiving. A file still loads if it has a single value where a list is expected, a byte-order mark, or a missing field. It refuses a file over 80 MB, a file with more than 500 namespaces, and a file whose `format` isn't `cimcity/1`, and it says why.
+
+## PowerShell equivalents <a href="#powershell-equivalents" id="powershell-equivalents"></a>
+
+Every view in the city has a **Copy** button with the matching PowerShell. These are the patterns.
+
+### Get a class's lineage <a href="#directions-a-class-s-lineage" id="directions-a-class-s-lineage"></a>
+
+Directions follow these steps:
+
+```powershell
+$c = Get-CimClass -Namespace root/cimv2 -ClassName Win32_LogicalDisk
+while ($c) { $c.CimClassName; $c = $c.CimSuperClass }
+```
+
+### List a class's instances <a href="#knock-on-every-door-a-class-s-instances" id="knock-on-every-door-a-class-s-instances"></a>
+
+This is the same as knocking on every door in a building:
+
+```powershell
+Get-CimInstance -Namespace root/cimv2 -ClassName Win32_Process
+```
+
+### Follow an association <a href="#ride-a-subway-line-an-association" id="ride-a-subway-line-an-association"></a>
+
+This is the same as riding a subway line:
+
+```powershell
+Get-CimInstance -Namespace root/cimv2 -ClassName Win32_DiskDrive |
+  Select-Object -First 1 |
+  Get-CimAssociatedInstance -Association Win32_DiskDriveToDiskPartition
+```
+
+### Follow an ID in Configuration Manager <a href="#drive-a-highway-follow-an-id-configmgr" id="drive-a-highway-follow-an-id-configmgr"></a>
+
+This is the same as driving a highway:
+
+```powershell
+$from = Get-CimInstance -Namespace root/SMS/site_PS1 -ClassName SMS_ApplicationAssignment | Select-Object -First 1
+Get-CimInstance -Namespace root/SMS/site_PS1 -ClassName SMS_Collection -Filter "CollectionID='$($from.TargetCollectionID)'"
+```
+
+### Read a link class in Configuration Manager <a href="#ride-a-train-a-link-class-configmgr" id="ride-a-train-a-link-class-configmgr"></a>
+
+This is the same as riding a train:
+
+```powershell
+Get-CimInstance -Namespace root/SMS/site_PS1 -ClassName SMS_FullCollectionMembership |
+  Select-Object -First 5 CollectionID, ResourceID
+```
+
+## Troubleshooting <a href="#troubleshooting" id="troubleshooting"></a>
+
+- **"Access denied", or a building with an unknown count**: that provider needs an administrator. Open PowerShell with **Run as administrator**, and run the script again. In the desktop app, run it as administrator.
+- **"Skipping *namespace*", or a missing namespace**: not every machine has every namespace. `root\ccm\ClientSDK` exists only on Configuration Manager clients, and `root\dcim\sysman` only with Dell's provider. To choose your own list, use `-Namespace`.
+- **Slow providers and timeouts**: raise `-TimeoutSec`, for example to `-TimeoutSec 15`.
+- **Large Configuration Manager sites**: counts stop at `-CountCap` (default `5000`), and the exporter saves only `-MaxInstances` residents per class. For the smallest file, use `-NoInstances`.
+- **The script doesn't run**: use the `-ExecutionPolicy Bypass` command shown earlier. Constrained Language Mode and an `AllSigned` policy set by Group Policy block the exporter, so export from another computer where scripts can run.
+
+Still stuck? Send an email to [hello@cimcity.app](/contact/). Don't attach an export.
