@@ -53,10 +53,59 @@ with sync_playwright() as p:
       for (const b of M.blds) if (M.rows.some(r => r.d === b.d && b.j0 < r.j + 1 && b.j1 > r.j && b.i0 < r.i1 && b.i1 > r.i0)) bad.push('lot under road ' + b.c.n);
       return bad; })()"""
     check('quarters: one street a row, closes of 8 at most, a square at each head, no lot under a road (%s)' % pg.evaluate(ROWS)[:3], pg.evaluate(ROWS) == [])
-    check('quarters: every row has a zebra where it meets the avenue', pg.evaluate("M.rows.every(r => M.cross.some(c => c.mouth && c.d === r.d && c.j === r.j))"))
+    check('quarters: every row with a street of its own has a zebra where it meets the avenue', pg.evaluate("M.rows.filter(r => !r.ave).every(r => M.cross.some(c => c.mouth && c.d === r.d && c.j === r.j))"))
     check('quarters: two classes with the same name (a bad import) get a lot each', pg.evaluate("""(() => { const c = n => ({ n, chain: [{ n: 'R' }, { n }], external: '', kids: [], p: [] }), a = c('X_A'), b = c('X_A');
       const p = makeParcel({ name: 'root\\\\T' }, [a, b, c('X_B'), c('X_C')], 'T', 'city', true); return String(p.lots.get(a)) !== String(p.lots.get(b)); })()"""))
     check('quarters: a town of one family too big for one quarter is cut into quarters', pg.evaluate("""estatesOf({ name: 'root\\\\N' }, Array.from({ length: 500 }, (_, k) => ({ n: 'MSFT_NetAdapterX' + k, chain: [{ n: 'MSFT_NetAdapterX' + k }], external: '', kids: [], p: [] }))).length >= 3"""))
+    # Kenney roads: one 2-tile road width on a 2-tile lattice. Estates' edges are even; a town's plate is one sidewalk tile
+    # outside its ring road, so its edges are odd. A band is 2 deep of lots over a 2-wide street; the bottom row's street is
+    # the avenue below its estate.
+    ROADS = """[M.districts.every(d => [d.i0, d.j0, d.i1, d.j1].every(v => v % 2 === 0)) && M.towns.every(t => [t.i0, t.j0, t.i1, t.j1].every(v => Math.abs(v % 2) === 1)),
+      M.rows.filter(r => !r.ave).every(r => (r.j - r.d.j0 - 2) % 4 === 0),
+      M.districts.every(d => !M.rows.some(r => r.d === d && !r.ave && r.j + 2 > d.j1) && M.blds.filter(b => b.d === d && b.rowJ === d.j1).every(b => Math.abs(b.front[1] - (d.j1 + 1)) < .01)),
+      M.towns.every(t => { const by = new Map(); for (const d of t.estates) by.set(d.j0, [...(by.get(d.j0) || []), d.j1]); return [...by.values()].every(l => new Set(l).size === 1); }),
+      M.districts.every(d => d.bands[d.bands.length - 1].kind !== 'close'),
+      M.towns.filter(t => t.campus).every(t => { const mi = Math.round((t.i0 + t.i1) / 2), mj = Math.round((t.j0 + t.j1) / 2); return M.roads.filter(r => r.a === t || r.b === t).every(r => [r.pts[0], r.pts[r.pts.length - 1]].filter(p => p[0] >= t.i0 && p[0] <= t.i1 && p[1] >= t.j0 && p[1] <= t.j1).every(p => Math.abs(p[0] - mi) <= 2 || Math.abs(p[1] - mj) <= 2)); })]"""
+    roads = pg.evaluate(ROADS)
+    check('roads: every estate edge on the 2-tile lattice, every town plate one rim tile outside it', roads[0])
+    check('roads: a band is 2 deep of lots over a 2-wide street (pitch 4)', roads[1])
+    check('roads: the bottom row faces the avenue below, with no street of its own', roads[2])
+    check('roads: estates in a shelf share its depth', roads[3])
+    check('roads: no close in an estate bottom band', roads[4])
+    check('roads: every road into the campus comes in through a gap in its wall (none on this city)', roads[5])
+    # Every road cell (a 2 x 2 block on the lattice) is one of Kenney's pieces, and no two roads lie side by side (no 2 x 2 block
+    # of road cells), on this city and on 20 generated regions (towns of one estate, shelves of mixed depths, odd sizes).
+    STRESS = """(seed => { let s = seed; const r = () => (s = (s * 1103515245 + 12345) >>> 0) / 4294967296, ns = [];
+      for (let t = 0; t < 14; t++) { const n = 1 + Math.floor(r() ** 3 * 900), cls = [];
+        for (let k = 0; k < n; k++) cls.push({ n: ['Win32_', 'CIM_', 'MSFT_', 'Vnd' + t + '_'][k % 4] + ['Disk', 'Net', 'Proc', 'Svc', 'Usr'][k % 5] + 'Thing' + k, p: [], m: [], c: Math.floor(r() * 50) });
+        ns.push({ name: t ? 'root\\\\ns' + t : 'root\\\\cimv2', classes: cls }); }
+      const data = normalize({ format: 'cimcity/1', namespaces: ns }), d0 = D; D = data; try { return buildModel(data); } finally { D = d0; } })"""
+    # ... and every road cell can be reached from every other (one network: a vehicle always has a way on the roads).
+    NET = "(m => !!m.net && m.net.bad.length === 0 && m.net.parts === 1 && [...m.net.cells.values()].every(c => ['straight', 'bend', 'T', 'cross', 'end'].includes(c.piece)))"
+    check('roads: every road cell is a Kenney piece, none side by side', pg.evaluate(NET + "(M)"))
+    check('roads: the same on 20 generated regions', pg.evaluate(f"[...Array(20).keys()].every(k => {NET}({STRESS}(k + 1)))"))
+    # Drawn as City Kit Roads pieces: no yellow avenue dashes, white centre dashes on straights only, a street with no
+    # buildings yet is no road (park, no junction into it), and a hot row is drawn hot in traffic.
+    check('roads: drawn from the pieces, dashes on straights only', pg.evaluate("!('avenue' in TM) && !!M.roadPaint && M.roadPaint.every(o => !o.dash || o.c.piece === 'straight') && M.roadPaint.some(o => o.dash)"))
+    check('roads: a street with no buildings yet, and a park band, are painted park', pg.evaluate("M.rows.filter(r => !r.ave && !(r.d.rowN && r.d.rowN[r.j])).every(r => M.lc.some(o => o.strip && o.row === r)) && M.districts.every(d => d.bands.every((b, x) => b.kind !== 'park' || M.lc.some(o => o.park && o.at[0] === d.i0 && o.at[1] === rowJ(d, x))))"))
+    check('roads: a street with no buildings yet is no road',pg.evaluate("M.rows.filter(r => !r.ave && !(r.d.rowN && r.d.rowN[r.j])).every(r => ![...M.net.cells.values()].some(c => c.row === r))"))
+    # Everything that drives keeps to the roads: every point of the cab's ride, a crew's trip, a van's and the directions' route
+    # is on a road cell (or a depot's pad), and vehicles keep to the right-hand lane of a 2-wide road.
+    check('roads: every trip and route point is on a road, and the lane is half a tile', pg.evaluate("""(() => { const t = ([x, y]) => [(x / W + y / H) / 2, (y / H - x / W) / 2];
+      const on = ([i, j]) => M.net.cells.has(ckey(Math.floor((i + 1e-6) / 2) * 2, Math.floor((j + 1e-6) / 2) * 2)) || M.net.cells.has(ckey(Math.floor((i - 1e-6) / 2) * 2, Math.floor((j - 1e-6) / 2) * 2)) || [...M.yards, M.rank].some(y => i >= y.i0 - 1 && i <= y.i1 + 1 && j >= y.j0 - 1 && j <= y.j1 + 1);
+      const bs = M.blds.filter(b => !b.gone && b.c.chain.length > 1);
+      const along = pts => pts.flatMap((p, k) => { if (!k) return [p]; const q = pts[k - 1], n = Math.max(1, Math.ceil(Math.hypot(p[0] - q[0], p[1] - q[1]))); return Array.from({ length: n }, (_, s) => [q[0] + (p[0] - q[0]) * (s + 1) / n, q[1] + (p[1] - q[1]) * (s + 1) / n]); });
+      return LANE === .5 && bs.every(b => along(cabPlan(b).pts.map(t)).every(on) && along(crewPath(b).map(t)).every(on) && along(routePoints(routeStops(b))).every(on) && along(vanPath(b).slice(1).map(t)).every(on)); })()"""))
+    # Were a road ever cut, a drive still keeps to the roads (ends at the nearest road it can reach) and says so; it never draws a
+    # line across the map. The cut here is made by hand, for the test.
+    check('roads: with a road cut, a drive still keeps to the roads and reports it', pg.evaluate("""(() => {
+      const b = M.blds.find(b => M.rows.some(r => !r.ave && r.d === b.d && r.j === b.rowJ)), k = ckey(b.d.i0, b.rowJ), cut = M.net.cells.get(k), said = [], ce = console.error;
+      console.error = (...a) => said.push(a.join(' ')); M.net.cells.delete(k);
+      try { const p = drive(M.yard.road.pts[M.yard.road.pts.length - 1], b.front);
+        const on = ([i, j]) => M.net.cells.has(ckey(Math.floor((i + 1e-6) / 2) * 2, Math.floor((j + 1e-6) / 2) * 2)) || M.net.cells.has(ckey(Math.floor((i - 1e-6) / 2) * 2, Math.floor((j - 1e-6) / 2) * 2)) || [...M.yards, M.rank].some(y => i >= y.i0 - 1 && i <= y.i1 + 1 && j >= y.j0 - 1 && j <= y.j1 + 1);
+        const along = pts => pts.flatMap((p, n) => { if (!n) return [p]; const q = pts[n - 1], m = Math.max(1, Math.ceil(Math.hypot(p[0] - q[0], p[1] - q[1]))); return Array.from({ length: m }, (_, s) => [q[0] + (p[0] - q[0]) * (s + 1) / m, q[1] + (p[1] - q[1]) * (s + 1) / m]); });
+        return along(p).every(on) && said.length === 1; } finally { M.net.cells.set(k, cut); console.error = ce; } })()"""))
+    check('roads: a hot row is drawn hot in traffic, the avenue too when it is a bottom row street', pg.evaluate("M.rows.filter(r => r.ave || (r.d.rowN && r.d.rowN[r.j])).every(r => M.roadPaint.some(o => o.c.row === r))"))
     check('quarters: one landmark rule (ties to the first name), the same in the layout and the flag', pg.evaluate("landmarkOf([{ n: 'B', kids: [1] }, { n: 'A', kids: [1] }]).n === 'A'") and pg.evaluate("M.districts.every(d => { const bs = M.blds.filter(b => b.d === d && !b.gone); return bs.length < 6 || bs.find(b => b.lm).c === landmarkOf(bs.map(b => b.c)); })"))
     check('quarters: a crossing knows its row, and an empty spare row has one with no buildings (drawn as park, no zebra)', pg.evaluate("M.lc.filter(o => o.zebra).every(o => o.row && M.rows.includes(o.row)) && M.lc.some(o => o.zebra && !(o.row.d.rowN && o.row.d.rowN[o.row.j]))"))
     check('see-through: selecting a building behind others fades just those in front (painted later, outlines overlapping); deselecting restores them', pg.evaluate("""(() => { const b = M.blds.filter(b => !b.gone).map(b => [b, frontOf(b).size]).sort((x, y) => y[1] - x[1])[0][0];
@@ -73,12 +122,8 @@ with sync_playwright() as p:
       const f = [...M.front].find(f => { const c = silhouette(f).reduce((a, p) => [a[0] + p[0] / 6, a[1] + p[1] / 6], [0, 0]); return !ins(s, ...c) && hitBld(...c) === f; });
       const ok = under.length > 0 && under.every(([x, y]) => hitBld(x, y) === b) && !!f;
       sel = null; markSel(null); return ok; })()"""))
-    # The yard's and the rank's roads leave a road between towns: their centre line starts where they turn off it, so the shared
-    # stretch carries one dash pattern, not two out of step.
-    check('roads: a depot road draws its centre line from where it leaves the road between towns, not over it', pg.evaluate("""(() => {
-      const t = ([x, y]) => [Math.round((x / W + y / H) / 2 * 100) / 100, Math.round((y / H - x / W) / 2 * 100) / 100];
-      const on = p => M.roads.some(r => r.pts.some((a, k) => k && [0, 1].some(c => a[c] === p[c] && r.pts[k - 1][c] === p[c] && (p[1 - c] - a[1 - c]) * (p[1 - c] - r.pts[k - 1][1 - c]) <= 0)));
-      return [0, 1].every(n => { const d = M.dashes[M.roads.length + n].map(t); return d.length > 1 && !on(d[1]); }); })()"""))
+    # The yard's and the rank's roads are part of the network, and every cell is painted once (a shared stretch has one set of dashes).
+    check('roads: the depot roads are network cells, each cell painted once', pg.evaluate("[M.yardRoad, M.rank.road].every(r => [...routeCells(r.pts, [r.a, r.b])].every(k => M.net.cells.has(k))) && new Set(M.roadPaint.map(o => ckey(o.c.i, o.c.j))).size === M.roadPaint.length"))
     check('cab: a taxi rank on open ground, clear of every town and the yard, with a road of its own', pg.evaluate("""(r => r && r.road && r.road.pts.length > 1 && [...M.towns, M.yard].every(o => r.i0 >= o.i1 || r.i1 <= o.i0 || r.j0 >= o.j1 || r.j1 <= o.j0) && M.items.some(o => o.rank))(M.rank)"""))
     CAB = """(() => { const b = M.blds.find(b => b.c.n === 'Win32_Processor'), p = cabPlan(b), st = routeStops(b), eq = (u, v) => Math.abs(u[0] - v[0]) < .01 && Math.abs(u[1] - v[1]) < .01;
       const r = M.rank.road.pts, gate = r[r.length - 1];
@@ -102,10 +147,10 @@ with sync_playwright() as p:
     LONG = """(() => { const c = (n, base) => ({ n, chain: [{ n: 'R' }, { n: 'M' }, { n: base }, { n }], external: '', kids: [], p: [] });
       const p = makeParcel({ name: 'root\\\\T' }, [...Array.from({ length: 40 }, (_, k) => c('X_Long' + k, 'X_Base')), ...Array.from({ length: 5 }, (_, k) => c('X_Ab' + k, 'X_B' + k))], 'T', 'city', true);
       const p2 = makeParcel({ name: 'root\\\\T' }, Array.from({ length: 12 }, (_, k) => c('X_Ab' + k, 'X_B' + k)), 'T', 'city', true);
-      const ok = q => { const seen = new Set(); for (const [i, j] of [...q.lots.values(), ...q.spareLots]) { const k = i + ',' + j; if (seen.has(k) || j % 3 || j < 3 || i >= q.w || j >= q.d) return false; seen.add(k); } return true; };
+      const ok = q => { const seen = new Set(); for (const [i, j] of [...q.lots.values(), ...q.spareLots]) { const k = i + ',' + j; if (seen.has(k) || j % PITCH || j < PITCH || i >= q.w || j >= q.d) return false; seen.add(k); } return true; };
       return [p.bands.filter(b => b.kind === 'street').length >= 2, ok(p), p2.bands.every(b => b.kind !== 'street'), ok(p2), p.spare >= 3]; })()"""
     check('quarters: a long street takes rows of its own, a quarter of only closes lines up (%s)' % pg.evaluate(LONG), all(pg.evaluate(LONG)))
-    check('quarters: a close road stops at its turning head (no curb past it)', pg.evaluate("M.rows.some(r => r.close) && M.rows.filter(r => r.close).every(r => !M.curbs.some(o => o.row === r && o.i >= r.i1) && M.curbs.some(o => o.row === r && o.i === r.i1 - 1 && o.j === r.j - 2))"))
+    check('quarters: a close road ends at its turning head in an end piece', pg.evaluate("M.rows.some(r => r.close) && M.rows.filter(r => r.close && r.d.rowN && r.d.rowN[r.j]).every(r => ![...M.net.cells.values()].some(c => c.row === r && c.i >= r.i1) && M.net.cells.get(ckey(r.i1 - 2, r.j)).piece === 'end')"))
     check('quarters: lamps only along a row', pg.evaluate("M.trees.filter(t => t.lamp).every(t => M.rows.some(r => Math.abs(t.j - (r.j - .08)) < .01 && t.i >= r.i0 - .01 && t.i <= r.i1 + .01))"))
     check('quarters: radio masts stand on their square', pg.evaluate("M.districts.every(d => (([i, j], s) => i >= s.i0 && i <= s.i1 && j >= s.j0 && j <= s.j1)(mastOf(d), M.squares.find(s => s.d === d))) && M.masts.every(([i, j]) => M.squares.some(s => i >= s.i0 && i <= s.i1 && j >= s.j0 && j <= s.j1))"))
     check('labels: no street name is cut short; every line fits its row', pg.evaluate("M.labels.length > 0 && M.labels.every(l => l.lines.every(t => !t.endsWith('…')) && l.lines.join('').length >= 3)") and pg.evaluate("M.labels.every(l => { const r = M.rows.find(r => r.d === l.d && r.j === l.j); return !r || l.lines.every(t => t.length * .228 * l.fs / 8.5 <= r.i1 - r.i0); })"))
@@ -118,7 +163,7 @@ with sync_playwright() as p:
     check('quarters: family and close keys', pg.evaluate("[familyKey('MSFT_NetAdapterRssElementSetting'), closeKey('MSFT_NetAdapterRssElementSetting'), familyKey('CIM_PolicySet'), familyKey('Win32_Process'), familyKey('EventTrace'), closeKey('Prov03_Ev2'), familyKey('__Something')]") == ['MSFT_Net', 'MSFT_NetAdapter', 'CIM_Policy', 'Win32_Process', 'EventTrace', 'Prov03_Ev2', '__Something'])
     check('layout: one construction yard for the region, apart from every town, none in an estate', pg.evaluate('M.yards.length === 1 && M.yards[0] === M.yard && !M.districts.some(d => d.yard) && ' + APART))
     check('layout: the yard has a road of its own to a town, not counted among the roads between towns', pg.evaluate('!!M.yardRoad && M.yardRoad.a === M.yard.town && M.yardRoad.b === M.yard && !M.roads.includes(M.yardRoad)'))
-    check('layout: Kenney curbs line the roads, never an estate lot or the yard', pg.evaluate("M.curbs.length > 0 && M.curbs.every(o => !M.yards.some(y => o.i >= y.i0 && o.i < y.i1 && o.j >= y.j0 && o.j < y.j1) && (o.row || M.cross.some(c => o.i >= c.i - 1 && o.i < c.i + 1 && o.j === c.j) ||!M.districts.some(d => o.i >= d.i0 && o.i < d.i1 && o.j >= d.j0 && o.j < d.j1)))"))
+    check('layout: roads are never on an estate lot or a depot pad (row streets are the estates own)', pg.evaluate("M.net.cells.size > 0 && [...M.net.cells.values()].every(c => ![...M.yards, M.rank].some(y => c.i + 1 > y.i0 && c.i + 1 < y.i1 && c.j + 1 > y.j0 && c.j + 1 < y.j1) && (c.row || !M.districts.some(d => c.i + 1 > d.i0 && c.i + 1 < d.i1 && c.j + 1 > d.j0 && c.j + 1 < d.j1)))"))
     pg.evaluate(FOCUS); pg.wait_for_timeout(300); pg.screenshot(path=str(out / 'story-0-yard.png'))
     # --- a class is created: a crew builds it ---
     pg.evaluate('listClasses()')   # the search list exists once something has asked for it; a new class is added to it
@@ -143,6 +188,7 @@ with sync_playwright() as p:
     check('create: the animation layer is aria-hidden', pg.get_attribute('#life', 'aria-hidden') == 'true')
     check('create: it is in the side lists and the search list', pg.evaluate("M.blds.filter(b => b.d.ns.name === D.namespaces[0].name).some(b => b.c.n === 'Win32_DemoOne')") and 'Win32_DemoOne' in pg.evaluate("document.querySelector('#classList').innerHTML"))
     check('create: a click finds it', pg.evaluate("(b => { const [x, y] = P((b.i0 + b.i1) / 2, (b.j0 + b.j1) / 2, b.h / 2); return hitBld(x, y) === b; })(M.by.get(D.namespaces[0].name + '|Win32_DemoOne'))"))
+    check('create: it faces its street, the avenue below its estate when its lot is on the bottom row', pg.evaluate("(b => Math.abs(b.front[1] - (b.rowJ + 1)) < .01 && (b.rowJ !== b.d.j1 || M.rows.some(r => r.ave && r.d === b.d)))(M.by.get(D.namespaces[0].name + '|Win32_DemoOne'))"))
     # --- a full estate shrinks its new lots: up to four share a lot, nobody overlaps ---
     spare = pg.evaluate("M.towns.find(t => t.ns.name === D.namespaces[0].name).estates.reduce((a, d) => a + d.slots.length, 0)")   # every quarter of the town: a full one spills into the next
     pg.evaluate("window.__lifeOff = document.body.classList.remove('life')")   # no animations: the lots fill at once
@@ -215,10 +261,11 @@ with sync_playwright() as p:
     nt, nr = pg.evaluate('[M.towns.length, M.roads.length]')
     pg.evaluate("demo.town('root\\\\DemoTown', 14)"); pg.wait_for_timeout(200)
     check('town: one more town, one more road', pg.evaluate('[M.towns.length, M.roads.length]') == [nt + 1, nr + 1])
-    check('town: a town that appears later has a square, rows with an extent, a zebra at each and curbs', pg.evaluate("(T => M.squares.some(s => s.d.town === T) && M.rows.filter(r => r.d.town === T).every(r => r.i1 > r.i0 && M.cross.some(c => c.mouth && c.d === r.d && c.j === r.j) && M.lc.some(o => o.row === r) && M.curbs.some(o => o.row === r)))(M.towns[M.towns.length - 1])"))
+    check('town: a town that appears later has a square, rows with an extent, a zebra at each, its street a road once it has a building (the bottom row faces the avenue)', pg.evaluate("(T => M.squares.some(s => s.d.town === T) && M.rows.filter(r => r.d.town === T && !r.ave).every(r => r.i1 > r.i0 && M.cross.some(c => c.mouth && c.d === r.d && c.j === r.j) && (!(r.d.rowN && r.d.rowN[r.j]) || [...M.net.cells.values()].some(c => c.row === r))))(M.towns[M.towns.length - 1])"))
     check('town: nothing that stood moved, and the coast is where it was', pg.evaluate(SN + " + '|' + M.towns.slice(0, %d).map(t => [t.ns.name, t.i0, t.j0, t.i1, t.j1].join(',')).join(';') + '|' + M.coast(40) + '|' + M.coast(300)" % nt) == snap)
     check('town: clear of every other town and of the sea', pg.evaluate("(T => M.towns.slice(0, -1).every(o => T.i0 >= o.i1 + 10 || T.i1 <= o.i0 - 10 || T.j0 >= o.j1 + 10 || T.j1 <= o.j0 - 10) && T.j1 < M.wj && T.i0 > 0 && T.j0 > 0)(M.towns[M.towns.length - 1])"))
     check('town: it is said, with its road', 'New town' in pg.text_content('#liveSay') and 'A road joins it' in pg.text_content('#liveSay'))
+    check('town: it joins the road network with only Kenney pieces, none side by side', pg.evaluate("M.net.bad.length === 0 && [...M.net.cells.values()].some(c => c.i >= M.towns[M.towns.length - 1].i0 && c.i <= M.towns[M.towns.length - 1].i1)"))
     check('town: still one yard, apart from the new town too, and the buildings are in the painter order', pg.evaluate("M.yards.length === 1 && " + APART + " && M.items.every((o, k, a) => !k || a[k - 1].k <= o.k + 1e-9)"))
     pg.evaluate("(T => { const [x, y] = P((T.i0 + T.i1) / 2, (T.j0 + T.j1) / 2); vb.w = 1500; vb.h = vb.w * innerHeight / innerWidth; vb.x = x - vb.w / 2; vb.y = y - vb.h / 2; setVB(); })(M.towns[M.towns.length - 1])")
     pg.wait_for_timeout(700); pg.screenshot(path=str(out / 'story-6-town-rising.png'))

@@ -1067,7 +1067,7 @@ function makeParcel(ns, surf, name, kind, area) {
     const [v, w] = nameWords(k), base = (w.length ? k.slice(v.length + 1) : k || 'Corner') + ' Close';
     for (let x = 0; x < l.length; x += cs(wl)) { const n = named.get(base) || 0; named.set(base, n + 1); closes.push({ name: nth([base], n), key: k, houses: l.slice(x, x + cs(wl)) }); }
   }
-  const bands = [{ kind: 'square' }], lots = new Map(), at = (b, k) => [k * 2, b * 3];
+  const bands = [{ kind: 'square' }], lots = new Map(), at = lotAt;
   for (const s of big) for (let x = 0; x < s.cls.length; x += wl) { const b = bands.push({ kind: 'street', s, n: Math.min(wl, s.cls.length - x) }) - 1; s.cls.slice(x, x + wl).forEach((c, k) => lots.set(c, at(b, k))); }
   for (const cl of closes) { const b = bands.push({ kind: 'close', close: cl, n: cl.houses.length }) - 1; cl.houses.forEach((c, k) => lots.set(c, at(b, k))); }
   // Spare lots: 15% of the classes, at least 3, in whole rows, parks until a class takes one (see growCity). The crews'
@@ -1076,14 +1076,24 @@ function makeParcel(ns, surf, name, kind, area) {
   for (let k = 0; spareLots.length < Math.max(3, Math.ceil(surf.length * .15)) || k % wl; k++) { if (!(k % wl)) bands.push({ kind: 'spare', n: 0 }); spareLots.push(at(bands.length - 1, k % wl)); }
   const zc = {}; for (const c of surf) { const z = zoneOf(c.n); zc[z] = (zc[z] || 0) + 1; }
   const zone = (Object.entries(zc).sort((a, b) => b[1] - a[1])[0] || ['vend'])[0];
-  return { ns, name, kind, area, streets, closes, bands, lots, spareLots, wl, w: wl * 2, rows: bands.length, d: bands.length * 3, count: surf.length, zone, used: surf.length, spare: spareLots.length, slots: spareLots.map(() => []) };
+  return { ns, name, kind, area, streets, closes, bands, lots, spareLots, wl, w: wl * 2, rows: bands.length, d: bands.length * PITCH - ROW_W, count: surf.length, zone, used: surf.length, spare: spareLots.length, slots: spareLots.map(() => []) };
 }
 
 // ---------- region of towns ----------
 // Each namespace is a town on a shared landscape, joined to the others by roads; a town with SPLIT or more
 // classes breaks into estates (neighborhoods) by class-name family. The layout reads only namespace and class
 // names, so the same machine always gives the same map, and live counts (heights) never move a town.
-const SPLIT = 60, QMIN = 20, RING = 3;   // classes: a town splits at SPLIT, a quarter has QMIN at least; tiles: the town's ring road
+const SPLIT = 60, QMIN = 20;   // classes: a town splits at SPLIT, a quarter has QMIN at least
+// Roads are Kenney's: one road 2 tiles wide everywhere (a row's street, the avenues round an estate and between estates, a town's
+// ring road), on a 2-tile lattice (estate edges even). A band is a row of lots LOT deep over its street, PITCH tiles from the
+// next; the bottom band has no street of its own, its houses face the avenue below. A town's plate is its estates, the ring
+// road round them and a sidewalk rim one tile wide (RING: rim and road). Every road centre below comes from these.
+const ROW_W = 2, AVE = 2, LOT = 2, PITCH = LOT + ROW_W, RING = 1 + AVE;
+const aveC = d => ({ w: d.i0 - AVE / 2, e: d.i1 + AVE / 2, n: d.j0 - AVE / 2, s: d.j1 + AVE / 2 });   // centre lines of the avenues round estate d
+const ringC = t => ({ w: t.i0 + RING - AVE / 2, e: t.i1 - RING + AVE / 2, n: t.j0 + RING - AVE / 2, s: t.j1 - RING + AVE / 2 });   // of town t's ring road
+const rowJ = (d, x) => d.j0 + x * PITCH + LOT;   // band x's street (its near edge)
+const rowC = row => row.j + ROW_W / 2;   // a row street's centre line
+const lotAt = (b, k) => [k * LOT, b * PITCH];   // lot k of band b, from the quarter's corner
 const isEvClass = c => /^__\w*Event$/.test(c.external);
 const FAMILIES = [   // [sign caption, class-name family, estate name]; first match wins
   ['Win32_Perf*', /^Win32_Perf/i, 'Counter Exchange'], ['CIM_*', /^CIM_/i, 'Standards Square'], ['MSNdis_*', /^MSNdis/i, 'Network Docks'],
@@ -1149,17 +1159,32 @@ function estatesOf(ns, cls) {
   }
   return out;
 }
+// Park bands above estate d's bottom band until it is `to` tiles deep; the bottom band's spare lots move down with it.
+function padParcel(d, to) {
+  const n = (to - d.d) / PITCH, last = d.bands.length - 1;
+  if (!n) return;
+  d.bands.splice(last, 0, ...Array.from({ length: n }, () => ({ kind: 'park' })));
+  d.spareLots = d.spareLots.map(([di, dj]) => [di, dj >= last * PITCH ? dj + n * PITCH : dj]);
+  d.rows = d.bands.length; d.d = to;
+}
 function makeTown(ns) {
   const cls = ns.classes.filter(c => !c.as);
   const es = estatesOf(ns, cls).map(e => Object.assign(makeParcel(ns, e.cls, e.name, e.kind, !e.whole), { sub: e.sub, radio: !!e.radio, lo: e.cls.reduce((a, c) => c.n < a ? c.n : a, e.cls.length ? e.cls[0].n : ''), hi: e.cls.reduce((a, c) => c.n > a ? c.n : a, e.cls.length ? e.cls[0].n : '') }));
   es.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   // Shelf-pack the estates into a roughly square town, 3-tile streets between them.
-  const area = es.reduce((s, d) => s + (d.w + 3) * (d.d + 3), 0), maxW = Math.max(...es.map(d => d.w), Math.ceil(Math.sqrt(area) * 1.15));
+  const area = es.reduce((s, d) => s + (d.w + AVE) * (d.d + AVE), 0), maxW = Math.max(...es.map(d => d.w), Math.ceil(Math.sqrt(area) * 1.15));
   let x = 0, y = 0, shelfH = 0, w = 0;
+  const shelves = [[]];
   for (const d of es) {
-    if (x > 0 && x + d.w > maxW) { x = 0; y += shelfH + 3; shelfH = 0; }
-    d.i0 = x; d.j0 = y; x += d.w + 3; shelfH = Math.max(shelfH, d.d); w = Math.max(w, d.i0 + d.w);
+    if (x > 0 && x + d.w > maxW) { x = 0; y += shelfH + AVE; shelfH = 0; shelves.push([]); }
+    d.i0 = x; d.j0 = y; x += d.w + AVE; shelfH = Math.max(shelfH, d.d); w = Math.max(w, d.i0 + d.w); shelves[shelves.length - 1].push(d);
   }
+  // Every estate in a shelf is as deep as the shelf, so one avenue runs under the whole shelf: a shorter one gets park bands
+  // above its bottom band (which keeps facing that avenue).
+  for (const sh of shelves) { const to = Math.max(...sh.map(d => d.d)); for (const d of sh) padParcel(d, to); }
+  // A shelf one avenue narrower than the town would put its east avenue beside the ring road: its last estate gets a column of
+  // park, so the avenue is the ring road.
+  for (const sh of shelves) { const d = sh[sh.length - 1]; if (w - (d.i0 + d.w) === AVE) d.w += AVE; }
   const t = { ns, name: townName(ns.name), kind: kindOf(ns.name), estates: es, count: cls.length, w: w + 2 * RING, d: y + shelfH + 2 * RING, campus: isSite(ns.name) };
   for (const d of es) d.town = t;
   return t;
@@ -1172,13 +1197,13 @@ function placeTowns(towns) {
   towns.sort((a, b) => isDT(b) - isDT(a) || b.count - a.count || a.ns.name.localeCompare(b.ns.name));
   // Countryside between towns grows with the region, so towns zoomed out still have room for their boards.
   const side = Math.sqrt(towns.reduce((a, t) => a + t.w * t.d, 0));
-  const placed = [], GAP = Math.max(14, Math.round(side * .1));
+  const placed = [], GAP = 2 * Math.max(7, Math.round(side * .05));   // even, so towns stay on the lattice
   let inland = 0;
   for (const t of towns) {
     const h = hsh(t.ns.name.toLowerCase()), coast = t.kind === 'industrial' || t.kind === 'port';
     const ang = coast ? Math.PI / 2 + ((h % 70) - 35) * Math.PI / 180 : Math.PI * (.9 + ((inland++ * .618034 + (h % 97) / 970) % 1) * 1.2);
     for (let r = t.count > 400 || !placed.length ? 0 : Math.round(side * .45); ; r += 2) {
-      const i0 = Math.round(r * Math.cos(ang) - t.w / 2), j0 = Math.round(r * Math.sin(ang) - t.d / 2);
+      const i0 = 2 * Math.round((r * Math.cos(ang) - t.w / 2) / 2), j0 = 2 * Math.round((r * Math.sin(ang) - t.d / 2) / 2);
       if (placed.every(o => i0 >= o.i1 + GAP || i0 + t.w <= o.i0 - GAP || j0 >= o.j1 + GAP || j0 + t.d <= o.j0 - GAP)) {
         Object.assign(t, { i0, j0, i1: i0 + t.w, j1: j0 + t.d }); placed.push(t); break;
       }
@@ -1189,7 +1214,9 @@ function placeTowns(towns) {
 // Roads between towns (not the ConfigMgr "highway" transit lines): a minimum spanning tree over the towns plus
 // the two shortest other links, each from gate to gate (side midpoints) along the tile grid. Of the gate pairs and
 // L-shaped routes, the one crossing fewest towns, then the shortest, wins.
-function buildRoads(towns, avoid = towns) {   // avoid: the towns a route should not cross (all of them, for the yard's road)
+// net (roads in the network so far, as cells): a route that would put two roads side by side is used only if nothing else joins
+// the two; each chosen route joins net.
+function buildRoads(towns, avoid = towns, net = null) {   // avoid: the towns a route should not cross (all of them, for the yard's road)
   const gap = (a, b) => Math.max(0, a.i0 - b.i1, b.i0 - a.i1) + Math.max(0, a.j0 - b.j1, b.j0 - a.j1);
   const links = [], inTree = new Set(towns.slice(0, 1));
   while (inTree.size < towns.length) {
@@ -1203,28 +1230,104 @@ function buildRoads(towns, avoid = towns) {   // avoid: the towns a route should
     if (!links.some(l => (l[0] === a && l[1] === b) || (l[0] === b && l[1] === a))) pairs.push([a, b, gap(a, b)]);
   }
   if (towns.length >= 4) links.push(...pairs.sort((p, q) => p[2] - q[2]).slice(0, 2));
-  const gates = t => { const mi = Math.round((t.i0 + t.i1) / 2), mj = Math.round((t.j0 + t.j1) / 2);
+  // Gates at side midpoints, on the lattice (odd: a road's centre line); each route leaves its gate 4 tiles straight out.
+  const odd = v => v % 2 ? v : v + 1;
+  const gates = t => { const mi = odd(Math.floor((t.i0 + t.i1) / 2)), mj = odd(Math.floor((t.j0 + t.j1) / 2));
     return [[mi, t.j0, 0, -1], [mi, t.j1, 0, 1], [t.i0, mj, -1, 0], [t.i1, mj, 1, 0]]; };
   const strip = (p, q) => [Math.min(p[0], q[0]) - 1, Math.min(p[1], q[1]) - 1, Math.max(p[0], q[0]) + 1, Math.max(p[1], q[1]) + 1];
   const hits = (r, t) => r[0] < t.i1 - .5 && r[2] > t.i0 + .5 && r[1] < t.j1 - .5 && r[3] > t.j0 + .5;
-  return links.map(([a, b]) => {
+  const span = (a, b) => { const o = []; for (let v = Math.min(a, b) + 2; v < Math.max(a, b); v += 2) o.push(v); return o; };
+  return links.map(([a, b], n) => {
     let best = null;
-    for (const ga of gates(a)) for (const gb of gates(b)) {
+    // L-routes; when none is clean (the network is checked), Z-routes with a jog at each lattice step between the two gates
+    for (let pass = 0; pass < (net ? 2 : 1) && (!pass || best.dirty); pass++) for (const ga of gates(a)) for (const gb of gates(b)) {
       const oa = [ga[0] + ga[2] * 4, ga[1] + ga[3] * 4], ob = [gb[0] + gb[2] * 4, gb[1] + gb[3] * 4];
-      for (const mid of [[ob[0], oa[1]], [oa[0], ob[1]]]) {
-        const pts = [ga, oa, mid, ob, gb].map(p => [p[0], p[1]]).filter((p, k, l) => !k || p[0] !== l[k - 1][0] || p[1] !== l[k - 1][1]);
+      const bends = pass ? [...span(oa[0], ob[0]).map(x => [[x, oa[1]], [x, ob[1]]]), ...span(oa[1], ob[1]).map(y => [[oa[0], y], [ob[0], y]])] : [[[ob[0], oa[1]]], [[oa[0], ob[1]]]];
+      for (const mid of bends) {
+        const pts = [ga, oa, ...mid, ob, gb].map(p => [p[0], p[1]]).filter((p, k, l) => !k || p[0] !== l[k - 1][0] || p[1] !== l[k - 1][1]);
         let cross = 0, len = 0;
         for (let k = 1; k < pts.length; k++) {
           len += Math.abs(pts[k][0] - pts[k - 1][0]) + Math.abs(pts[k][1] - pts[k - 1][1]);
           if (k > 1 && k < pts.length - 1) cross += avoid.filter(t => hits(strip(pts[k - 1], pts[k]), t)).length;
         }
-        const score = cross * 1e5 + len;
-        if (!best || score < best.score) best = { a, b, pts, score };
+        const dirty = net && !cleanOn(net, routeCells(pts, [a, b]));
+        const score = (dirty ? 1e9 : 0) + cross * 1e5 + len + mid.length;
+        if (!best || score < best.score) best = { a, b, pts, score, dirty };
       }
     }
     best.strips = best.pts.slice(1).map((p, k) => strip(best.pts[k], p));
+    // ponytail: a tree link with no clean route keeps its best one (the town stays joined); the tests catch it on any map they
+    // build. An extra link with none is left out.
+    if (net && best.dirty && n >= towns.length - 1) return null;
+    if (net) for (const k of routeCells(best.pts, [a, b])) if (!net.has(k)) net.set(k, 1);
     return best;
-  });
+  }).filter(Boolean);
+}
+// ---------- the road network ----------
+// Every road is Kenney's 2-tile road, so the network is a set of cells: 2 x 2 road blocks with even corners, keyed 'i,j'. A cell's
+// arms are its road neighbours (+i, +j, -i, -j, as vehicleEl's headings); their pattern is the Kenney piece drawn there.
+const ARMS = [[2, 0], [0, 2], [-2, 0], [0, -2]];
+const ckey = (i, j) => i + ',' + j;
+const putCells = (set, [i0, j0, i1, j1], v = 1) => { for (let i = i0; i < i1; i += 2) for (let j = j0; j < j1; j += 2) if (!set.has(ckey(i, j)) || set.get(ckey(i, j)) === 'pad') set.set(ckey(i, j), v); };
+// A town's ring road and the avenues round its estates (rows are inside estates and meet no road from outside).
+function townCells(t, set = new Map()) {
+  const r = [t.i0 + 1, t.j0 + 1, t.i1 - 1, t.j1 - 1];
+  for (const s of [[r[0], r[1], r[2], r[1] + AVE], [r[0], r[3] - AVE, r[2], r[3]], [r[0], r[1], r[0] + AVE, r[3]], [r[2] - AVE, r[1], r[2], r[3]]]) putCells(set, s);
+  for (const d of t.estates) for (const s of [[d.i0 - AVE, d.j0 - AVE, d.i1 + AVE, d.j0], [d.i0 - AVE, d.j1, d.i1 + AVE, d.j1 + AVE], [d.i0 - AVE, d.j0, d.i0, d.j1], [d.i1, d.j0, d.i1 + AVE, d.j1]]) putCells(set, s);
+  return set;
+}
+// A road's cells (pts on odd centre lines), on into the ring road of a town it starts or ends in (ends: the towns or depots it joins).
+function routeCells(pts, ends) {
+  const ring = p => { const t = ends.find(t => t.estates && p[0] >= t.i0 && p[0] <= t.i1 && p[1] >= t.j0 && p[1] <= t.j1); if (!t) return null; const c = ringC(t); return [Math.min(Math.max(p[0], c.w), c.e), Math.min(Math.max(p[1], c.n), c.s)]; };
+  const a = ring(pts[0]), z = ring(pts[pts.length - 1]), l = [...(a ? [a] : []), ...pts, ...(z ? [z] : [])], out = new Map();
+  for (let k = 1; k < l.length; k++) { const p = l[k - 1], q = l[k]; putCells(out, [Math.min(p[0], q[0]) - 1, Math.min(p[1], q[1]) - 1, Math.max(p[0], q[0]) + 1, Math.max(p[1], q[1]) + 1]); }
+  return out.keys();
+}
+// Whether adding cells to set leaves no two roads side by side (a 2 x 2 block of road cells).
+function cleanOn(set, cells) {
+  const has = new Set(cells), road = k => has.has(k) || (set.has(k) && set.get(k) !== 'pad');
+  for (const k of has) { const [i, j] = k.split(',').map(Number);
+    for (const [a, b] of [[0, 0], [-2, 0], [0, -2], [-2, -2]]) if ([[0, 0], [2, 0], [0, 2], [2, 2]].every(([x, y]) => road(ckey(i + a + x, j + b + y)))) return false; }
+  return true;
+}
+// Arms -> Kenney's piece and its turn: straight (rot 0 along i, 1 along j), bend (rot k: arms k and k + 1), T (rot: the missing
+// arm), cross, end (rot: its one arm).
+function pieceOf(arms) {
+  const n = arms.filter(Boolean).length;
+  if (n === 4) return { piece: 'cross', rot: 0 };
+  if (n === 3) return { piece: 'T', rot: arms.indexOf(false) };
+  if (n === 1) return { piece: 'end', rot: arms.indexOf(true) };
+  if (n === 2) { if (arms[0] && arms[2]) return { piece: 'straight', rot: 0 }; if (arms[1] && arms[3]) return { piece: 'straight', rot: 1 };
+    const k = [0, 1, 2, 3].find(k => arms[k] && arms[(k + 1) % 4]); return { piece: 'bend', rot: k }; }
+  return { piece: null, rot: 0 };
+}
+// The whole network of model m: towns, rows, roads between towns, the depots' roads (their pads count as an arm, not as road).
+function roadNet(m) {
+  const set = new Map();
+  for (const t of m.towns) townCells(t, set);
+  for (const r of m.rows) if (!r.ave && r.d.rowN && r.d.rowN[r.j]) putCells(set, [r.i0, r.j, r.close ? r.i1 : r.d.i1, r.j + ROW_W], r);   // a street once it has a building
+  for (const r of m.roads) for (const k of routeCells(r.pts, [r.a, r.b])) if (!set.has(k)) set.set(k, 1);
+  for (const y of [...m.yards, m.rank]) { for (const k of routeCells(y.road.pts, [y.road.a, y.road.b])) if (!set.has(k)) set.set(k, 1); putCells(set, [y.i0 - 1, y.j0 - 1, y.i1 + 1, y.j1 + 1], 'pad'); }
+  const cells = new Map(), bad = [];
+  for (const [k, v] of set) {
+    if (v === 'pad') continue;
+    const [i, j] = k.split(',').map(Number), arms = ARMS.map(([a, b]) => set.has(ckey(i + a, j + b))), { piece, rot } = pieceOf(arms);
+    if (!piece || !cleanOn(set, [k])) bad.push({ i, j });
+    cells.set(k, { i, j, arms, piece, rot, row: v === 1 ? null : v });
+  }
+  // the avenue below an estate is its bottom row's street: those cells carry that row (traffic paints them with it)
+  for (const r of m.rows) if (r.ave) for (let i = r.i0; i < r.d.i1; i += 2) { const c = cells.get(ckey(i, r.j)); if (c && !c.row) c.row = r; }
+  // One network: every cell reached from every other, so a vehicle always has a way (drive). A cell cut off from the largest part
+  // is a defect (bad), and the tests fail on it.
+  const part = new Map(); let parts = 0, big = null;
+  for (const k of cells.keys()) {
+    if (part.has(k)) continue;
+    const q = [k], id = parts++; part.set(k, id);
+    for (let n = 0; n < q.length; n++) { const c = cells.get(q[n]); for (const [a, b] of ARMS) { const o = ckey(c.i + a, c.j + b); if (cells.has(o) && !part.has(o)) { part.set(o, id); q.push(o); } } }
+    if (!big || q.length > big[1]) big = [id, q.length];
+  }
+  for (const [k, id] of part) if (id !== big[0]) bad.push({ i: cells.get(k).i, j: cells.get(k).j, cut: true });
+  return { cells, bad, parts };
 }
 
 // The construction yard: one for the whole region, on open ground apart from the towns, where every crew starts and ends.
@@ -1240,15 +1343,15 @@ function placeDepot(m, w, d, others = []) {
   const clear = (i0, j0) => [...m.towns, ...others].every(o => i0 >= o.i1 + YARD_GAP || i0 + w <= o.i0 - YARD_GAP || j0 >= o.j1 + YARD_GAP || j0 + d <= o.j0 - YARD_GAP)
     && [...m.roads, ...others.map(o => o.road)].every(r => r.strips.every(s => i0 >= s[2] + 2 || i0 + w <= s[0] - 2 || j0 >= s[3] + 2 || j0 + d <= s[1] - 2));
   let best = null;
-  for (let i0 = 4; i0 + w <= m.wi - 4; i0++) for (let j0 = 4; j0 + d <= m.wj - 4; j0++) {
+  for (let i0 = 5; i0 + w <= m.wi - 4; i0 += 2) for (let j0 = 5; j0 + d <= m.wj - 4; j0 += 2) {   // odd, as a town's plate: its gates on the lattice
     const dist = Math.hypot(i0 + w / 2 - cx, j0 + d / 2 - cy);
     if ((!best || dist < best[2]) && clear(i0, j0)) best = [i0, j0, dist];
   }
-  const [i0, j0] = best || [m.wi - w - 4, 4 + others.length * (YARD_D + 4)];   // no free ground (one huge town): the corner of the land
+  const [i0, j0] = best || [m.wi - w - 5, 5 + others.length * (YARD_D + 4)];   // no free ground (one huge town): the corner of the land
   const y = { i: i0, j: j0, w, d, i0, j0, i1: i0 + w, j1: j0 + d };
   const gap = t => Math.max(0, t.i0 - y.i1, y.i0 - t.i1) + Math.max(0, t.j0 - y.j1, y.j0 - t.j1);
   y.town = m.towns.reduce((a, t) => gap(t) < gap(a) ? t : a);
-  y.road = buildRoads([y.town, y], [...m.towns, ...others])[0];
+  y.road = buildRoads([y.town, y], [...m.towns, ...others], m.base)[0];
   return y;
 }
 function placeYard(m) {
@@ -1266,24 +1369,28 @@ const wrapName = (text, room, fs) => {
   return [...lines, line.trimEnd()].filter(Boolean);
 };
 // A label as painted: its lines one under another along the road, the first raised so two lines still sit on it.
-const textOf = l => { const n = l.lines.length, w = Math.max(...l.lines.map(t => t.length)), [x, y] = P(l.i + .3, l.j + .62 - (n - 1) * .19 * l.fs / 8.5);
+const textOf = l => { const n = l.lines.length, w = Math.max(...l.lines.map(t => t.length)), [x, y] = P(l.i + .3, l.j + ROW_W / 2 + .12 - (n - 1) * .19 * l.fs / 8.5);
   return { bb: [x - 10 - n * 4.2, y - 10, x + w * 6 + 10, y + w * 3.5 + 10 + n * 9.4], x, y, lines: l.lines, fs: l.fs }; };
 // One quarter's square, rows, streets, buildings, crossings, parks and landmark (buildModel, and a new town that appears later).
 function fillDistrict(m, d) {
-    m.squares.push({ d, i0: d.i0, j0: d.j0, i1: d.i1, j1: d.j0 + 3 });
+    m.squares.push({ d, i0: d.i0, j0: d.j0, i1: d.i1, j1: d.j0 + PITCH });
     d.bands.forEach((b, x) => {
       if (b.kind === 'square') return;
       // A row's road runs the quarter's width, a close's only to its turning head; each meets the avenue on the west at a zebra.
-      const j = d.j0 + x * 3 + 2, i1 = b.kind === 'close' ? d.i0 + b.n * 2 + 2 : d.i1;
-      const row = { d, j, i0: d.i0, i1, s: b.s || null, close: b.close || null, hot: false };
-      m.rows.push(row); m.cross.push({ i: d.i0 - 1.5, j, d, mouth: true, row });
+      // The bottom band's street is the avenue below the estate (ave: no road or crossing of its own); a park band has none.
+      const j = rowJ(d, x), i1 = b.kind === 'close' ? d.i0 + b.n * LOT + LOT : d.i1, ave = x === d.bands.length - 1;
+      if (b.kind !== 'park') {
+        const row = { d, j, i0: d.i0, i1, s: b.s || null, close: b.close || null, hot: false, ave };
+        m.rows.push(row); if (!ave) m.cross.push({ i: aveC(d).w, j, d, mouth: true, row });
+      }
       // One name a row, centred on its houses (and a close's turning head); a long name gets smaller type (down to 6 px from 8.5), then wraps.
       if (b.n && (b.close || d.bands[x - 1].s !== b.s)) {   // a street that runs on to more rows is named on its first
         const text = b.close ? b.close.name : streetName(b.s), room = (b.n + (b.close ? 1 : 0)) * 2 - .6, fs = Math.max(6, Math.min(8.5, 8.5 * room / (text.length * .228))), lines = wrapName(text, room, fs);
         m.labels.push({ d, i: d.i0 + Math.max(0, (room - Math.max(...lines.map(t => t.length)) * .228 * fs / 8.5) / 2), j, lines, fs });
       }
-      for (let k = b.n + (b.kind === 'close' ? 1 : 0); k < d.wl; k++) {   // park past the houses (a close's turning head is road)
-        const i = d.i0 + k * 2, jj = j - 2, h = hsh(d.ns.name + i + ',' + jj);
+      if (b.kind === 'park') for (let k = 0; k < d.w / LOT; k++) m.trees.push({ park: [d.i0 + k * LOT, j] });   // a park band has no street: park there too
+      for (let k = (b.n || 0) + (b.kind === 'close' ? 1 : 0); k < d.w / LOT; k++) {   // park past the houses (a close's turning head is road)
+        const i = d.i0 + k * LOT, jj = j - LOT, h = hsh(d.ns.name + i + ',' + jj);
         m.trees.push({ park: [i, jj] }, { i: i + .55, j: jj + .6, s: h }, { i: i + 1.45, j: jj + .8, s: h >>> 3 }, { i: i + .9, j: jj + 1.5, s: h >>> 6 });
       }
     });
@@ -1305,18 +1412,20 @@ function buildModel(data) {
   const towns = data.namespaces.map(makeTown).filter(t => t.estates.length);
   placeTowns(towns);
   // Shift so the region starts PAD tiles in, then place each estate inside its town.
-  const PAD = 16, si = PAD - Math.min(...towns.map(t => t.i0)), sj = PAD - Math.min(...towns.map(t => t.j0));
+  const PAD = 17, si = PAD - Math.min(...towns.map(t => t.i0)), sj = PAD - Math.min(...towns.map(t => t.j0));
   for (const t of towns) {
     t.i0 += si; t.i1 += si; t.j0 += sj; t.j1 += sj;
     for (const d of t.estates) { d.i0 += t.i0 + RING; d.j0 += t.j0 + RING; d.i1 = d.i0 + d.w; d.j1 = d.j0 + d.d; }
   }
-  m.towns = towns; m.roads = buildRoads(towns);
+  m.towns = towns; m.base = new Map(); for (const t of towns) townCells(t, m.base);   // the network routes are checked against
+  m.roads = buildRoads(towns, towns, m.base);
   m.wi = Math.max(...towns.map(t => t.i1)) + PAD; m.wj = Math.max(...towns.map(t => t.j1)) + 6;
   placeYard(m);
   const ds = m.districts = towns.flatMap(t => t.estates);
   ds.forEach((d, k) => d.idx = k);
 
   for (const d of ds) fillDistrict(m, d);
+  m.net = roadNet(m);
   buildTransit(m, data);
   for (const row of m.rows) row.hot = m.blds.some(b => b.d === row.d && b.rowJ === row.j && b.heat >= 50);
   // The coast: a gently wavy line south (+j) of the last town.
@@ -1336,7 +1445,7 @@ function buildModel(data) {
   // Town parks: the plate left over between the ring road and the streets round its estates.
   for (const T of towns) for (let k = 0; k < T.w * T.d / 5; k++) {
     const i = T.i0 + rnd() * T.w, j = T.j0 + rnd() * T.d;
-    if (near(i, j, [T.i0, T.j0, T.i1, T.j1], -RING - .4) && !T.estates.some(d => near(i, j, [d.i0, d.j0, d.i1, d.j1], 3.4))) m.trees.push({ i, j, s: k, wild: true });
+    if (near(i, j, [T.i0, T.j0, T.i1, T.j1], -RING - .4) && !T.estates.some(d => near(i, j, [d.i0, d.j0, d.i1, d.j1], AVE + .4))) m.trees.push({ i, j, s: k, wild: true });
   }
   return m;
 }
@@ -1412,9 +1521,9 @@ function addBuilding(m, c, d, s, i, j) {
   const ins = d.kind === 'suburb' ? .45 : d.kind === 'city' ? .22 : .14;
   const pal = d.kind === 'suburb' ? PAL.house : d.kind === 'industrial' ? PAL.factory : d.kind === 'port' ? PAL.port : PAL[z];
   const perf = D.perf[d.ns.name + '|' + c.n] || D.perf[c.n] || null;
-  const b = { c, d, s, z, fl, unk, h: fl * FL, i0: i + ins, i1: i + 2 - ins, j0: j + ins, j1: j + 2 - ins, front: [i + 1, j + 2.5], rowJ: j + 2,
+  const b = { c, d, s, z, fl, unk, h: fl * FL, i0: i + ins, i1: i + 2 - ins, j0: j + ins, j1: j + 2 - ins, front: [i + LOT / 2, j + LOT + ROW_W / 2], rowJ: j + LOT,
     col: pal[hsh(c.n) % pal.length], perf, heat: perf ? perf.load : 0, idx: m.blds.length };
-  d.rowN = d.rowN || {}; d.rowN[j + 2] = (d.rowN[j + 2] || 0) + 1;   // a street only where it has buildings
+  d.rowN = d.rowN || {}; d.rowN[j + LOT] = (d.rowN[j + LOT] || 0) + 1;   // a street only where it has buildings
   b.ins = ins; m.blds.push(b); m.by.set(d.ns.name + '|' + c.n, b);
   return b;
 }
@@ -1428,9 +1537,9 @@ function addBuilding(m, c, d, s, i, j) {
 // Map colours per theme. Night: dark ground and water, dimmed facades, lit windows.
 const THEME_MAP = {
   // asphalt, gutter, walk: City Kit Roads' three bands as baked under the map's day and night light
-  light: { grass: '#7FAE52', beach: '#E2D2A4', water: '#3F8FB8', asphalt: '#6F7283', gutter: '#595B69', walk: '#CACFF1', park: '#7DAA4E', dash: '#F4F4F8', avenue: '#F4D35E',
+  light: { grass: '#7FAE52', beach: '#E2D2A4', water: '#3F8FB8', asphalt: '#6F7283', gutter: '#595B69', walk: '#CACFF1', park: '#7DAA4E', dash: '#F4F4F8',
     yard: '#A89A7E', ground: { city: '#C8C2B4', suburb: '#8DB45E', industrial: '#B9A88A', port: '#A9AEB3' }, face: 1, zg: 1.35, tree: 1, win: () => 'rgba(30,38,55,.38)' },
-  dark: { grass: '#26382A', beach: '#4A4433', water: '#122C42', asphalt: '#1D253E', gutter: '#161C31', walk: '#3D4B78', park: '#2C4529', dash: '#8A8C99', avenue: '#B8973A',
+  dark: { grass: '#26382A', beach: '#4A4433', water: '#122C42', asphalt: '#1D253E', gutter: '#161C31', walk: '#3D4B78', park: '#2C4529', dash: '#8A8C99',
     yard: '#4A4338', ground: { city: '#3D3C3E', suburb: '#2E4127', industrial: '#463F34', port: '#383E46' }, face: .7, zg: .6, tree: .6,
     win: b => `rgba(255,205,110,${(.35 + (hsh(b.c.n) % 50) / 100).toFixed(2)})` }
 };
@@ -1459,35 +1568,46 @@ const bldFaces = (b, h = b.h) => { const { i0: a, i1: e, j0: c, j1: d } = b; ret
 // vh: the height a sprite was drawn at, else the data's.
 const silhouette = b => { const { i0: a, i1: e, j0: c, j1: d } = b, h = b.vh || b.h; return [P(a, d), P(e, d), P(e, c), P(e, c, h), P(a, c, h), P(a, d, h)]; };
 
-// A street row and the zebra where it meets the avenue, as painted parts. A row's asphalt crosses the estate's sidewalk and its centre
-// line runs on to the line of the avenue, so every junction joins; a close's road ends in a turning head, a lot of asphalt.
-const lcRow = row => { const { i0, i1, j } = row, e = row.close ? i1 : i1 + 1.5, h = j - 1.88;
-  return { bb: bboxOfTiles([[i0 - 1.5, row.close ? j - 2 : j], [e, row.close ? j - 2 : j], [e, j + 1], [i0 - 1.5, j + 1]], 0), row, dash: [P(i0 - 1.5, j + .5), P(row.close ? i1 - 1 : e, j + .5)],
-    cv: row.close ? [P(i0 - .4, j), P(i1 - 2, j), P(i1 - 2, h), P(i1, h), P(i1, j + 1), P(i0 - .4, j + 1)] : [P(i0 - .4, j), P(i1 + .4, j), P(i1 + .4, j + 1), P(i0 - .4, j + 1)] }; };
-const lcCross = c => { const a = c.i + 1.6, zebra = [];
-  for (let y = c.j + .1; y < c.j + .95; y += .2) zebra.push([P(a, y), P(a + .4, y), P(a + .4, y + .1), P(a, y + .1)]);
-  zebra.push([P(a + .55, c.j + .5), P(a + .61, c.j + .5), P(a + .61, c.j + 1), P(a + .55, c.j + 1)]);   // the stop line, on the way out
-  return { bb: bboxOfTiles([[c.i + 1.5, c.j], [c.i + 2.2, c.j], [c.i + 2.2, c.j + 1], [c.i + 1.5, c.j + 1]], 0), cv: [P(c.i + 1.5, c.j), P(c.i + 2.2, c.j), P(c.i + 2.2, c.j + 1), P(c.i + 1.5, c.j + 1)], zebra, row: c.row }; };
+// The zebra where a row meets its avenue, as painted parts: on the row's first cell, just inside the avenue.
+const lcCross = c => { const x = c.i + AVE / 2, a = x + .1, k = c.j + ROW_W, zebra = [];   // x: the avenue's edge
+  for (let y = c.j + .1; y < k - .05; y += .2) zebra.push([P(a, y), P(a + .4, y), P(a + .4, y + .1), P(a, y + .1)]);
+  zebra.push([P(a + .55, c.j + ROW_W / 2), P(a + .61, c.j + ROW_W / 2), P(a + .61, k), P(a + .55, k)]);   // the stop line, on the way out
+  return { bb: bboxOfTiles([[x, c.j], [x + .7, c.j], [x + .7, k], [x, k]], 0), cv: [P(x, c.j), P(x + .7, c.j), P(x + .7, k), P(x, k)], zebra, row: c.row }; };
 // A radio quarter's broadcast mast stands in the middle of its square.
-const mastOf = d => [(d.i0 + d.i1) / 2, d.j0 + 1.5];
+const mastOf = d => [(d.i0 + d.i1) / 2, d.j0 + PITCH / 2];
 const RIM = 1;   // the sidewalk round a town's plate, in tiles: a whole tile, so the road's curb starts where it ends
-// Kenney's curbs. City Kit Roads draws a road as tiles a tile wide: a sidewalk band (.1 of a tile), a gutter band (.1), then
-// asphalt, and at an inner corner a square of each. The map's roads are 1 to 3 tiles wide, so the same bands go on each road
-// cell (one tile) wherever it meets something not road: junctions, ends and changes of width fall out of that. A cell is road
-// when its centre is on a road; the yard counts as road (no curb across its gate) but has no curbs of its own.
-function curbsOf(m, rects) {
-  const cell = new Map(), K = (i, j) => i * 65536 + j, road = (i, j) => cell.has(K(i, j));
-  const mark = (i0, j0, i1, j1, v) => { for (let i = Math.ceil(i0 - .5); i + .5 < i1; i++) for (let j = Math.ceil(j0 - .5); j + .5 < j1; j++) cell.set(K(i, j), v); };
-  for (const r of rects) mark(...r, 1);
-  for (const row of m.rows) { mark(row.i0, row.j, row.i1, row.j + 1, row); if (row.close) mark(row.i1 - 2, row.j - 2, row.i1, row.j, row); }   // a row's curbs go with it when it is park (no buildings); a close's turning head is road
-  for (const y of [...m.yards, m.rank]) mark(y.i, y.j, y.i1, y.j1, 0);
-  const out = [];
-  for (const [k, v] of cell) {
-    if (v === 0) continue;
-    const i = Math.floor(k / 65536), j = k - i * 65536, n = [!road(i, j - 1), !road(i, j + 1), !road(i - 1, j), !road(i + 1, j)];
-    const s = n[0] | n[1] << 1 | n[2] << 2 | n[3] << 3;
-    const c = (!n[0] && !n[2] && !road(i - 1, j - 1)) | (!n[0] && !n[3] && !road(i + 1, j - 1)) << 1 | (!n[1] && !n[2] && !road(i - 1, j + 1)) << 2 | (!n[1] && !n[3] && !road(i + 1, j + 1)) << 3;
-    if (s || c) out.push({ i, j, s, c, row: v === 1 ? null : v, bb: bboxOfTiles([[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]], 0) });
+// Kenney's road pieces as drawn: City Kit Roads at a 2-tile tile (read off road-straight.glb rendered at the map's projection). On
+// every side that is not an arm, a gutter band and over it a kerb band, the kerb KERB_H map units high with its face toward the
+// viewer; between two arms a corner square of each; white centre dashes on straights, a tile long, a tile apart. A bend's outer
+// edge is a quarter circle about its inner corner; an end is closed by a kerb. Per cell: { c, bb, asph, gut, kerb, side, dash }.
+const KERB = .2, GUTTER = .2, KERB_H = 1.5, DASH_W = .07;
+function roadPaint(net) {
+  const out = [], rect = (a, b, c, d, z = 0) => [P(a, b, z), P(c, b, z), P(c, d, z), P(a, d, z)];
+  for (const c of net.cells.values()) {
+    const { i, j, arms, piece, rot } = c, I = i + 2, J = j + 2, w = KERB + GUTTER;
+    const corner = [[I, J], [i, J], [i, j], [I, j]];   // between sides k and k + 1 (sides: +i, +j, -i, -j)
+    const band = (k, v, z = 0) => [[I - v, j, I, J], [i, J - v, I, J], [i, j, i + v, J], [i, j, I, j + v]][k];
+    const o = { c, bb: bboxOfTiles([[i, j], [I, j], [I, J], [i, J]], KERB_H + 2), gut: [], kerb: [], side: [], dash: null };
+    if (piece === 'bend') {   // a quarter circle about the inner corner, radius 2
+      const [cx, cy] = corner[rot], t0 = [Math.PI, 1.5 * Math.PI, 0, .5 * Math.PI][rot], arc = (r, z = 0) => Array.from({ length: 9 }, (_, q) => P(cx + r * Math.cos(t0 + q * Math.PI / 16), cy + r * Math.sin(t0 + q * Math.PI / 16), z));
+      o.asph = [P(cx, cy), ...arc(2)];
+      o.gut.push([...arc(2), ...arc(2 - w).reverse()]); o.kerb.push([...arc(2, KERB_H), ...arc(2 - KERB, KERB_H).reverse()]);
+      if (rot === 0 || rot === 3 || rot === 1) o.side.push([...arc(2 - KERB), ...arc(2 - KERB, KERB_H).reverse()]);   // the kerb's face toward the road, where it faces the viewer
+    } else {
+      o.asph = rect(i, j, I, J);
+      for (let k = 0; k < 4; k++) if (!arms[k]) {
+        const g = band(k, w), b = band(k, KERB);
+        o.gut.push(rect(...g)); o.kerb.push(rect(...b, KERB_H));
+        const [a0, b0, a1, b1] = b, e = [[a1, b0, a1, b1], [a0, b1, a1, b1], [a1, b0, a1, b1], [a0, b1, a1, b1]][k];   // its +i or +j edge faces the viewer
+        o.side.push([P(e[0], e[1]), P(e[2], e[3]), P(e[2], e[3], KERB_H), P(e[0], e[1], KERB_H)]);
+      }
+      for (let k = 0; k < 4; k++) if (arms[k] && arms[(k + 1) % 4]) {   // a corner square between two arms
+        const [x, y] = corner[k], sx = x === I ? -1 : 1, sy = y === J ? -1 : 1, sq = v => [Math.min(x, x + sx * v), Math.min(y, y + sy * v), Math.max(x, x + sx * v), Math.max(y, y + sy * v)];
+        o.gut.push(rect(...sq(w))); o.kerb.push(rect(...sq(KERB), KERB_H));
+      }
+      if (piece === 'straight') o.dash = rot ? rect(i + 1 - DASH_W / 2, j + .5, i + 1 + DASH_W / 2, j + 1.5) : rect(i + .5, j + 1 - DASH_W / 2, i + 1.5, j + 1 + DASH_W / 2);
+    }
+    out.push(o);
   }
   return out;
 }
@@ -1499,61 +1619,29 @@ function renderWorld() {
   // The land, in paint order, as { p: points, f: fill, z: zoning fill }.
   const dp = (i0, j0, i1, j1) => [P(i0, j0), P(i1, j0), P(i1, j1), P(i0, j1)];
   const coast = off => { const a = []; for (let i = -90; i <= M.wi + 90; i += 3) a.push(P(i, M.coast(i) + off)); return a.concat([P(M.wi + 90, M.wj + 400), P(-90, M.wj + 400)]); };
-  const fl = M.land = [{ p: coast(-1.4), f: TM.beach }, { p: coast(0), f: TM.water }], asph = [];   // asph: the road rectangles, for the curbs
-  for (const t of M.towns) {   // a town is a plate: its rim, a sidewalk edge and its streets
-    const clip = ([a, b, c, d]) => [Math.max(a, t.i0 + RIM), Math.max(b, t.j0 + RIM), Math.min(c, t.i1 - RIM), Math.min(d, t.j1 - RIM)];
-    const rs = [[t.i0, t.j0, t.i1, t.j0 + RING], [t.i0, t.j1 - RING, t.i1, t.j1], [t.i0, t.j0, t.i0 + RING, t.j1], [t.i1 - RING, t.j0, t.i1, t.j1]].map(clip);
-    // an estate's ring road stops at the town's sidewalk rim, so the edge next to the grass is always sidewalk; its four sides
-    for (const d of t.estates) rs.push(...[[d.i0 - 3, d.j0 - 3, d.i1 + 3, d.j0], [d.i0 - 3, d.j1, d.i1 + 3, d.j1 + 3], [d.i0 - 3, d.j0, d.i0, d.j1], [d.i1, d.j0, d.i1 + 3, d.j1]].map(clip));
-    asph.push(...rs);
+  const fl = M.land = [{ p: coast(-1.4), f: TM.beach }, { p: coast(0), f: TM.water }];
+  for (const t of M.towns)   // a town is a plate: its rim, a sidewalk edge, park; its roads are the network's (roadPaint)
     fl.push({ p: [P(t.i0, t.j1), P(t.i1, t.j1), P(t.i1, t.j1, -7), P(t.i0, t.j1, -7)], f: shade(TM.walk, .6) },
       { p: [P(t.i1, t.j0), P(t.i1, t.j1), P(t.i1, t.j1, -7), P(t.i1, t.j0, -7)], f: shade(TM.walk, .45) },
-      { p: dp(t.i0, t.j0, t.i1, t.j1), f: TM.walk }, { p: dp(t.i0 + RIM, t.j0 + RIM, t.i1 - RIM, t.j1 - RIM), f: TM.park }, ...rs.map(r => ({ p: dp(...r), f: TM.asphalt })));
-  }
-  for (const r of [...M.roads, M.yardRoad, M.rank.road]) for (const s of r.strips) { asph.push(s); fl.push({ p: dp(...s), f: TM.asphalt }); }
+      { p: dp(t.i0, t.j0, t.i1, t.j1), f: TM.walk }, { p: dp(t.i0 + RIM, t.j0 + RIM, t.i1 - RIM, t.j1 - RIM), f: TM.park });
   for (const d of M.districts) {   // an estate's sidewalk is the curb of the roads round it
     const g = shade(TM.ground[d.kind], .94 + (hsh(d.name) % 13) / 100);   // estates side by side differ a little
-    fl.push({ p: dp(d.i0, d.j0, d.i1, d.j1), f: g, z: shade(ZONES[d.zone].c, TM.zg) }, { p: dp(d.i0 + .12, d.j0 + .12, d.i1 - .12, d.j0 + 2.88), f: TM.walk });   // and its square
+    fl.push({ p: dp(d.i0, d.j0, d.i1, d.j1), f: g, z: shade(ZONES[d.zone].c, TM.zg) }, { p: dp(d.i0 + .12, d.j0 + .12, d.i1 - .12, d.j0 + PITCH - .12), f: TM.walk });   // and its square
   }
-  M.curbs = curbsOf(M, asph);
+  M.roadPaint = roadPaint(M.net);
   for (const t of M.towns) if (t.campus) {   // the ConfigMgr site is a walled campus, with a gate on each side
     const mi = Math.round((t.i0 + t.i1) / 2), mj = Math.round((t.j0 + t.j1) / 2), wc = '#B7A98F', e = .5, z = 9;
     for (const [a, b, c, d] of [[t.i0, mi - 2, t.j0, t.j0 + e], [mi + 2, t.i1, t.j0, t.j0 + e], [t.i0, t.i0 + e, t.j0, mj - 2], [t.i0, t.i0 + e, mj + 2, t.j1],
       [t.i1 - e, t.i1, t.j0, mj - 2], [t.i1 - e, t.i1, mj + 2, t.j1], [t.i0, mi - 2, t.j1 - e, t.j1], [mi + 2, t.i1, t.j1 - e, t.j1]]) fl.push(...boxFaces(a, b, c, d, 0, z, wc).map(([p, f]) => ({ p, f })));
   }
-  // Dashed avenue lines: between towns, and down the middle of the road on all four sides of every estate.
-  // Neighbors share a road, so each side is cut into one-tile steps and a step is drawn once; the steps are joined
-  // again into runs, so a shared road carries one dash pattern, not two out of step.
-  const ring = [new Map(), new Map()];   // [roads along i, keyed by j; roads along j, keyed by i] -> the steps' starts
-  const step = (m, k, a, b) => { let s = m.get(k); if (!s) m.set(k, s = new Set()); for (let x = a; x < b; x++) s.add(x); };
-  for (const d of M.districts) {
-    const a = d.i0 - 1.5, b = d.i1 + 1.5, c = d.j0 - 1.5, e = d.j1 + 1.5;
-    step(ring[0], c, a, b); step(ring[0], e, a, b); step(ring[1], a, c, e); step(ring[1], b, c, e);
-  }
-  for (const t of M.towns) {   // the ring road inside the town's rim has its centre line all the way round, where no estate gives it one
-    const a = t.i0 + 1.5, b = t.i1 - 1.5, c = t.j0 + 1.5, e = t.j1 - 1.5;
-    step(ring[0], c, a, b); step(ring[0], e, a, b); step(ring[1], a, c, e); step(ring[1], b, c, e);
-  }
-  const runs = [];
-  ring.forEach((m, along) => { for (const [k, s] of m) {
-    const xs = [...s].sort((p, q) => p - q), pt = x => along ? P(k, x) : P(x, k);
-    for (let n = 1, st = xs[0]; n <= xs.length; n++) if (n === xs.length || xs[n] !== xs[n - 1] + 1) { runs.push([pt(st), pt(xs[n - 1] + 1)]); st = xs[n]; }
-  } });
-  // A road between towns runs its line on through the town's gate to the ring road's centre line.
-  const toRing = p => { const t = M.towns.find(t => p[0] >= t.i0 - .6 && p[0] <= t.i1 + .6 && p[1] >= t.j0 - .6 && p[1] <= t.j1 + .6); return t && [Math.min(Math.max(p[0], t.i0 + 1.5), t.i1 - 1.5), Math.min(Math.max(p[1], t.j0 + 1.5), t.j1 - 1.5)]; };
-  const onRing = pts => { const a = toRing(pts[0]), z = toRing(pts[pts.length - 1]); return [...(a ? [a] : []), ...pts, ...(z ? [z] : [])]; };
-  // The yard's and the rank's roads share their first stretch with a road between towns: their line starts where they turn off it.
-  const onRoad = p => M.roads.some(r => r.pts.some((a, k) => k && [0, 1].some(c => a[c] === p[c] && r.pts[k - 1][c] === p[c] && (p[1 - c] - a[1 - c]) * (p[1 - c] - r.pts[k - 1][1 - c]) <= 0)));
-  const branch = pts => { let k = 0; while (k + 1 < pts.length && onRoad(pts[k + 1])) k++; return k ? pts.slice(k) : onRing(pts); };
-  M.dashes = [...M.roads.map(r => onRing(r.pts)), ...[M.yardRoad, M.rank.road].map(r => branch(r.pts))].map(l => l.map(p => P(p[0], p[1]))).concat(runs);
   // Streets, crossings, parks, labels, buildings, trees and masts don't change with the theme: made once per model, which
   // a city keeps while the other tab shows. A building's faces stay cached as Path2D with it.
   if (!M.items) {
     // Streets, crossings, parks and labels, culled to the view when painted.
     const tb = (i0, j0, i1, j1, lift = 0) => bboxOfTiles([[i0, j0], [i1, j0], [i1, j1], [i0, j1]], lift);
     const lc = [];
-    for (const row of M.rows) lc.push(lcRow(row));
     for (const c of M.cross) lc.push(lcCross(c));
+    for (const row of M.rows) if (!row.ave && !(row.d.rowN && row.d.rowN[row.j])) lc.push({ bb: tb(row.i0, row.j, row.close ? row.i1 : row.d.i1, row.j + ROW_W), cv: dp(row.i0, row.j, row.close ? row.i1 : row.d.i1, row.j + ROW_W), row, strip: true });   // a street with no buildings yet is park
     for (const t of M.trees) if (t.park) lc.push({ bb: tb(t.park[0], t.park[1], t.park[0] + 2, t.park[1] + 2), cv: dp(t.park[0] + .12, t.park[1] + .12, t.park[0] + 1.88, t.park[1] + 1.88), park: true, at: t.park });
     for (const y of M.yards) lc.push({ bb: tb(y.i, y.j, y.i1, y.j1), cv: dp(y.i + .12, y.j + .12, y.i1 - .12, y.j1 - .12), yard: true, at: [y.i, y.j] });
     { const r = M.rank; lc.push({ bb: tb(r.i, r.j, r.i1, r.j1), cv: dp(r.i + .12, r.j + .12, r.i1 - .12, r.j1 - .12) }); }   // the taxi rank's paving
@@ -1982,7 +2070,7 @@ function roofOf(ty, b, hv, over, fill) {
 // 'g' a windscreen on the face at f, 's' side windows from f0 to f1. A heading turns the parts onto the tile grid (0: +i,
 // 1: +j, 2: -i, 3: -j) and LANE moves them into the right-hand lane. vehParts gives [points, fill] in map units around the
 // vehicle's spot, back to front: the moving trucks (svg) and the yard's parked ones (canvas) are the same drawing.
-const LANE = .28;
+const LANE = .5;   // the right-hand lane of a 2-tile road
 const VEH = {
   crew: [['w', -.3, -.18], ['w', .18, .3], [-.38, .38, -.13, .13, .7, 1.7, '#3A3F47'], [-.38, .1, -.13, .13, 1.7, 2.6, '#F4D35E'],
     [-.33, -.03, -.1, .1, 2.6, 3.9, '#E8A33D'], [.12, .38, -.13, .13, 1.7, 5.2, '#F4D35E'], ['g', .38, 3.4, 4.9], ['s', .15, .35, 3.4, 4.9], [.2, .28, -.04, .04, 5.2, 5.9, '#E8A33D']],
@@ -2061,21 +2149,21 @@ function draw(c, sc, tx, ty, px, lite, band) {
   ctx.globalAlpha = under ? .35 : 1;
   if (under) { ctx.fillStyle = TM.grass; ctx.fillRect(x0, y0, x1 - x0, y1 - y0); }
   for (const o of M.land) fill(o.p, zoning && o.z ? o.z : o.f);
-  if (!under) line(M.dashes, TM.avenue, Math.max(1.5, 1 / sc), [10, 8]);
+  if (M.roadPaint) {   // the roads: Kenney's pieces (roadPaint); far out, asphalt only
+    const rp = M.roadPaint.filter(on), hot = o => traffic && o.c.row && o.c.row.hot;
+    const pth = l => { const q = new Path2D(); for (const p of l) { q.moveTo(p[0][0], p[0][1]); for (let k = 1; k < p.length; k++) q.lineTo(p[k][0], p[k][1]); q.closePath(); } return q; };
+    ctx.fillStyle = TM.asphalt; ctx.fill(pth(rp.filter(o => !hot(o)).map(o => o.asph)));
+    if (traffic) { ctx.fillStyle = HOT_STREET; ctx.fill(pth(rp.filter(hot).map(o => o.asph))); }
+    if (!lite) {
+      ctx.fillStyle = TM.gutter; ctx.fill(pth(rp.flatMap(o => o.gut)));
+      ctx.fillStyle = shade(TM.walk, .72); ctx.fill(pth(rp.flatMap(o => o.side)));
+      ctx.fillStyle = TM.walk; ctx.fill(pth(rp.flatMap(o => o.kerb)));
+      if (!under) { ctx.fillStyle = TM.dash; ctx.fill(pth(rp.filter(o => o.dash).map(o => o.dash))); }
+    }
+  }
   const vis = M.lc.filter(on);
   const bare = o => o.row && !(o.row.d.rowN && o.row.d.rowN[o.row.j]);   // a street with no buildings yet is park
-  for (const o of vis) fill(o.cv, o.park || bare(o) ? TM.park : o.yard ? TM.yard : traffic && o.row?.hot ? HOT_STREET : TM.asphalt);
-  if (shapes && !lite && !under) {   // Kenney's curbs: gutter bands, then the sidewalk bands over them, so an outer corner is an L
-    const gut = new Path2D(), kerb = new Path2D();
-    const rect = (q, a, b, c, d) => { const p = [P(a, b), P(c, b), P(c, d), P(a, d)]; q.moveTo(p[0][0], p[0][1]); for (let k = 1; k < 4; k++) q.lineTo(p[k][0], p[k][1]); q.closePath(); };
-    for (const o of M.curbs) if (on(o) && !(o.row && bare(o))) for (const [q, w] of [[gut, .2], [kerb, .1]]) {
-      const { i, j, s, c } = o, I = i + 1, J = j + 1;
-      if (s & 1) rect(q, i, j, I, j + w); if (s & 2) rect(q, i, J - w, I, J); if (s & 4) rect(q, i, j, i + w, J); if (s & 8) rect(q, I - w, j, I, J);
-      if (c & 1) rect(q, i, j, i + w, j + w); if (c & 2) rect(q, I - w, j, I, j + w); if (c & 4) rect(q, i, J - w, i + w, J); if (c & 8) rect(q, I - w, J - w, I, J);
-    }
-    ctx.fillStyle = TM.gutter; ctx.fill(gut); ctx.fillStyle = TM.walk; ctx.fill(kerb);
-  }
-  if (!lite) line(vis.filter(o => o.dash && !bare(o)).map(o => o.dash), TM.dash, 1, [5, 5]);
+  for (const o of vis) fill(o.cv, o.park || o.strip || bare(o) ? TM.park : o.yard ? TM.yard : traffic && o.row?.hot ? HOT_STREET : TM.asphalt);
   if (shapes && !lite) for (const o of vis) if (o.zebra && !bare(o)) for (const z of o.zebra) fill(z, TM.dash);   // junctions (one name a block)
   if (shapes && !lite && !under) {   // every building's shadow on the ground, one fill, falling to the right (+i, -j) with its height
     const sh = new Path2D();
@@ -2621,23 +2709,23 @@ function clearRoute() { endRide(); routeSet = new Set(); $('#route').innerHTML =
 function routeStops(b) { return b.c.chain.map(c => M.by.get(b.d.ns.name + '|' + c.n)).filter(Boolean); }
 // Roads only: west gap of each estate, the avenue above its shelf, and the town's ring road (gi). A route stays in
 // one town: a class's base classes are all in its namespace.
-const gateOf = t => [t.i0 + 1.5, t.j0 + 1.5];
+const gateOf = t => [ringC(t).w, ringC(t).n];
 function routePoints(stops) {
   const [gi] = gateOf(stops[0].d.town), pts = [gateOf(stops[0].d.town)];
   let cur = null, curD = null;
   for (const s of stops) {
-    const d = s.d, [fi, fj] = s.front, gap = d.i0 - 1.5;
+    const d = s.d, [fi, fj] = s.front, gap = aveC(d).w;
     if (cur && curD === d) {
       if (Math.abs(cur[1] - fj) < .01) pts.push([fi, fj]);
       else pts.push([gap, cur[1]], [gap, fj], [fi, fj]);
     } else {
       if (cur) {
-        const cg = curD.i0 - 1.5;
-        pts.push([cg, cur[1]], [cg, curD.j0 - 1.5]);
-        if (curD.j0 !== d.j0) pts.push([gi, curD.j0 - 1.5]);
+        const cg = aveC(curD).w;
+        pts.push([cg, cur[1]], [cg, aveC(curD).n]);
+        if (curD.j0 !== d.j0) pts.push([gi, aveC(curD).n]);
       }
-      if (!cur || curD.j0 !== d.j0) pts.push([gi, d.j0 - 1.5]);
-      pts.push([gap, d.j0 - 1.5], [gap, fj], [fi, fj]);
+      if (!cur || curD.j0 !== d.j0) pts.push([gi, aveC(d).n]);
+      pts.push([gap, aveC(d).n], [gap, fj], [fi, fj]);
     }
     cur = [fi, fj]; curD = d;
   }
@@ -2649,7 +2737,7 @@ function showRoute(b, quiet) {   // quiet: drawn again in place (a theme change)
   const steps = [{ title: 'Start at the ' + b.d.town.name + ' gate', sub: 'Connect to ' + D.machine, at: gateOf(b.d.town) }];
   let prev = null;
   for (const s of stops) {
-    if (s.d !== prev) steps.push({ title: 'Drive to ' + s.d.name, sub: (s.d.area ? 'Neighborhood in ' : 'Namespace ') + s.d.ns.name, at: [s.d.i0 - 1.5, s.d.j0 - 1.5], mono: true });
+    if (s.d !== prev) steps.push({ title: 'Drive to ' + s.d.name, sub: (s.d.area ? 'Neighborhood in ' : 'Namespace ') + s.d.ns.name, at: [aveC(s.d).w, aveC(s.d).n], mono: true });
     steps.push({ b: s, at: s.front });
     prev = s.d;
   }
@@ -3830,7 +3918,8 @@ function growCity(ns, c) {
   for (const d of estatesFor(T, c)) {
     const k = freeSlot(d); if (k < 0) continue;
     const i = d.i0 + d.spareLots[k][0], j = d.j0 + d.spareLots[k][1], group = d.slots[k];
-    const b = addBuilding(M, c, d, d.newSt || (d.newSt = { base: '', cls: [] }), i, j);
+    const fresh = !(d.rowN && d.rowN[j + LOT]), b = addBuilding(M, c, d, d.newSt || (d.newSt = { base: '', cls: [] }), i, j);
+    if (fresh) { M.net = roadNet(M); M.roadPaint = roadPaint(M.net); M.lc = M.lc.filter(o => !(o.strip && o.row.d === d && o.row.j === j + LOT)); }   // its street is a road now
     group.push(b); b.lot = [i, j]; b.slot = k; b.it = { k: 0, b, bb: null };
     const n = group.length;
     group.forEach((x, q) => fitLot(x, i, j, n, q, x === b));
@@ -3845,9 +3934,9 @@ function growCity(ns, c) {
 }
 // A building's footprint in its lot: all of it alone, else one of four quarters. Moves its item in the painter's order.
 function fitLot(b, i, j, n, q, fresh) {
-  if (n === 1) Object.assign(b, { i0: i + b.ins, i1: i + 2 - b.ins, j0: j + b.ins, j1: j + 2 - b.ins, front: [i + 1, j + 2.5] });
-  else { const ci = i + (q % 2), cj = j + Math.floor(q / 2); Object.assign(b, { i0: ci + .12, i1: ci + .88, j0: cj + .12, j1: cj + .88, front: [ci + .5, j + 2.5] }); }
-  b.mid = null; b.rowJ = j + 2;
+  if (n === 1) Object.assign(b, { i0: i + b.ins, i1: i + LOT - b.ins, j0: j + b.ins, j1: j + LOT - b.ins, front: [i + LOT / 2, j + LOT + ROW_W / 2] });
+  else { const ci = i + (q % 2), cj = j + Math.floor(q / 2); Object.assign(b, { i0: ci + .12, i1: ci + .88, j0: cj + .12, j1: cj + .88, front: [ci + .5, j + LOT + ROW_W / 2] }); }
+  b.mid = null; b.rowJ = j + LOT;
   const it = b.it, items = M.items;
   if (!fresh) { const at = items.indexOf(it); if (at >= 0) items.splice(at, 1); }
   it.k = (b.i0 + b.i1 + b.j0 + b.j1) / 2; it.bb = bldBB(b); it.ph = null;
@@ -3855,36 +3944,29 @@ function fitLot(b, i, j, n, q, fresh) {
   while (lo < hi) { const m = (lo + hi) >> 1; if (items[m].k <= it.k) lo = m + 1; else hi = m; }
   items.splice(lo, 0, it);
 }
-// From gate a to gate b of town t along its ring road, the shorter way round: in onto the ring, its corners, out at b.
-function ringWay(t, a, b) {
-  const lo = [t.i0 + 1.5, t.j0 + 1.5], hi = [t.i1 - 1.5, t.j1 - 1.5], cl = p => [0, 1].map(c => Math.min(Math.max(p[c], lo[c]), hi[c]));
-  const ga = cl(a), gb = cl(b), w = hi[0] - lo[0], h = hi[1] - lo[1], L = 2 * (w + h);
-  const s = p => p[1] === lo[1] ? p[0] - lo[0] : p[0] === hi[0] ? w + p[1] - lo[1] : p[1] === hi[1] ? w + h + hi[0] - p[0] : 2 * w + h + hi[1] - p[1];   // clockwise from (lo, lo)
-  const sa = s(ga), d = (s(gb) - sa + L) % L, fwd = d <= L / 2;
-  const cs = [[lo[0], lo[1], 0], [hi[0], lo[1], w], [hi[0], hi[1], w + h], [lo[0], hi[1], 2 * w + h]].map(([i, j, sc]) => [[i, j], fwd ? (sc - sa + L) % L : (sa - sc + L) % L])
-    .filter(([, x]) => x > 0 && x < (fwd ? d : L - d)).sort((p, q) => p[1] - q[1]).map(c => c[0]);
-  return [ga, ...cs, gb];
+// A drive along the road network from tile point a to tile point b, as tile points: the centre lines of the fewest cells from a's
+// cell to b's (breadth first over each cell's arms), straight runs joined. A point off the network starts or ends at the nearest
+// road cell. Every leg is on a road.
+function drive(a, b) {
+  const net = M.net.cells, at = p => { const i = Math.floor(p[0] / 2) * 2, j = Math.floor(p[1] / 2) * 2;
+    if (net.has(ckey(i, j))) return ckey(i, j);
+    let best = null; for (const c of net.values()) { const d = Math.abs(c.i + 1 - p[0]) + Math.abs(c.j + 1 - p[1]); if (!best || d < best[0]) best = [d, ckey(c.i, c.j)]; } return best[1]; };
+  const s = at(a), z = at(b), prev = new Map([[s, null]]), q = [s];
+  for (let n = 0; n < q.length && !prev.has(z); n++) { const c = net.get(q[n]);
+    c.arms.forEach((on, k) => { const o = ckey(c.i + ARMS[k][0], c.j + ARMS[k][1]); if (on && net.has(o) && !prev.has(o)) { prev.set(o, q[n]); q.push(o); } }); }
+  // The network is one part (roadNet; the tests hold every map to it), so z is reached. Were it not, the drive ends at the reached
+  // cell nearest b, on the road, and says so in the console (the test suites fail on a console error): never a line across the map.
+  const reach = prev.has(z) && net.has(ckey(Math.floor(b[0] / 2) * 2, Math.floor(b[1] / 2) * 2));   // b off the roads counts as unreached too
+  let end = z;
+  if (!reach) { console.error('No road from', a, 'to', b); end = [...prev.keys()].reduce((x, k) => { const c = net.get(k), d = Math.abs(c.i + 1 - b[0]) + Math.abs(c.j + 1 - b[1]); return !x || d < x[0] ? [d, k] : x; }, null)[1]; }
+  const cells = []; for (let k = end; k; k = prev.get(k)) cells.unshift(net.get(k));
+  const pts = [a, ...cells.map(c => [c.i + 1, c.j + 1]), ...(reach ? [b] : [])];
+  return pts.filter((p, k) => !k || p[0] !== pts[k - 1][0] || p[1] !== pts[k - 1][1])
+    .filter((p, k, l) => k === 0 || k === l.length - 1 || !((l[k - 1][0] === p[0] && p[0] === l[k + 1][0]) || (l[k - 1][1] === p[1] && p[1] === l[k + 1][1])));
 }
-// Map points of a crew's trip from the region's yard to a spot in town T: the yard's road to its town, the roads between
-// towns (fewest hops, each town on the way crossed round its ring road), in from the gate onto the ring road, round to estate
-// d's side, along the avenue above it and down to the spot.
-// ponytail: the last leg is an L from the ring to the estate's corner, so a truck can cut across a neighbouring estate; a street
-// graph inside towns would fix it.
+// Map points of a crew's trip from the region's yard to a spot: out of the yard's gate and along the roads (drive).
 function tripTo(T, d, to, y = M.yard) {
-  const from = new Map([[y.town, null]]), q = [y.town];
-  while (q.length && !from.has(T)) {
-    const t = q.shift();
-    for (const r of M.roads) for (const [u, v, pts] of [[r.a, r.b, r.pts], [r.b, r.a, [...r.pts].reverse()]]) if (u === t && !from.has(v)) { from.set(v, { t, pts }); q.push(v); }
-  }
-  const legs = [];
-  for (let t = T; from.get(t); t = from.get(t).t) legs.unshift(from.get(t));
-  const road = [...y.road.pts].reverse();
-  for (const l of legs) road.push(...ringWay(l.t, road[road.length - 1], l.pts[0]), ...l.pts);
-  const gate = road[road.length - 1], ci = d.i0 - 1.5, cj = d.j0 - 1.5;
-  // in through the gate onto the ring road (not along the town's rim), round it to the estate's side, then to the spot
-  const lo = [T.i0 + 1.5, T.j0 + 1.5], hi = [T.i1 - 1.5, T.j1 - 1.5], g = [0, 1].map(c => Math.min(Math.max(gate[c], lo[c]), hi[c]));
-  const pts = [...road, g, g[0] === lo[0] || g[0] === hi[0] ? [g[0], cj] : [ci, g[1]], [ci, cj], [ci, to[1]], to];
-  return pts.filter((p, k) => !k || p[0] !== pts[k - 1][0] || p[1] !== pts[k - 1][1]).map(p => P(p[0], p[1]));
+  return drive(y.road.pts[y.road.pts.length - 1], to).map(p => P(p[0], p[1]));
 }
 const crewPath = b => tripTo(b.d.town, b.d, b.front);
 // A trip across the region takes 5 s at most each way, so a far town is not a long wait (and a near one is not a dash).
@@ -4064,13 +4146,14 @@ function moveIn(b) { const n = Math.min(4, b.c.c > 0 ? b.c.c : 3); for (let q = 
 // One delivery van for a burst of arrivals, not a crew for each arrival: a busy class (Win32_Process) changes all the time, and
 // a building that had a van lately gets none until it has been quiet for VAN_QUIET ms.
 const VAN_QUIET = 20000;
+// A van's way in: from its town's north gate onto the ring road, then along the roads to the building (drive).
+const vanPath = b => { const T = b.d.town, g = [Math.floor((T.i0 + T.i1) / 4) * 2 + 1, T.j0]; return [g, ...drive([g[0], ringC(T).n], b.front)].map(q => P(q[0], q[1])); };
 function van(b) {
   const now = performance.now();
   if (!lifeOn() || crewN >= CREW_MAX || b.vanAt && now - b.vanAt < VAN_QUIET) return;
   b.vanAt = now; crewN++;
   // A van is a delivery, not a crew: it comes in at the town's north gate and leaves the same way, not from the yard.
-  const T = b.d.town, d = b.d, g = [Math.round((T.i0 + T.i1) / 2), T.j0], tf = b.front;
-  const el = truck(Math.max(1, vb.w / innerWidth), '#9FD3C7'), p = [g, [g[0], d.j0 - 1.5], [d.i0 - 1.5, d.j0 - 1.5], [d.i0 - 1.5, tf[1]], tf].map(q => P(q[0], q[1]));
+  const el = truck(Math.max(1, vb.w / innerWidth), '#9FD3C7'), p = vanPath(b);
   sprite(el, [...p, ...p.slice(0, -1).reverse()], () => { el.remove(); crewN = Math.max(0, crewN - 1); });
 }
 // After arrivals the count is asked again, and a tower that has grown gets its new floors under a crane, one at a time.
@@ -4147,9 +4230,9 @@ if (new URLSearchParams(location.search).get('demo') === 'story') (function wait
 const placedTown = T => {
   // The free spot nearest the middle of the region: inland (above the coast) and clear of every town by GAP. East of the last
   // town is free ground that has no woods yet, so it counts too; the land grows to the east with the new town.
-  const side = Math.sqrt(M.towns.reduce((a, t) => a + t.w * t.d, 0)), GAP = Math.max(14, Math.round(side * .1)), cx = M.wi / 2, cy = M.wj / 2;
+  const side = Math.sqrt(M.towns.reduce((a, t) => a + t.w * t.d, 0)), GAP = 2 * Math.max(7, Math.round(side * .05)), cx = M.wi / 2, cy = M.wj / 2;
   let best = null;
-  for (let i0 = 4; i0 <= M.wi + 2 * T.w; i0 += 2) for (let j0 = 4; j0 + T.d <= M.wj - 4; j0 += 2) {
+  for (let i0 = 5; i0 <= M.wi + 2 * T.w; i0 += 2) for (let j0 = 5; j0 + T.d <= M.wj - 4; j0 += 2) {   // odd: a town's plate is a rim tile off the lattice
     const dist = Math.hypot(i0 + T.w / 2 - cx, j0 + T.d / 2 - cy);
     if (best && dist >= best[2]) continue;
     if ([...M.towns, M.yard, M.rank].every(o => i0 >= o.i1 + GAP || i0 + T.w <= o.i0 - GAP || j0 >= o.j1 + GAP || j0 + T.d <= o.j0 - GAP)) best = [i0, j0, dist];
@@ -4199,13 +4282,13 @@ async function spaceEvent(e) {
   M.towns.push(T);
   for (const d of T.estates) fillDistrict(M, d);
   const near = M.towns.slice(0, -1).reduce((a, o) => Math.hypot(o.i0 - T.i0, o.j0 - T.j0) < Math.hypot(a.i0 - T.i0, a.j0 - T.j0) ? o : a);
-  M.roads.push(...buildRoads([near, T]));
+  townCells(T, M.base); M.roads.push(...buildRoads([near, T], M.towns, M.base)); M.net = roadNet(M);
   M.wi = Math.max(M.wi, T.i1 + 16);
   buildTransit(M, { namespaces: [ns] });
   // The painted parts the first render made once: rows, crossings, parks, labels, buildings, trees, masts, the yard.
   const tb = (i0, j0, i1, j1, lift = 0) => bboxOfTiles([[i0, j0], [i1, j0], [i1, j1], [i0, j1]], lift), dp = (i0, j0, i1, j1) => [P(i0, j0), P(i1, j0), P(i1, j1), P(i0, j1)];
-  for (const row of M.rows.slice(r0)) M.lc.push(lcRow(row));
   for (const c of M.cross.slice(x0)) M.lc.push(lcCross(c));
+  for (const row of M.rows.slice(r0)) if (!row.ave && !(row.d.rowN && row.d.rowN[row.j])) M.lc.push({ bb: tb(row.i0, row.j, row.close ? row.i1 : row.d.i1, row.j + ROW_W), cv: dp(row.i0, row.j, row.close ? row.i1 : row.d.i1, row.j + ROW_W), row, strip: true });   // a street with no buildings yet is park
   for (const t of M.trees.slice(t0)) {
     if (t.park) M.lc.push({ bb: tb(t.park[0], t.park[1], t.park[0] + 2, t.park[1] + 2), cv: dp(t.park[0] + .12, t.park[1] + .12, t.park[0] + 1.88, t.park[1] + 1.88), park: true, at: t.park });
     else { const [x, y] = P(t.i, t.j); M.items.push({ k: t.i + t.j, t, x, y, bb: [x - 12, y - 26, x + 12, y + 5] }); }
@@ -4223,7 +4306,7 @@ async function spaceEvent(e) {
   if (!rise) return;
   crewN++;
   // The crew drives from the region's yard to the new town's first estate, raises every building in six stages, and drives home.
-  const d0 = T.estates[0], el = truck(Math.max(1, vb.w / innerWidth), '#F4D35E'), p = tripTo(T, d0, [d0.i0 - 1.5, d0.j0 - 1.5]), spd = tripSpeed(p);
+  const d0 = T.estates[0], el = truck(Math.max(1, vb.w / innerWidth), '#F4D35E'), p = tripTo(T, d0, [aveC(d0).w, aveC(d0).n]), spd = tripSpeed(p);
   const home = () => { el.remove(); crewN = Math.max(0, crewN - 1); };
   const mm = M, stage = n => {
     if (M !== mm) return home();
