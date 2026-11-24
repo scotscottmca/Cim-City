@@ -85,7 +85,7 @@ dotnet publish desktop/CimCity.Desktop -c Release -r win-x64 -o out   # or win-a
 
 `dotnet build` also works on macOS and Linux; the app only runs on Windows. The page is served from `https://cimcity.example/` (a WebView2 virtual host mapped to the `web` folder) and its live calls go over `chrome.webview.postMessage` to an in-process handler that answers the [live contract](docs/live-contract.md) with the shapes, skip list and error codes it describes. Read-only, this machine only.
 
-**Releases and signing.** `.github/workflows/desktop.yml` builds the win-x64 zip on every PR that touches the app. Pushing a `v*` tag also attaches it to a GitHub Release. The version is written once, in `<Version>` in `desktop/CimCity.Desktop/CimCity.Desktop.csproj`; a tag build takes the tag instead (`v1.1.0` gives 1.1.0). The app reports it as `hostVersion`, with the short commit after a `+` when GitHub Actions builds them (`1.0.0+abc1234`). The exe is Authenticode-signed with `signtool` when these repository secrets exist, unsigned otherwise:
+**Releases and signing.** `.github/workflows/desktop.yml` builds the win-x64 zip on every PR. Pushing a `v*` tag also attaches it to a GitHub Release. The version is written once, in `<Version>` in `desktop/CimCity.Desktop/CimCity.Desktop.csproj`; a tag build takes the tag instead (`v1.1.0` gives 1.1.0). The app reports it as `hostVersion`, with the short commit after a `+` when GitHub Actions builds them (`1.0.0+abc1234`). A tag build Authenticode-signs the exe with `signtool` when these repository secrets exist; every other build is unsigned:
 
 | Secret | Value |
 |---|---|

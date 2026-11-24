@@ -1,8 +1,7 @@
 name: Desktop
 
 on:
-  pull_request:
-    paths: ['desktop/**', 'web/**', 'tests/desktop.mjs', '.github/workflows/desktop.yml']
+  pull_request:   # every PR, so the required checks (branch protection on main) always report
   push:
     branches: [main]
     paths: ['desktop/**', 'web/**', 'tests/desktop.mjs', '.github/workflows/desktop.yml']
@@ -17,6 +16,7 @@ concurrency:
 
 jobs:
   windows:
+    name: desktop-windows
     runs-on: windows-latest
     timeout-minutes: 20
     env:
@@ -25,8 +25,8 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6
         with:
           dotnet-version: '10.0.x'
 
@@ -54,7 +54,7 @@ jobs:
           if ($LASTEXITCODE) { throw "selftest exited $LASTEXITCODE" }
 
       # The real app, window and WebView2 included, driven over CDP: Node's own fetch and WebSocket, no packages.
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7
         with:
           node-version: '24'
       # Not required yet: on the hosted runner the app starts with a window, but WebView2 ignores the WEBVIEW2_* variables
@@ -64,26 +64,32 @@ jobs:
         run: |
           node tests/desktop.mjs --exe out/win-x64/CimCity.Desktop.exe
           if ($LASTEXITCODE) { throw "tests/desktop.mjs exited $LASTEXITCODE" }
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         if: always()
         with:
           name: desktop-test
           path: tests/out/desktop*
 
-      # Runs only when the signing secrets exist; without them the zips are unsigned.
       - name: Sign (Authenticode)
         env:
           CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}
           CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
-        if: env.HAS_CERT == 'true' && github.event_name == 'push'
+        # Release tags only: the certificate never reaches a runner for an ordinary push. The password stays in a
+        # SecureString: the .pfx goes into this runner's user store and signtool picks it by thumbprint.
+        if: env.HAS_CERT == 'true' && startsWith(github.ref, 'refs/tags/v')
         run: |
           $pfx = Join-Path $env:RUNNER_TEMP 'cert.pfx'
           [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT_PFX))
           $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1
+          $cert = $null
           try {
-            & $signtool.FullName sign /f $pfx /p $env:CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 out/win-x64/CimCity.Desktop.exe
+            $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password (ConvertTo-SecureString $env:CERT_PASSWORD -AsPlainText -Force)
+            & $signtool.FullName sign /sha1 $cert.Thumbprint /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 out/win-x64/CimCity.Desktop.exe
             if ($LASTEXITCODE) { throw "signtool failed ($LASTEXITCODE)" }
-          } finally { Remove-Item $pfx }
+          } finally {
+            Remove-Item $pfx
+            if ($cert) { Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -DeleteKey }
+          }
 
       - name: Zip
         run: |
@@ -99,7 +105,7 @@ jobs:
                        'web/brand/fonts/OFL-IBM-Plex-Mono.txt' | Where-Object { $names -notcontains $_ })
           if ($missing) { throw "license files missing from the zip: $($missing -join ', ')" }
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
           name: CimCity-zips
           path: CimCity-*.zip
@@ -112,7 +118,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
         with:
           name: CimCity-zips
       - run: gh release create "$GITHUB_REF_NAME" CimCity-win-x64.zip --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
