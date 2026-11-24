@@ -1,8 +1,7 @@
 name: Site
 
 on:
-  pull_request:
-    paths: ['web/**', 'docs/guide.md', 'docs/privacy.md', 'docs/terms.md', 'docs/live-contract.md', 'tests/**', 'LICENSE', '.github/workflows/site.yml']
+  pull_request:   # every PR, so the required checks (branch protection on main) always report
   push:
     branches: [main]
     paths: ['web/**', 'docs/guide.md', 'docs/privacy.md', 'docs/terms.md', 'docs/live-contract.md', 'tests/**', 'LICENSE', '.github/workflows/site.yml']
@@ -17,6 +16,7 @@ concurrency:
 
 jobs:
   windows:
+    name: site-windows
     runs-on: windows-latest
     timeout-minutes: 15
     defaults:
@@ -72,6 +72,7 @@ jobs:
           'ok: the exporter reads a class shallow'
 
   ubuntu:
+    name: site-ubuntu
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
