@@ -372,14 +372,15 @@ def stale_say_case(new, check, until):
         return pg.evaluate("__lines.length === 1 && WATCH.moved && WATCH.came === 2")
     check('stale line: one said, one waiting', open_and_say())
     pg.click('#inBack'); pg.wait_for_function(waited)
-    check('stale line: none after the interior closed', pg.evaluate("__lines.length") == 1)
+    said = lambda: print('  said:', pg.evaluate("JSON.stringify(__lines.map(l => l[1]))"))   # what a failed stale-line check heard
+    if not check('stale line: none after the interior closed', pg.evaluate("__lines.length") == 1): said()
     open_and_say(); pg.evaluate("Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })"); pg.wait_for_function(waited)
     pg.evaluate("delete document.hidden"); pg.evaluate("window.__t = performance.now()"); pg.wait_for_function(waited)
     check('stale line: none from a hidden tab, and none when it shows again', pg.evaluate("__lines.length") == 1)
     pg.click('#inBack'); open_and_say()
     pg.click('#interior [data-r="0"]'); until(pg, "LIVE.gone", 'stale line: a gone answer for one resident'); pg.wait_for_function(waited)
     # The toast that says the host is gone is said too; no line of the watch comes after it.
-    check('stale line: none after the host is gone, and its watch has stopped', pg.evaluate("[__lines.map(l => l[1]), WATCH === __w, !!WATCH]") == [['Win32_Service: 1 arrived, 0 left, 2 residents.', LOST], False, False])
+    if not check('stale line: none after the host is gone, and its watch has stopped', pg.evaluate("[__lines.map(l => l[1]), WATCH === __w, !!WATCH]") == [['Win32_Service: 1 arrived, 0 left, 2 residents.', LOST], False, False]): said()
 
 
 def watch(br, errs):
@@ -422,6 +423,7 @@ def main():
     def check(name, cond):
         if cond: passed[0] += 1; print('PASS', name)
         else: fails.append(name); print('FAIL', name)
+        return cond
 
     def until(pg, js, name, arg=None, timeout=4000):
         try: pg.wait_for_function(js, arg=arg, timeout=timeout); check(name, True)

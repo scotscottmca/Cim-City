@@ -17,10 +17,9 @@ quirky = {"format":"cimcity/1","machine":"TESTPC","os":"Windows 11 Pro","exporte
 errs = []
 # region of towns. LAYOUT: everything placed, for "same data, same map". REGION: towns apart, every town reachable
 # by road from the first (Downtown), and zoomed out to the whole region every town has a board or number at least 30 px tall.
-RINGS = '''M.districts.flatMap(d => { const a = d.i0 - 1.5, b = d.i1 + 1.5, c = d.j0 - 1.5, e = d.j1 + 1.5, m = (a + b) / 2, n = (c + e) / 2;
-  return [['north', m, c], ['south', m, e], ['west', a, n], ['east', b, n]].map(([side, i, j]) => [d.name, side, ...P(i, j)]); })
-  .filter(([, , x, y]) => !M.dashes.some(s => s.some((q, k) => { if (!k) return false; const p = s[k - 1], len = Math.hypot(q[0] - p[0], q[1] - p[1]);
-    return Math.abs((q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0])) < .01 * len && Math.min(p[0], q[0]) - .01 <= x && x <= Math.max(p[0], q[0]) + .01; })))
+RINGS = '''M.districts.flatMap(d => { const { w: a, e: b, n: c, s: e } = aveC(d), m = (a + b) / 2, n = (c + e) / 2;
+  return [['north', m, c], ['south', m, e], ['west', a, n], ['east', b, n]].map(([side, i, j]) => [d.name, side, i, j]); })
+  .filter(([, , i, j]) => !M.net.cells.has(ckey(Math.floor(i / 2) * 2, Math.floor(j / 2) * 2)))
   .map(([name, side]) => name + ' ' + side)'''
 LAYOUT = "JSON.stringify([M.towns.map(t => [t.ns.name, t.num, t.i0, t.j0, t.i1, t.j1]), M.districts.map(d => [d.name, d.i0, d.j0, d.i1, d.j1]), M.roads.map(r => r.pts), M.blds.map(b => [b.c.n, b.i0, b.j0])])"
 REGION = """(() => { const T = M.towns, gap = (a, b) => Math.max(a.i0 - b.i1, b.i0 - a.i1, a.j0 - b.j1, b.j0 - a.j1);
@@ -195,11 +194,11 @@ with sync_playwright() as p:
     pg.goto(url); pg.wait_for_timeout(800)
     lay = pg.evaluate(LAYOUT); pg.reload(); pg.wait_for_timeout(800)
     if pg.evaluate(LAYOUT) != lay: errs.append('sample city: layout differs between two loads')
-    # every side of every estate's ring road has its dashed middle line. bare: the sides' midpoints on no dash run.
+    # every side of every estate has its avenue: the side's midpoint is on a road cell. bare: the sides with none.
     for tab in ('windows', 'configmgr'):
         pg.evaluate(f"showTab('{tab}')"); pg.wait_for_timeout(300)
         bare = pg.evaluate(RINGS)
-        if bare: errs.append(f'{tab}: estate sides with no road marking: {bare[:5]} ({len(bare)} in all)')
+        if bare: errs.append(f'{tab}: estate sides with no road: {bare[:5]} ({len(bare)} in all)')
     pg.evaluate("showTab('windows')"); pg.wait_for_timeout(300)
     pg.screenshot(path=str(OUT / '1-overview.png'))
     region(pg, 'sample'); pg.screenshot(path=str(OUT / '0-region.png'))
