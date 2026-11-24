@@ -31,10 +31,24 @@ static class Program
             try { return SelfTest().GetAwaiter().GetResult(); }
             catch (Exception ex) { Console.WriteLine($"FAIL selftest crashed: {ex}"); return 1; }
         }
+        DropWebView2Env(Elevated());
         ApplicationConfiguration.Initialize();
         Application.Run(new MainForm());
         return 0;
     }
+
+    // WebView2 reads WEBVIEW2_* variables: the browser to load, its arguments (a debugging port), the profile folder. Any
+    // program running as this user can set them, and they reach a run as administrator too, so an elevated run drops them
+    // before WebView2 starts. Unelevated runs keep them (tests/desktop.mjs opens its debugging port that way).
+    internal static int DropWebView2Env(bool elevated)
+    {
+        if (!elevated) return 0;
+        var names = Environment.GetEnvironmentVariables().Keys.Cast<string>().Where(k => k.StartsWith("WEBVIEW2_", StringComparison.OrdinalIgnoreCase)).ToList();
+        foreach (var n in names) Environment.SetEnvironmentVariable(n, null);
+        return names.Count;
+    }
+
+    static bool Elevated() { using var id = WindowsIdentity.GetCurrent(); return new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator); }
 
     // Runs the bridge's handler headless against this machine and prints one line per check. Exit 0 = all passed.
     // WinExe has no console: redirect stdout to see it (Start-Process -RedirectStandardOutput, or pipe to Out-Host).
@@ -139,6 +153,11 @@ static class Program
             Directory.Delete(noWeb);
             Console.WriteLine($"{(webOk ? "ok  " : "FAIL")} the web folder is found next to the exe, and missed in an empty folder");
             if (!webOk) fail++;
+            Environment.SetEnvironmentVariable("WEBVIEW2_SELFTEST", "1");
+            var kept = DropWebView2Env(false) == 0 && Environment.GetEnvironmentVariable("WEBVIEW2_SELFTEST") == "1";
+            var dropped = DropWebView2Env(true) >= 1 && !Environment.GetEnvironmentVariables().Keys.Cast<string>().Any(k => k.StartsWith("WEBVIEW2_", StringComparison.OrdinalIgnoreCase));
+            Console.WriteLine($"{(kept && dropped ? "ok  " : "FAIL")} WEBVIEW2_* variables are kept unelevated and dropped elevated (this run: elevated={Elevated()})");
+            if (!(kept && dropped)) fail++;
             // the gate for web messages and navigation. Only https://cimcity.example/ and what is under it is ours.
             string[] ours = ["https://cimcity.example/", "https://cimcity.example/learn/index.html", "https://cimcity.example/learn/index.html?traffic=5#configmgr"];
             string[] notOurs =
@@ -223,7 +242,7 @@ static class Program
             var sw = Stopwatch.StartNew();
             var (_, first) = await live.Handle("/api/events?ns=root%5Ccimv2&class=Win32_Process", CancellationToken.None);
             var cursor = Cursor(first);
-            using var p = Process.Start(new ProcessStartInfo("ping.exe", "-n 4 127.0.0.1") { CreateNoWindow = true, UseShellExecute = false })!;
+            using var p = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "ping.exe"), "-n 4 127.0.0.1") { CreateNoWindow = true, UseShellExecute = false })!;
             bool came = false, went = false;
             while (!(came && went) && sw.Elapsed < TimeSpan.FromSeconds(30))
             {
@@ -533,7 +552,7 @@ sealed class MainForm : Form
         {
             UserDataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CimCity", "WebView2"),
             // No browser arguments of our own. Benchmarking with Chromium flags (docs/map-context.md) uses the
-            // variable WebView2 itself reads, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS.
+            // variable WebView2 itself reads, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, in an unelevated run (DropWebView2Env).
         };
         Controls.Add(web);
         Load += async (_, _) =>
