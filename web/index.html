@@ -1542,7 +1542,10 @@ function renderWorld() {
   // A road between towns runs its line on through the town's gate to the ring road's centre line.
   const toRing = p => { const t = M.towns.find(t => p[0] >= t.i0 - .6 && p[0] <= t.i1 + .6 && p[1] >= t.j0 - .6 && p[1] <= t.j1 + .6); return t && [Math.min(Math.max(p[0], t.i0 + 1.5), t.i1 - 1.5), Math.min(Math.max(p[1], t.j0 + 1.5), t.j1 - 1.5)]; };
   const onRing = pts => { const a = toRing(pts[0]), z = toRing(pts[pts.length - 1]); return [...(a ? [a] : []), ...pts, ...(z ? [z] : [])]; };
-  M.dashes = [...[...M.roads, M.yardRoad, M.rank.road].map(r => onRing(r.pts).map(p => P(p[0], p[1]))), ...runs];
+  // The yard's and the rank's roads share their first stretch with a road between towns: their line starts where they turn off it.
+  const onRoad = p => M.roads.some(r => r.pts.some((a, k) => k && [0, 1].some(c => a[c] === p[c] && r.pts[k - 1][c] === p[c] && (p[1 - c] - a[1 - c]) * (p[1 - c] - r.pts[k - 1][1 - c]) <= 0)));
+  const branch = pts => { let k = 0; while (k + 1 < pts.length && onRoad(pts[k + 1])) k++; return k ? pts.slice(k) : onRing(pts); };
+  M.dashes = [...M.roads.map(r => onRing(r.pts)), ...[M.yardRoad, M.rank.road].map(r => branch(r.pts))].map(l => l.map(p => P(p[0], p[1]))).concat(runs);
   // Streets, crossings, parks, labels, buildings, trees and masts don't change with the theme: made once per model, which
   // a city keeps while the other tab shows. A building's faces stay cached as Path2D with it.
   if (!M.items) {
@@ -2242,18 +2245,21 @@ function draw(c, sc, tx, ty, px, lite, band) {
 // A repaint soon (counts, traffic): a few a second at most, none while the map moves (setVB paints the commit).
 function dirty(ms = 300) { if (!paintT) paintT = setTimeout(() => { paintT = 0; if (!moving && M) { paint(); if (routeSet.size) drawRouteMarks(); markSel(shownSel()); } }, ms); }
 function clearCity() { crewN = 0; $('#life').innerHTML = ''; mip = null; clearTimeout(mipT); mipT = 0; farView = false; cityc.style.visibility = ''; placeFar(); const ctx = cityc.getContext('2d', { alpha: false }); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = TM.grass; ctx.fillRect(0, 0, cityc.width, cityc.height); }
-// The building drawn on top at map point (x, y), if any: inside the hexagon around footprint and roof.
+// The building drawn on top at map point (x, y), if any: inside the hexagon around footprint and roof. The faded buildings in
+// front of the selection are seen through, so a click goes through them too; one of them is found only with nothing behind.
 function hitBld(x, y) {
   const its = M.items;
+  let faded = null;
   for (let n = its.length - 1; n >= 0; n--) {
     const b = its[n].b, bb = its[n].bb;
     if (!b || b.gone || x < bb[0] || x > bb[2] || y < bb[1] || y > bb[3]) continue;
     const p = silhouette(b);
     let inside = false;
     for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i][1] > y) !== (p[j][1] > y) && x < (p[j][0] - p[i][0]) * (y - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) inside = !inside;
-    if (inside) return b;
+    if (!inside) continue;
+    if (M.front && M.front.has(b)) faded = faded || b; else return b;
   }
-  return null;
+  return faded;
 }
 const bldBB = b => bboxOfTiles([[b.i0, b.j0], [b.i1, b.j0], [b.i1, b.j1], [b.i0, b.j1]], b.h + 45);
 // Whether box bb is in #city's drawing: the committed view and its overhang.
@@ -2578,7 +2584,6 @@ function home() {
   ${townList()}
   ${hot.length ? `<div class="card"><h3 style="font-size:15px;margin-bottom:8px">Traffic advisor${D.sample ? ' (sample snapshot)' : ''}</h3><ul class="list">${hot.map(b => `<li><button class="linkish mono" data-b="${b.idx}">${esc(b.c.n)}</button> <span class="muted" style="font-size:12px">${esc(b.perf.metric)} ${r1(b.heat)}</span>${meter(b.heat)}</li>`).join('')}</ul></div>` : ''}`, { open: !short() && (!!intro || (!narrow() && store('cimcity-welcome') !== 'closed')) });
 }
-side.addEventListener('change', e => { if (e.target.dataset.act === 'cab-follow' && cab) { cab.follow = e.target.checked; if (cab.follow) cabLook(cab.pts[cab.k], cab.pts[Math.min(cab.k + 1, cab.pts.length - 1)]); } });
 side.addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.dataset.t) { const T = M.towns[+t.dataset.t]; fitTown(T); showTown(T, t.dataset.from && `[data-d="${t.dataset.from}"]`); }
@@ -2591,12 +2596,7 @@ side.addEventListener('click', e => {
   else if (t.dataset.act === 'towns') { home(); setSheet(true); focusIn(`[data-t="${t.dataset.k}"]`); }
   else if (t.dataset.act === 'more') moreBuildings();
   else if (t.dataset.act === 'intro') { store('cimcity-intro-' + tab, 'closed'); t.closest('.intro').remove(); $('#sideToggle').focus(); }
-  else if (t.dataset.act === 'cab') callCab(sel);
-  else if (t.dataset.act === 'cab-pause') cabPause();
-  else if (t.dataset.act === 'cab-slow') cabRate(-1);
-  else if (t.dataset.act === 'cab-fast') cabRate(1);
-  else if (t.dataset.act === 'cab-next') cabNext();
-  else if (t.dataset.act === 'cab-end') endRide();
+  else if (t.dataset.act === 'cab') { callCab(sel); side.querySelector('#cab p')?.focus(); }   // the button gives way to the ride's line
   else if (t.dataset.act === 'copy') copyText(t.closest('.card').querySelector('pre').textContent);
   else if (t.dataset.l) { const L = M.lines[+t.dataset.l]; setToggle('under', true); showLine(L); focusIn('.bh'); }
   // The control just used is gone with the old panel: focus goes to the new panel's title, not to the top of the page.
@@ -3855,20 +3855,35 @@ function fitLot(b, i, j, n, q, fresh) {
   while (lo < hi) { const m = (lo + hi) >> 1; if (items[m].k <= it.k) lo = m + 1; else hi = m; }
   items.splice(lo, 0, it);
 }
+// From gate a to gate b of town t along its ring road, the shorter way round: in onto the ring, its corners, out at b.
+function ringWay(t, a, b) {
+  const lo = [t.i0 + 1.5, t.j0 + 1.5], hi = [t.i1 - 1.5, t.j1 - 1.5], cl = p => [0, 1].map(c => Math.min(Math.max(p[c], lo[c]), hi[c]));
+  const ga = cl(a), gb = cl(b), w = hi[0] - lo[0], h = hi[1] - lo[1], L = 2 * (w + h);
+  const s = p => p[1] === lo[1] ? p[0] - lo[0] : p[0] === hi[0] ? w + p[1] - lo[1] : p[1] === hi[1] ? w + h + hi[0] - p[0] : 2 * w + h + hi[1] - p[1];   // clockwise from (lo, lo)
+  const sa = s(ga), d = (s(gb) - sa + L) % L, fwd = d <= L / 2;
+  const cs = [[lo[0], lo[1], 0], [hi[0], lo[1], w], [hi[0], hi[1], w + h], [lo[0], hi[1], 2 * w + h]].map(([i, j, sc]) => [[i, j], fwd ? (sc - sa + L) % L : (sa - sc + L) % L])
+    .filter(([, x]) => x > 0 && x < (fwd ? d : L - d)).sort((p, q) => p[1] - q[1]).map(c => c[0]);
+  return [ga, ...cs, gb];
+}
 // Map points of a crew's trip from the region's yard to a spot in town T: the yard's road to its town, the roads between
-// towns (fewest hops), in from the gate to the avenue round estate d, and along it to the spot.
-// ponytail: a town on the way is crossed gate to gate in a straight line, and the last leg is an L from the gate to the estate's
-// corner, so a truck can cut across a neighbouring estate; a street graph inside towns would fix both.
+// towns (fewest hops, each town on the way crossed round its ring road), in from the gate onto the ring road, round to estate
+// d's side, along the avenue above it and down to the spot.
+// ponytail: the last leg is an L from the ring to the estate's corner, so a truck can cut across a neighbouring estate; a street
+// graph inside towns would fix it.
 function tripTo(T, d, to, y = M.yard) {
   const from = new Map([[y.town, null]]), q = [y.town];
   while (q.length && !from.has(T)) {
     const t = q.shift();
     for (const r of M.roads) for (const [u, v, pts] of [[r.a, r.b, r.pts], [r.b, r.a, [...r.pts].reverse()]]) if (u === t && !from.has(v)) { from.set(v, { t, pts }); q.push(v); }
   }
-  const hops = [];
-  for (let t = T; from.get(t); t = from.get(t).t) hops.unshift(...from.get(t).pts);
-  const road = [...[...y.road.pts].reverse(), ...hops], gate = road[road.length - 1], ci = d.i0 - 1.5, cj = d.j0 - 1.5;
-  const pts = [...road, [gate[0], cj], [ci, cj], [ci, to[1]], to];
+  const legs = [];
+  for (let t = T; from.get(t); t = from.get(t).t) legs.unshift(from.get(t));
+  const road = [...y.road.pts].reverse();
+  for (const l of legs) road.push(...ringWay(l.t, road[road.length - 1], l.pts[0]), ...l.pts);
+  const gate = road[road.length - 1], ci = d.i0 - 1.5, cj = d.j0 - 1.5;
+  // in through the gate onto the ring road (not along the town's rim), round it to the estate's side, then to the spot
+  const lo = [T.i0 + 1.5, T.j0 + 1.5], hi = [T.i1 - 1.5, T.j1 - 1.5], g = [0, 1].map(c => Math.min(Math.max(gate[c], lo[c]), hi[c]));
+  const pts = [...road, g, g[0] === lo[0] || g[0] === hi[0] ? [g[0], cj] : [ci, g[1]], [ci, cj], [ci, to[1]], to];
   return pts.filter((p, k) => !k || p[0] !== pts[k - 1][0] || p[1] !== pts[k - 1][1]).map(p => P(p[0], p[1]));
 }
 const crewPath = b => tripTo(b.d.town, b.d, b.front);
@@ -3913,12 +3928,22 @@ function maskFor(box, bs) {
 }
 // A crew truck (yellow) or a delivery van (teal): a vehicle in the map's projection that turns with the road and keeps to its lane.
 function truck(k, col) { return vehicleEl(col === '#9FD3C7' ? 'van' : 'crew', k); }
-function vehicleEl(kind, k) {
-  const g = svgEl('g', {}), faces = [0, 1, 2, 3].map(dir => {
-    const f = svgEl('g', { transform: `scale(${k})`, style: dir ? 'display:none' : '' });
-    const art = cut('veh-' + (TM === THEME_MAP.dark ? 'night' : 'day'), kind + '-' + dir), ln = [[0, LANE], [-LANE, 0], [0, -LANE], [LANE, 0]][dir];
-    if (art) f.append(artImg(art, (ln[0] - ln[1]) * W, (ln[0] + ln[1]) * H));   // Kenney's vehicle, in the right-hand lane
+// s: drawn s times its size, still in its lane. The cab also has headlights on the road ahead, a glow under it and a sign.
+function vehicleEl(kind, k, s = 1) {
+  const night = TM === THEME_MAP.dark, g = svgEl('g', {}), faces = [0, 1, 2, 3].map(dir => {
+    const f = svgEl('g', { transform: `scale(${k * s})`, style: dir ? 'display:none' : '' });
+    const art = cut('veh-' + (night ? 'night' : 'day'), kind + '-' + dir), ln = [[0, LANE], [-LANE, 0], [0, -LANE], [LANE, 0]][dir];
+    if (kind === 'taxi') {   // in tiles from the cab's centre: u ahead, v across
+      const u = [[1, 0], [0, 1], [-1, 0], [0, -1]][dir], v = [-u[1], u[0]], c = [ln[0] / s, ln[1] / s];
+      const at = (a, b) => { const i = c[0] + u[0] * a + v[0] * b, j = c[1] + u[1] * a + v[1] * b; return r1((i - j) * W) + ' ' + r1((i + j) * H); };
+      const [cx, cy] = at(0, 0).split(' ');
+      f.append(svgEl('ellipse', { cx, cy, rx: 18, ry: 9, fill: '#F2C14E', opacity: night ? .28 : .2 }),
+        svgEl('path', { class: 'beam', d: `M${at(.35, -.14)}L${at(1.7, -.55)}L${at(1.7, .55)}L${at(.35, .14)}Z`, fill: '#FFF1BF', opacity: night ? .45 : .22 }));
+    }
+    if (art) f.append(artImg(art, (ln[0] - ln[1]) * W / s, (ln[0] + ln[1]) * H / s));   // Kenney's vehicle, in the right-hand lane
     else for (const [pts, fill] of vehParts(kind, dir)) f.append(svgEl('path', { d: 'M' + pts.map(p => r1(p[0]) + ' ' + r1(p[1])).join('L') + 'Z', fill }));
+    if (kind === 'taxi') { const x = (ln[0] - ln[1]) * W / s, y = (ln[0] + ln[1]) * H / s - 20;
+      f.insertAdjacentHTML('beforeend', `<rect x="${r1(x - 10)}" y="${r1(y - 4.5)}" width="20" height="9" rx="2" fill="#F2C14E" stroke="#1E2A3A" stroke-width=".8"/><text x="${r1(x)}" y="${r1(y + 2.6)}" font-size="7" font-weight="700" text-anchor="middle" fill="#1E2A3A" font-family="system-ui,sans-serif">TAXI</text>`); }
     g.append(f); return f;
   });
   // The vehicle moves inside a still wrapper, masked by what stands in front of it on the leg it is driving.
@@ -3929,10 +3954,10 @@ function vehicleEl(kind, k) {
   g.face = (a, b) => {
     const dx = b[0] - a[0], dy = b[1] - a[1]; if (!dx && !dy) return;
     const dir = dy >= 0 ? (dx >= 0 ? 0 : 1) : (dx < 0 ? 2 : 3); faces.forEach((f, n) => f.style.display = n === dir ? '' : 'none');
-    const lane = [[0, LANE], [-LANE, 0], [0, -LANE], [LANE, 0]][dir], [ox, oy] = [(lane[0] - lane[1]) * W * k, (lane[0] + lane[1]) * H * k], pts = [];
+    const lane = [[0, LANE], [-LANE, 0], [0, -LANE], [LANE, 0]][dir], [ox, oy] = [(lane[0] - lane[1]) * W * k, (lane[0] + lane[1]) * H * k], pts = [], ks = k * s;
     const n = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 6));
     for (let q = 0; q <= n; q++) pts.push([a[0] + dx * q / n + ox, a[1] + dy * q / n + oy]);
-    const box = [Math.min(a[0], b[0]) - 30 * k, Math.min(a[1], b[1]) - 40 * k, Math.max(a[0], b[0]) + 30 * k, Math.max(a[1], b[1]) + 20 * k];
+    const box = [Math.min(a[0], b[0]) - 40 * ks, Math.min(a[1], b[1]) - 40 * ks, Math.max(a[0], b[0]) + 40 * ks, Math.max(a[1], b[1]) + 25 * ks];
     if (mask) mask.remove();
     if (!wrap.isConnected) return;   // the layer was cleared (a city switch): the trip is over, add nothing
     mask = maskFor(box, hiders(pts, box)); $('#life').prepend(mask); wrap.setAttribute('mask', `url(#${mask.id})`);
@@ -3941,9 +3966,9 @@ function vehicleEl(kind, k) {
 }
 // ---------- Call a cab ----------
 // A CIMTaxi leaves the region's rank (placeYard), picks you up at the route's first stop (the class's ultimate parent, where the
-// walk up its inheritance really starts), then drives the route stop by stop. No steering: pause, slower, faster, next stop, end.
-// Reduced motion: it jumps from stop to stop.
-const CAB_SPEED = 110, CAB_RATES = [.5, 1, 2, 4], CAB_DWELL = 1400;
+// walk up its inheritance really starts), then drives the route stop by stop, the view following it. Nothing to steer or set:
+// closing the directions ends the ride. Reduced motion: it jumps from stop to stop.
+const CAB_SPEED = 60, CAB_TRIP = 12, CAB_DWELL = 1600, CAB_STEP = 220;   // map px a second; the trip to you takes CAB_TRIP s at most
 let cab = null;
 const shownSel = () => cab && cab.m === M && cab.cur || sel;   // the ring shows where the cab is, while it runs
 // The cab's map points: the rank to the first stop (tripTo), then the route on from there; at[n] is the point of stop n.
@@ -3954,15 +3979,20 @@ function cabPlan(b) {
   const k0 = rp.findIndex(p => same(s0.front, p)), at = [pick.length - 1];
   let k = k0 + 1;
   for (const s of stops.slice(1)) { while (k < rp.length && !same(s.front, rp[k])) k++; at.push(pick.length - 1 + k - k0); k++; }
-  return { stops, at, pick: pick.length - 1, pts: [...pick, ...rp.slice(k0 + 1).map(p => P(p[0], p[1]))] };
+  // long legs cut into pieces of CAB_STEP map px at most, so the view following it stays close in
+  const raw = [...pick, ...rp.slice(k0 + 1).map(p => P(p[0], p[1]))], pts = [raw[0]], to = [0];
+  raw.slice(1).forEach((b, n) => { const a = raw[n], m = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / CAB_STEP));
+    for (let q = 1; q <= m; q++) pts.push([a[0] + (b[0] - a[0]) * q / m, a[1] + (b[1] - a[1]) * q / m]); to.push(pts.length - 1); });
+  return { stops, at: at.map(k => to[k]), pick: to[pick.length - 1], pts };
 }
 function callCab(b) {
   endRide(true);
   const plan = b && cabPlan(b); if (!plan) return;
-  const el = vehicleEl('taxi', Math.max(1, vb.w / innerWidth)), p0 = plan.pts[0];
+  const el = vehicleEl('taxi', 1, 1.5), p0 = plan.pts[0];   // street scale: the view zooms in to follow it (cabLook)
   $('#life').append(el.wrap); el.style.transform = `translate(${p0[0]}px,${p0[1]}px)`;
   const car = $('#route > g'); if (car) car.remove();   // the route's own marker gives way to the cab
-  cab = { ...plan, b, m: M, el, k: 0, next: 0, rate: 1, paused: false, follow: true, an: null, wait: 0, cur: null };
+  const len = plan.pts.slice(1, plan.pick + 1).reduce((a, p, k) => a + Math.hypot(p[0] - plan.pts[k][0], p[1] - plan.pts[k][1]), 0);
+  cab = { ...plan, b, m: M, el, k: 0, next: 0, an: null, wait: 0, cur: null, trip: Math.max(CAB_SPEED, len / CAB_TRIP) };
   cabPanel(); say(`A CIMTaxi is on its way from the rank to pick you up at ${plan.stops[0].c.n}.`);
   cabLeg();
 }
@@ -3972,45 +4002,22 @@ function cabLeg() {
   if (r.next >= r.stops.length) return endRide(true);
   r.wait = 0;
   if (r.k >= r.at[r.next]) return cabArrive();
-  if (r.paused) return;
-  if (reduced()) { const k = r.at[r.next]; r.el.face(r.pts[k - 1], r.pts[k]); r.k = k; r.el.style.transform = `translate(${r.pts[k][0]}px,${r.pts[k][1]}px)`; r.wait = setTimeout(cabLeg, 600 / r.rate); return; }
+  if (reduced()) { const k = r.at[r.next]; r.el.face(r.pts[k - 1], r.pts[k]); r.k = k; r.el.style.transform = `translate(${r.pts[k][0]}px,${r.pts[k][1]}px)`; r.wait = setTimeout(cabLeg, 600); return; }
   const a = r.pts[r.k], c = r.pts[r.k + 1];
-  r.el.face(a, c);
-  if (r.follow) cabLook(a, c);
-  const spd = r.k < r.pick ? Math.max(CAB_SPEED, tripSpeed(r.pts.slice(0, r.pick + 1))) : CAB_SPEED;   // the trip to you: 5 s at most
-  const an = r.an = r.el.animate([{ transform: `translate(${a[0]}px,${a[1]}px)` }, { transform: `translate(${c[0]}px,${c[1]}px)` }], { duration: Math.max(120, Math.hypot(c[0] - a[0], c[1] - a[1]) / spd * 1000), fill: 'forwards' });
-  an.playbackRate = r.rate; an.onfinish = () => { if (cab !== r || r.an !== an) return; r.an = null; r.k++; cabLeg(); };
+  r.el.face(a, c); cabLook(a, c);
+  const spd = r.k < r.pick ? r.trip : CAB_SPEED;
+  const an = r.an = r.el.animate([{ transform: `translate(${a[0]}px,${a[1]}px)` }, { transform: `translate(${c[0]}px,${c[1]}px)` }], { duration: Math.max(200, Math.hypot(c[0] - a[0], c[1] - a[1]) / spd * 1000), fill: 'forwards' });
+  an.onfinish = () => { if (cab !== r || r.an !== an) return; r.an = null; r.k++; cabLeg(); };
 }
 // At a stop: the ring and the see-through move to it, its line in the directions lights up, and the stop is said.
 function cabArrive() {
   const r = cab, s = r.stops[r.next], n = r.stops.length;
   r.cur = s; markSel(s);
   side.querySelectorAll('ol.dir li').forEach(li => li.classList.toggle('here', !!li.querySelector(`[data-b="${s.idx}"]`)));
-  if (r.follow) cabLook(r.pts[r.k], r.pts[r.k]);
+  cabLook(r.pts[r.k], r.pts[r.k]);
   r.next++; cabPanel();
   say(r.next === 1 ? `Picked up at ${s.c.n}, stop 1 of ${n}.` : r.next === n ? `Arrived at ${s.c.n}. The ride is over.` : `Stop ${r.next} of ${n}: ${s.c.n}.`);
-  if (r.next >= n) r.wait = setTimeout(() => { if (cab === r) endRide(true); }, 2 * CAB_DWELL / r.rate);
-  else if (!r.paused) r.wait = setTimeout(cabLeg, CAB_DWELL / r.rate);
-}
-function cabPause() {
-  const r = cab; if (!r) return;
-  r.paused = !r.paused;
-  if (r.paused) { if (r.an) r.an.pause(); clearTimeout(r.wait); r.wait = 0; } else if (r.an) r.an.play(); else cabLeg();
-  cabPanel(); say(r.paused ? 'Ride paused.' : 'Ride resumed.');
-}
-function cabRate(dir) {
-  const r = cab; if (!r) return;
-  r.rate = CAB_RATES[Math.max(0, Math.min(CAB_RATES.length - 1, CAB_RATES.indexOf(r.rate) + dir))];
-  if (r.an) r.an.playbackRate = r.rate;
-  cabPanel(); say(`Speed ${r.rate}×.`);
-}
-// Next stop: the cab is at the next stop at once (and drives on from there, if it was paused).
-function cabNext() {
-  const r = cab; if (!r || r.next >= r.stops.length) return;
-  if (r.an) { r.an.onfinish = null; r.an.cancel(); r.an = null; }
-  clearTimeout(r.wait); r.wait = 0;
-  const k = r.k = r.at[r.next]; r.el.face(r.pts[k - 1] || r.pts[k], r.pts[k]); r.el.style.transform = `translate(${r.pts[k][0]}px,${r.pts[k][1]}px)`;
-  r.paused = false; cabLeg();
+  r.wait = setTimeout(() => { if (cab === r) r.next >= n ? endRide(true) : cabLeg(); }, (r.next >= n ? 2 : 1) * CAB_DWELL);
 }
 function endRide(quiet) {
   const r = cab; if (!r) return;
@@ -4021,17 +4028,14 @@ function endRide(quiet) {
   if (M === r.m) markSel(sel);
   cabPanel(); if (!quiet) say('Ride ended.');
 }
-// Follow: the view keeps the leg the cab is driving in sight, at street zoom or wider for a long leg.
-function cabLook(a, c) { const x = (a[0] + c[0]) / 2, y = (a[1] + c[1]) / 2 - 20, w = Math.max(700, Math.abs(c[0] - a[0]) + 300), h = Math.max(440, Math.abs(c[1] - a[1]) + 240); fit(x - w / 2, y - h / 2, x + w / 2, y + h / 2); }   // fit: clear of the panels
-// The directions panel's cab card: Call a cab, or the ride's state and its controls. Focus stays on the control that was used.
+// The view keeps the piece of road the cab is driving in sight, close in.
+function cabLook(a, c) { const x = (a[0] + c[0]) / 2, y = (a[1] + c[1]) / 2 - 20; fit(x - 240, y - 150, x + 240, y + 150); }   // fit: clear of the panels
+// The directions panel's cab line: Call a cab, or where the ride is.
 function cabPanel() {
   const box = side.querySelector('#cab'); if (!box) return;
-  const r = cab, f = box.contains(document.activeElement) && document.activeElement.dataset.act, last = r && r.next >= r.stops.length;
-  box.innerHTML = r ? `<div class="card"><div class="row" style="justify-content:space-between"><b>CIMTaxi</b><span class="muted" style="font-size:12px">${r.next ? `Stop ${r.next} of ${r.stops.length}` : 'On its way to you'} · ${r.rate}×${r.paused ? ' · paused' : ''}</span></div>
-  <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:6px"><button class="btn small" data-act="cab-pause" aria-pressed="${r.paused}">${r.paused ? 'Resume' : 'Pause'}</button><button class="btn small" data-act="cab-slow"${r.rate === CAB_RATES[0] ? ' disabled' : ''}>Slower</button><button class="btn small" data-act="cab-fast"${r.rate === CAB_RATES[CAB_RATES.length - 1] ? ' disabled' : ''}>Faster</button><button class="btn small" data-act="cab-next"${last ? ' disabled' : ''}>Next stop</button><button class="btn small" data-act="cab-end">End ride</button></div>
-  <label class="row" style="margin-top:6px;font-size:13px;gap:6px"><input type="checkbox" data-act="cab-follow"${r.follow ? ' checked' : ''}> Follow the cab</label></div>`
+  const r = cab;
+  box.innerHTML = r ? `<p class="muted" role="status" tabindex="-1" style="margin:6px 0 0"><b>CIMTaxi</b> · ${r.next ? `stop ${r.next} of ${r.stops.length}` : 'on its way to you'}</p>`
     : `<button class="btn primary" data-act="cab">Call a cab</button>`;
-  if (f) { const n = box.querySelector(`[data-act="${f === 'cab' ? 'cab-pause' : f}"]`) || box.querySelector('[data-act="cab"]'); if (n && !n.disabled) n.focus(); }
 }
 // A crane standing on a building, kept on its roof as the building grows (place() after each change of b.h).
 // No crane: a building going up shows as a building site (spriteOf); the rise keeps this hook and nothing is drawn.

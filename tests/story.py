@@ -62,19 +62,42 @@ with sync_playwright() as p:
     check('see-through: selecting a building behind others fades just those in front (painted later, outlines overlapping); deselecting restores them', pg.evaluate("""(() => { const b = M.blds.filter(b => !b.gone).map(b => [b, frontOf(b).size]).sort((x, y) => y[1] - x[1])[0][0];
       selectBuilding(b); const f = M.front, ok = f && f.size > 0 && [...f].every(x => M.items.indexOf(x.it) > M.items.indexOf(b.it)) && !f.has(b) && overlap(silhouette(b), silhouette([...f][0]));
       sel = null; markSel(null); return ok && M.front === null; })()"""))
+    # A point inside the selected building's outline, under a faded building in front of it, picks the selected building: what
+    # shows through is what a click gets. Where only a faded building is, the click still finds it.
+    check('see-through: a click goes through the faded buildings to the one behind, and still finds a faded one with nothing behind it', pg.evaluate("""(() => {
+      const ins = (p, x, y) => { let n = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i][1] > y) !== (p[j][1] > y) && x < (p[j][0] - p[i][0]) * (y - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) n = !n; return n; };
+      const b = M.blds.filter(b => !b.gone).map(b => [b, frontOf(b).size]).sort((x, y) => y[1] - x[1])[0][0]; selectBuilding(b);
+      const s = silhouette(b), xs = s.map(p => p[0]), ys = s.map(p => p[1]), pts = [];
+      for (let x = Math.min(...xs); x <= Math.max(...xs); x += 2) for (let y = Math.min(...ys); y <= Math.max(...ys); y += 2) if (ins(s, x, y)) pts.push([x, y]);
+      const under = pts.filter(([x, y]) => [...M.front].some(f => ins(silhouette(f), x, y)));
+      const f = [...M.front].find(f => { const c = silhouette(f).reduce((a, p) => [a[0] + p[0] / 6, a[1] + p[1] / 6], [0, 0]); return !ins(s, ...c) && hitBld(...c) === f; });
+      const ok = under.length > 0 && under.every(([x, y]) => hitBld(x, y) === b) && !!f;
+      sel = null; markSel(null); return ok; })()"""))
+    # The yard's and the rank's roads leave a road between towns: their centre line starts where they turn off it, so the shared
+    # stretch carries one dash pattern, not two out of step.
+    check('roads: a depot road draws its centre line from where it leaves the road between towns, not over it', pg.evaluate("""(() => {
+      const t = ([x, y]) => [Math.round((x / W + y / H) / 2 * 100) / 100, Math.round((y / H - x / W) / 2 * 100) / 100];
+      const on = p => M.roads.some(r => r.pts.some((a, k) => k && [0, 1].some(c => a[c] === p[c] && r.pts[k - 1][c] === p[c] && (p[1 - c] - a[1 - c]) * (p[1 - c] - r.pts[k - 1][1 - c]) <= 0)));
+      return [0, 1].every(n => { const d = M.dashes[M.roads.length + n].map(t); return d.length > 1 && !on(d[1]); }); })()"""))
     check('cab: a taxi rank on open ground, clear of every town and the yard, with a road of its own', pg.evaluate("""(r => r && r.road && r.road.pts.length > 1 && [...M.towns, M.yard].every(o => r.i0 >= o.i1 || r.i1 <= o.i0 || r.j0 >= o.j1 || r.j1 <= o.j0) && M.items.some(o => o.rank))(M.rank)"""))
     CAB = """(() => { const b = M.blds.find(b => b.c.n === 'Win32_Processor'), p = cabPlan(b), st = routeStops(b), eq = (u, v) => Math.abs(u[0] - v[0]) < .01 && Math.abs(u[1] - v[1]) < .01;
       const r = M.rank.road.pts, gate = r[r.length - 1];
       return p.at.length === st.length && p.at.every((k, n) => eq(p.pts[k], P(...st[n].front)) && (!n || k > p.at[n - 1])) && eq(p.pts[0], P(...gate)) && p.at[p.at.length - 1] === p.pts.length - 1; })()"""
     check('cab: it drives from the rank to the first stop (the ultimate parent), then through every stop in order, ending at the class', pg.evaluate(CAB))
+    # A trip into town keeps to the roads: no leg runs along a town's outer edge (the sidewalk rim by the grass).
+    check('cab and crews: no leg of a trip runs along the edge of a town', pg.evaluate("""(() => {
+      const t = ([x, y]) => [(x / W + y / H) / 2, (y / H - x / W) / 2], e = (u, v) => Math.abs(u - v) < .01;
+      const edge = (a, b) => M.towns.some(T => [[0, T.i0], [0, T.i1], [1, T.j0], [1, T.j1]].some(([c, v]) => e(a[c], v) && e(b[c], v) && !e(a[1 - c], b[1 - c]) &&
+        Math.max(a[1 - c], b[1 - c]) > [T.i0, T.j0][1 - c] + .01 && Math.min(a[1 - c], b[1 - c]) < [T.i1, T.j1][1 - c] - .01));
+      const bad = pts => pts.map(t).some((p, k, q) => k && (edge(q[k - 1], p) || !e(p[0], q[k - 1][0]) && !e(p[1], q[k - 1][1])));   // nor across a town
+      return !M.blds.filter(b => !b.gone && b.c.chain.length > 1).some(b => bad(cabPlan(b).pts) || bad(crewPath(b))); })()"""))
     CTL = """(() => { const b = M.blds.find(b => b.c.n === 'Win32_Processor'); showRoute(b); const out = [!!side.querySelector('#cab [data-act=cab]')];
-      callCab(sel); out.push(!!cab && !!side.querySelector('#cab [data-act=cab-pause]'));
-      cabNext(); out.push(cab.next === 1 && cab.cur === routeStops(b)[0] && side.querySelector('ol.dir li.here') !== null);
-      cabPause(); out.push(cab.paused && /Resume/.test(side.querySelector('[data-act=cab-pause]').textContent));
-      cabRate(1); out.push(cab.rate === 2); cabRate(-1); cabRate(-1); cabRate(-1); out.push(cab.rate === .5 && side.querySelector('[data-act=cab-slow]').disabled);
-      endRide(); out.push(cab === null && !!side.querySelector('#cab [data-act=cab]') && !side.querySelector('ol.dir li.here'));
+      callCab(sel); out.push(!!cab && !side.querySelector('#cab [data-act^="cab-"], #cab input') && !!cab.el.querySelector('.beam'));
+      if (cab.an) { cab.an.onfinish = null; cab.an.cancel(); } cab.k = cab.at[0]; cabLeg();
+      out.push(cab.next === 1 && cab.cur === routeStops(b)[0] && side.querySelector('ol.dir li.here') !== null);
+      clearRoute(); out.push(cab === null && !side.querySelector('ol.dir li.here'));
       home(); anim++; setVB(); return out; })()"""   # anim++: stop the view the cab set flying, so the scenes after start still
-    check('cab: call, next stop (lights its line), pause and resume, slower and faster within limits, end ride', pg.evaluate(CTL) == [True] * 7)
+    check('cab: call (no controls, headlights on), a stop lights its line, closing the directions ends the ride', pg.evaluate(CTL) == [True] * 4)
     check('quarters: neighbourhood names never end in Close or Square', pg.evaluate("LOTS.every(n => !/ (Close|Square)$/.test(n))"))
     LONG = """(() => { const c = (n, base) => ({ n, chain: [{ n: 'R' }, { n: 'M' }, { n: base }, { n }], external: '', kids: [], p: [] });
       const p = makeParcel({ name: 'root\\\\T' }, [...Array.from({ length: 40 }, (_, k) => c('X_Long' + k, 'X_Base')), ...Array.from({ length: 5 }, (_, k) => c('X_Ab' + k, 'X_B' + k))], 'T', 'city', true);
