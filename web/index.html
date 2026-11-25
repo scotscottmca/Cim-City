@@ -2779,6 +2779,7 @@ function home() {
     // A live site shows what the account may see, and an account with no role sees a site with no residents: say both here.
     const site = D.namespaces.some(n => isSite(n.name)), noRole = site && LIVE && LIVE.siteRole === false;
     setSide(`This is ${D.machine}, right now.`, `<p style="margin:0;line-height:1.5">Tall buildings were counted live. Enter any building to see who lives there.</p>
+    <p class="muted" id="wxSide" style="margin:0"${wxText() ? '' : ' hidden'}>${esc(wxText())}</p>
     ${site ? `<div class="card" role="note"><p style="margin:0;font-size:13px;line-height:1.5">${noRole ? `<b>This account probably has no role in Configuration Manager.</b> It isn’t in the SMS Admins group on ${esc(D.machine)}, so most buildings will be empty: only a few provider classes, such as SMS_AdminRole and SMS_AvailableOperation, have residents. Ask a Configuration Manager administrator for a role, then sign in again. ` : ''}You see what this account’s role, security scopes, and collections allow. Anything else is left out, with no error.</p></div>` : ''}
     ${proc ? `<div class="row"><button class="btn amber" data-act="visit" data-b2="${proc.idx}">Visit ${esc(proc.c.n)}</button></div>` : ''}
     ${SVC_BTN}${townList()}`, { open: true });
@@ -2788,6 +2789,7 @@ function home() {
   const intro = D.sample && !LIVE && store('cimcity-intro-' + tab) !== 'closed' && TABS[tab].intro;
   setSide(welcome, `${intro ? `<div class="card intro" role="region" aria-labelledby="introH"><div class="row" style="justify-content:space-between;flex-wrap:nowrap;align-items:flex-start"><h3 id="introH" style="font-size:15px">${intro.h}</h3><button class="btn small" data-act="intro" aria-label="Hide this intro">Hide</button></div>${intro.body}</div>` : ''}
   <p class="muted" style="margin:0">${esc(D.os)}${D.exportedAt ? ' · exported ' + esc(D.exportedAt.slice(0, 16).replace('T', ' ')) : ''}</p>
+  <p class="muted" id="wxSide" style="margin:0"${wxText() ? '' : ' hidden'}>${esc(wxText())}</p>
   <div class="card"><h3 style="font-size:15px;margin-bottom:6px">How to read the city</h3><ul class="list" style="font-size:13px;line-height:1.45">${TABS[tab].how.map(h => `<li>${h}</li>`).join('')}</ul></div>
   ${SVC_BTN}${townList()}
   ${hot.length ? `<div class="card"><h3 style="font-size:15px;margin-bottom:8px">Traffic advisor${D.sample ? ' (sample snapshot)' : ''}</h3><ul class="list">${hot.map(b => `<li><button class="linkish mono" data-b="${b.idx}">${esc(b.c.n)}</button> <span class="muted" style="font-size:12px">${esc(b.perf.metric)} ${r1(b.heat)}</span>${meter(b.heat)}</li>`).join('')}</ul></div>` : ''}`, { open: !short() && (!!intro || (!narrow() && store('cimcity-welcome') !== 'closed')) });
@@ -4634,19 +4636,26 @@ const band = h => h >= 50 ? 2 : h >= 20 ? 1 : 0;
 const WX = { clear: 'Clear skies', cloud: 'Cloudy', smog: 'Smog', storm: 'Storm' };
 const WX_LEGEND = '<span id="wx" hidden><svg width="12" height="16" viewBox="0 0 12 16" aria-hidden="true"><rect x="1" y="1" width="10" height="10" rx="2" fill="none" stroke="currentColor"/><rect id="wxWater" x="2" y="2" width="8" height="8" fill="#3F8FB8"/><path d="M3 11v4M9 11v4" stroke="currentColor"/></svg><span id="wxSay"></span> <button class="btn small" id="wxBtn" aria-pressed="true">Weather</button></span>';
 let wxOff = store('cimcity-weather') === 'off', wxHigh = 0;
+// The weather in words, for the Traffic legend and the side panel: '' with no CPU reading.
+const wxKind = cpu => !cpu ? '' : wxHigh >= 2 ? 'storm' : cpu.load >= 50 ? 'smog' : cpu.load >= 20 ? 'cloud' : 'clear';
+function wxText() {
+  const cpu = D && D.perf.Win32_Processor, mem = D && D.perf.Win32_PhysicalMemory, kind = wxKind(cpu), gb = n => (n / 2 ** 30).toFixed(1);
+  return !kind ? '' : `${WX[kind]}: CPU ${Math.round(cpu.load)}%` + (!mem ? '' : `, memory ${Math.round(mem.load)}% used`
+    + (mem.total ? ` (${gb(mem.used)} of ${gb(mem.total)} GB)` : '') + (mem.load >= 90 ? ', the water tower is running dry' : ''));
+}
 function skyApply(fresh) {
-  const cpu = D && D.perf.Win32_Processor, mem = D && D.perf.Win32_PhysicalMemory, sky = $('#weather'), wx = $('#wx');
+  const cpu = D && D.perf.Win32_Processor, mem = D && D.perf.Win32_PhysicalMemory, sky = $('#weather'), wx = $('#wx'), side = $('#wxSide');
   if (fresh) wxHigh = cpu && cpu.load >= 90 ? wxHigh + 1 : 0;
-  const kind = !cpu ? '' : wxHigh >= 2 ? 'storm' : cpu.load >= 50 ? 'smog' : cpu.load >= 20 ? 'cloud' : 'clear';
+  const kind = wxKind(cpu);
   const on = !!kind && !wxOff && document.body.classList.contains('traffic');
   sky.className = on ? kind : '';
   sky.style.opacity = on ? Math.min(.3, .08 + cpu.load / 400) : 0;
+  if (side) side.hidden = !(side.textContent = wxText());
   if (!wx || (wx.hidden = !kind)) return;
-  const gb = n => (n / 2 ** 30).toFixed(1), free = mem ? 100 - mem.load : 100, water = $('#wxWater');
+  const free = mem ? 100 - mem.load : 100, water = $('#wxWater');
   water.parentNode.style.display = mem ? '' : 'none';
   water.setAttribute('y', 2 + 8 * (1 - free / 100)); water.setAttribute('height', 8 * free / 100);
-  $('#wxSay').textContent = `${WX[kind]}: CPU ${Math.round(cpu.load)}%` + (!mem ? '' : `, memory ${Math.round(mem.load)}% used`
-    + (mem.total ? ` (${gb(mem.used)} of ${gb(mem.total)} GB)` : '') + (mem.load >= 90 ? ', the water tower is running dry' : ''));
+  $('#wxSay').textContent = wxText();
   $('#wxBtn').setAttribute('aria-pressed', !wxOff);
 }
 $('#legend').addEventListener('click', e => { if (!e.target.closest('#wxBtn')) return; wxOff = !wxOff; store('cimcity-weather', wxOff ? 'off' : 'on'); skyApply(); });
