@@ -306,9 +306,9 @@ dialog:not(.live) .onlylive,dialog.live .nolive{display:none!important}   /* bea
 </head>
 <body class="dark">
 <script>
-// Night is the default, so the body starts dark. A visitor who chose day gets day before the first paint, not after the
-// whole page is read (setTheme, at the end, does the rest).
-try { if (localStorage.getItem('cimcity-theme') === 'light') { document.body.classList.remove('dark'); document.querySelector('meta[name=theme-color]').content = '#1E2A3A'; } } catch (e) { /* no storage: night */ }
+// Night is the default, so the body starts dark. A visitor who chose day, or the clock (auto) between 07:00 and 19:00,
+// gets day before the first paint, not after the whole page is read (setTheme, at the end, does the rest).
+try { const t = localStorage.getItem('cimcity-theme'), h = new Date().getHours(); if (t === 'light' || t === 'auto' && h >= 7 && h < 19) { document.body.classList.remove('dark'); document.querySelector('meta[name=theme-color]').content = '#1E2A3A'; } } catch (e) { /* no storage: night */ }
 </script>
 <main aria-label="City map" aria-describedby="mapHelp">
 <p id="mapHelp" class="sr">Isometric map of the CIM city. Drag to pan, scroll or pinch to zoom. To reach a building without the map, open its town in the side panel, then its neighborhood if the town has several, and choose the building from the list, or use Find a class.</p>
@@ -385,6 +385,10 @@ try { if (localStorage.getItem('cimcity-theme') === 'light') { document.body.cla
     <div class="setting">
       <div><b id="lifeLbl">Life</b><p id="lifeHint">People, crews and markers show changes as they happen in a live city. Needs Traffic on.</p></div>
       <button class="switch" id="swLife" type="button" role="switch" aria-checked="true" aria-labelledby="lifeLbl" aria-describedby="lifeHint"><span></span></button>
+    </div>
+    <div class="setting">
+      <div><b id="clockLbl">Day and night follow the clock</b><p id="clockHint"></p></div>
+      <button class="switch" id="swClock" type="button" role="switch" aria-checked="false" aria-labelledby="clockLbl" aria-describedby="clockHint"><span></span></button>
     </div>
     <div class="setting">
       <div><b id="gfxLbl">Graphics</b><p id="gfxHint"></p></div>
@@ -2863,7 +2867,17 @@ function setTheme(dark, save = true) {
   if (M) { const keep = sel, routed = document.body.classList.contains('routing'); renderWorld(); if (keep) routed ? showRoute(keep, true) : markSel(keep); }
 }
 $('#tTheme').addEventListener('click', () => { setTheme(!document.body.classList.contains('dark')); closeMenu(); });
-setTheme(store('cimcity-theme') !== 'light', false);
+// Auto (Settings): night before 07:00 and from 19:00 by this computer's clock, the same rule as the script after <body>.
+// One timer to the next boundary, nothing per frame; a fixed choice stored since then wins when it fires.
+const clockDark = () => { const h = new Date().getHours(); return h < 7 || h >= 19; };
+let clockTimer;
+function followClock() {
+  clearTimeout(clockTimer); if (store('cimcity-theme') !== 'auto') return;
+  if (clockDark() !== document.body.classList.contains('dark')) setTheme(clockDark(), false);
+  const now = new Date(), h = now.getHours(), next = new Date(now); next.setHours(h < 7 ? 7 : h < 19 ? 19 : 31, 0, 0, 0);
+  clockTimer = setTimeout(followClock, next - now + 1000);
+}
+setTheme(store('cimcity-theme') === 'auto' ? clockDark() : store('cimcity-theme') !== 'light', false); followClock();
 
 function renderLegend() {
   if (!M) return;
@@ -3064,6 +3078,9 @@ function syncSettings() {
   $('#animHint').textContent = (own ? 'Set here.' : sysReduced() ? 'Windows has animation effects off, so this starts off.' : 'Follows Windows.') + ' People and crews, floors rising, cars on a building\u2019s street, flying to a spot. Off shows each change as it ends.';
   $('#animSystem').hidden = !own;
   $('#swLife').setAttribute('aria-checked', document.body.classList.contains('life'));
+  const auto = store('cimcity-theme') === 'auto';
+  $('#swClock').setAttribute('aria-checked', auto);
+  $('#clockHint').textContent = auto ? 'Day from 07:00 to 19:00 by this computer’s clock, night the rest. Dark mode in the menu picks one and stays.' : 'Off: Dark mode in the menu picks day or night, and it stays.';
 }
 $('#tSettings').addEventListener('click', () => { closeMenu(); syncSettings(); sdlg.showModal(); liveInto(sdlg); });
 sdlg.addEventListener('close', () => liveBack());
@@ -3071,6 +3088,8 @@ $('#closeSettings').addEventListener('click', () => sdlg.close());
 $('#copyGfx').addEventListener('click', () => copyText(`CimCity graphics: ${graphics()} ${navigator.userAgent}`, 'Graphics details copied.'));
 $('#swAnim').addEventListener('click', () => { store('cimcity-animations', reduced() ? 'on' : 'off'); applyMotion(); syncSettings(); say(`Animation effects ${reduced() ? 'off' : 'on'}.`); });
 $('#swLife').addEventListener('click', () => { setToggle('life', !document.body.classList.contains('life')); syncSettings(); say(`Life ${document.body.classList.contains('life') ? 'on' : 'off'}.`); });
+// The clock's switch says nothing: role=switch is read as on or off, and a theme change is silent.
+$('#swClock').addEventListener('click', () => { store('cimcity-theme', store('cimcity-theme') === 'auto' ? (document.body.classList.contains('dark') ? 'dark' : 'light') : 'auto'); followClock(); syncSettings(); });
 $('#animSystem').addEventListener('click', () => { store('cimcity-animations', ''); applyMotion(); syncSettings(); say(`Animation effects follow Windows: ${reduced() ? 'off' : 'on'}.`); });
 applyMotion();
 
