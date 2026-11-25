@@ -383,9 +383,10 @@ def stale_say_case(new, check, until):
     if not check('stale line: none after the host is gone, and its watch has stopped', pg.evaluate("[__lines.map(l => l[1]), WATCH === __w, !!WATCH]") == [['Win32_Service: 1 arrived, 0 left, 2 residents.', LOST], False, False]): said()
 
 
-# The Services desk (capability invoke): locked offers no call and sends none; an unlock the app refuses stays locked;
-# unlocked, a call asks first, naming the class, method and resident with the same call in PowerShell; Cancel sends nothing;
-# Call POSTs the resident's keys, and the result is shown in the interior and said once.
+# The Services desk (capability invoke): locked offers no call and sends none; an unlock the app refuses stays locked.
+# Unlocked, the page has no dialog of its own: the host asks in its own Yes/No. Choosing a method shows its parameters and
+# the same call in PowerShell; Call POSTs the resident's keys at once, the page says it is waiting for the app's dialog,
+# then shows the result, or the No (declined), and says it once.
 def services_desk_case(new, check, until):
     svc = dict(cls('Win32_Service', 'CIM_LogicalElement'), m=['StopService', 'Create'])
     sigs = {'m': [{'n': 'StopService', 'static': False, 'r': 'UInt32', 'in': [], 'out': []},
@@ -393,44 +394,47 @@ def services_desk_case(new, check, until):
     pg, h = new(overrides={'namespaces': ok(dict(NAMESPACES, capabilities=['counts', 'invoke'])),
                            'classes:root\\cimv2': ok(dict(CIMV2, classes=[svc if c['n'] == 'Win32_Service' else c for c in CIMV2['classes']])),
                            'methods': ok(sigs), 'unlock': problem('locked', 403, 'Not confirmed in the app.'),
-                           'invoke': ok({'ReturnValue': 0, 'out': {'Note': XSS}})})
+                           'invoke': ok({'ReturnValue': 0, 'out': {'Note': XSS}})}, hold={'invoke'})
     until(pg, LIVE_OK, 'desk: loaded')
     pg.evaluate(ENTER, 'Win32_Service'); until(pg, FLOORS, 'desk: two residents', arg=2)
     pg.click('#interior [data-r="0"]')
     until(pg, "document.querySelector('#interior').innerText.includes('StopService() → UInt32')", 'desk: a resident’s method signature from /api/methods')
-    check('desk: locked offers no call and says so', pg.evaluate("!document.querySelector('#interior [data-call]') && document.querySelector('#interior').innerText.includes('Locked: read-only.')"))
+    pg.click('#interior [data-pick=StopService]')
+    cmd = "Get-CimInstance -Namespace root/cimv2 -ClassName Win32_Service -Filter \"Name='Spooler'\" | Invoke-CimMethod -MethodName StopService"
+    check('desk: locked shows the PowerShell call but offers no call', pg.evaluate("!document.querySelector('#interior [data-call]') && document.querySelector('#interior').innerText.includes('Locked: read-only.')")
+          and pg.text_content('#interior .desk pre') == cmd)
     said = "document.querySelector('#liveSay').textContent.trim()"
     pg.click('#interior [data-desk="on"]')
     until(pg, said + " === 'Services desk still locked.'", 'desk: an unlock the app refuses stays locked')
     check('desk: unlock is a POST', [r['method'] for r in h.reqs if r['k'] == 'unlock'] == ['POST'])
     h.r['unlock'] = ok({'unlocked': True}); pg.click('#interior [data-desk="on"]')
-    until(pg, "!!document.querySelector('#interior [data-call=StopService]')", 'desk: unlocked offers the resident’s method, not the static one')
-    check('desk: unlocked says so plainly, focus kept', pg.evaluate("document.querySelector('#interior .in-top').innerText.includes('Services desk unlocked') && !document.querySelector('#interior [data-call=Create]') && document.activeElement.dataset.k === 'desk'"))
-    pg.click('#interior [data-call=StopService]')
-    dlg = "document.querySelector('#callDlg')"
-    check('desk: the confirmation names the class, method and resident, and the PowerShell call', pg.evaluate(dlg + ".open")
-          and pg.text_content('#callTitle') == 'Call Win32_Service.StopService on Spooler?'
-          and pg.text_content('#callCmd') == "Get-CimInstance -Namespace root/cimv2 -ClassName Win32_Service -Filter \"Name='Spooler'\" | Invoke-CimMethod -MethodName StopService"
-          and pg.evaluate("document.activeElement.id") == 'callNo')
-    pg.keyboard.press('Escape')
-    check('desk: Escape cancels, nothing is sent, the interior stays', pg.evaluate("!" + dlg + ".open && !document.querySelector('#interior').hidden") and h.count('invoke') == 0)
-    pg.click('#interior [data-call=StopService]'); pg.click('#callNo')
-    check('desk: Cancel sends nothing', h.count('invoke') == 0)
+    until(pg, "!!document.querySelector('#interior [data-call=StopService]')", 'desk: unlocked offers the chosen method')
+    check('desk: unlocked says so plainly, focus kept, no static method on a resident', pg.evaluate("document.querySelector('#interior .in-top').innerText.includes('Services desk unlocked') && !document.querySelector('#interior [data-pick=Create]') && document.activeElement.dataset.k === 'desk'"))
+    check('desk: the page has no confirmation dialog of its own', pg.evaluate("!document.querySelector('dialog#callDlg') && [...document.querySelectorAll('dialog')].every(d => !d.open)"))
     pg.evaluate("window.__lines = []; new MutationObserver(() => { const t = document.querySelector('#liveSay').textContent.trim(); if (t) __lines.push(t); }).observe(document.querySelector('#liveSay'), { childList: true, characterData: true, subtree: true })")
-    pg.click('#interior [data-call=StopService]'); pg.click('#callYes')
-    until(pg, "document.querySelector('#interior').innerText.includes('ReturnValue 0.')", 'desk: the result is shown in the interior')
+    pg.click('#interior [data-call=StopService]')
+    until(pg, "document.querySelector('#interior .desk').innerText.includes('Win32_Service.StopService on Spooler: Waiting for your answer in CimCity…')", 'desk: waiting for the app’s dialog is shown')
     inv = [r for r in h.reqs if r['k'] == 'invoke']
-    check('desk: Call POSTs the class, method and the resident’s keys', len(inv) == 1 and inv[0]['method'] == 'POST'
-          and inv[0]['q'] == {'ns': 'root\\cimv2', 'class': 'Win32_Service', 'method': 'StopService', 'key.Name': 'Spooler'})
+    check('desk: Call POSTs the class, method and the resident’s keys at once, nothing said yet', len(inv) == 1 and inv[0]['method'] == 'POST'
+          and inv[0]['q'] == {'ns': 'root\\cimv2', 'class': 'Win32_Service', 'method': 'StopService', 'key.Name': 'Spooler'} and pg.evaluate('__lines') == [])
+    pg.evaluate("document.querySelector('#interior [data-call=StopService]').click()")   # aria-disabled while it waits
+    check('desk: a second Call while waiting sends nothing', h.count('invoke') == 1)
+    h.release('invoke')
+    until(pg, "document.querySelector('#interior').innerText.includes('ReturnValue 0.')", 'desk: the result is shown in the interior')
     pg.wait_for_timeout(300)
     check('desk: the result is said once', pg.evaluate('__lines') == [f'Win32_Service.StopService on Spooler: ReturnValue 0. Note = {XSS}.'])
     check('desk: an out value is text, not markup', pg.evaluate('!window.__xss'))
-    pg.click('#interior [data-r="-1"]')
+    h.r['invoke'] = problem('declined', 403, 'You said No in CimCity’s dialog, so the method wasn’t called.')
+    pg.evaluate('__lines.length = 0'); pg.click('#interior [data-call=StopService]')
+    until(pg, "document.querySelector('#interior').innerText.includes('Win32_Service.StopService on Spooler: Not called: you said No in CimCity.')", 'desk: a No in the app’s dialog is shown')
+    pg.wait_for_timeout(300)
+    check('desk: the No is said once', pg.evaluate('__lines') == ['Win32_Service.StopService on Spooler: Not called: you said No in CimCity.'])
+    pg.click('#interior [data-r="-1"]'); pg.click('#interior [data-pick=Create]')
     until(pg, "!!document.querySelector('#interior [data-call=Create]')", 'desk: the lobby offers the static method')
-    pg.click('#interior [data-call=Create]'); pg.fill('#callParams [data-p="0"]', "it's")
-    check('desk: a static call’s PowerShell has its parameters', pg.text_content('#callCmd') == "Invoke-CimMethod -Namespace root/cimv2 -ClassName Win32_Service -MethodName Create -Arguments @{ Name = 'it''s' }")
+    pg.fill('#interior [data-arg="0"]', "it's")
+    check('desk: a static call’s PowerShell follows its parameters', pg.text_content('#interior .desk pre') == "Invoke-CimMethod -Namespace root/cimv2 -ClassName Win32_Service -MethodName Create -Arguments @{ Name = 'it''s' }")
     h.r['invoke'] = problem('locked', 403, 'The Services desk is locked. Unlock it for this session first.')
-    pg.click('#callYes')
+    pg.click('#interior [data-call=Create]')
     until(pg, "document.querySelector('#interior').innerText.includes('Couldn’t call it: The Services desk is locked.')", 'desk: a refused call is shown')
     check('desk: a refused call sent the parameter, and the page is locked again', [r['q'].get('in.Name') for r in h.reqs if r['k'] == 'invoke'][-1] == "it's"
           and pg.evaluate("LIVE.unlocked === false && document.querySelector('#interior [data-desk=on]') !== null"))

@@ -34,7 +34,7 @@ Each route, whether it needs the token, and what it answers:
 - `GET /api/traffic` (token): live performance snapshot for the Traffic overlay (capability `traffic`)
 - `GET /api/methods?ns=<namespace>&class=<class>` (token): a class's methods and their parameters (capability `invoke`)
 - `POST /api/unlock?on=1|0` (token): unlock the Services desk for this session, after the user confirms in the app, or lock it (capability `invoke`)
-- `POST /api/invoke?ns=<namespace>&class=<class>&method=<method>&key.<name>=<value>&in.<name>=<value>` (token): call one method, only while unlocked (capability `invoke`)
+- `POST /api/invoke?ns=<namespace>&class=<class>&method=<method>&key.<name>=<value>&in.<name>=<value>` (token): call one method, only while unlocked and after the user says Yes in the app's dialog (capability `invoke`)
 - Anything else (no token): 404 `not_found` (including `/brand/*` and `/favicon.ico`)
 
 The token goes in the `X-CimCity-Key` header, never in the URL. Namespace names contain `\`, which you encode as `%5C` in the query string (`ns=root%5Ccimv2`). Lookups are case-insensitive. The query string is percent-encoded UTF-8 in both hosts, so a non-ASCII value is `%C3%A9`, not `%E9`.
@@ -249,7 +249,7 @@ The one way to change the machine: call a CIM method. Three routes, all with the
 - A class on the skip list by name or by provider, or never read by key, is 422 `skipped` and is never called.
 - `ReturnValue` and each `out` value are flattened as in `/api/instance` (64-bit integers as text). A call the provider refuses or fails is a problem with the usual codes (`denied`, `notfound`, `failed`, `timeout`, ...). The call has 30 s; the app gives up 2 s after the class read and the call (37 s).
 - Every call that reaches CIM is one JSON line in `%LOCALAPPDATA%\CimCity\invoke.log`: `time` (UTC), `ns`, `class`, `method`, `key`, `in`, and `ReturnValue` and `out`, or `error` (`code`, `detail`). A parameter or out value whose name contains `pass`, `pwd`, `secret`, `credential` or `token` is written as `(hidden)`. Refusals before the call (locked, a bad name, a bad parameter) aren't logged. If the log can't be opened, the answer is 500 `internal` and nothing is called.
-- The page asks every time before it calls: a dialog that names the class, method and resident (`Win32_Service.StopService on Spooler`) and shows the same call in PowerShell (`Invoke-CimMethod`), with no way to stop asking. That dialog is the page's; the host's guards are the unlock dialog, the checks above and the log.
+- **The host asks every time.** After every check above passes, and before anything is called, the app shows its own Yes/No dialog (owned by its window, on the UI thread, No by default) naming the namespace, class, method, the instance (its key values) and each parameter sent, with the same call in PowerShell (`Invoke-CimMethod`). There is no way to stop it asking. Nothing in the page can answer it: the page only sends the request and waits. A No is 403 [`declined`](#declined): nothing is called, and the log gets one line with `declined: true` and no result. The time the dialog is open doesn't count toward the 37 s limit.
 
 In the HTTP form both `POST` routes would take an empty body; the WebView2 bridge has no method, so the desktop app answers the path alone, like the reads.
 
@@ -289,8 +289,15 @@ Each code, its status, and when it happens:
 - [timeout](#timeout), 504: the CIM operation timed out
 - [internal](#internal), 500: an unexpected exception in the host
 - [locked](#locked), 403: `/api/invoke` while the Services desk is locked, or an unlock the user didn't confirm
+- [declined](#declined), 403: the user said No to a call in the app's dialog
 
 CIM errors are mapped from `CimException.NativeErrorCode` (AccessDenied, InvalidNamespace, InvalidClass, NotFound) and the HRESULT in its `ErrorData` (`error_Code`), never from localized message text. An access-denied HRESULT, `0x80041003` (WBEM_E_ACCESS_DENIED) or `0x80070005` (E_ACCESSDENIED), is `denied` whatever the result says, so a provider that wraps its refusal in a generic failure still answers `denied`. A timeout is the code in the error (`0x80338029`, `0x800705B4`, or `0x00040004` WBEM_S_TIMEDOUT, the status a call returns when it reaches its limit with no answer) or a read that ran its full limit; both hosts answer `timeout` for it. `0x00040004` is what the SMS Provider crash looked like (see [skipped](#skipped), never read by key), and also what a 2 s background count of a big site class answers (`SMS_OSDeploymentKitWinPEOptionalComponent` on a ConfigMgr lab site), so the code alone doesn't mean a crash.
+
+### declined <a href="#declined" id="declined"></a>
+
+**403.** The user said No in the app's dialog for this call (`/api/invoke`). Nothing was called; the log has one `declined` line for it.
+
+What to do: nothing. Call again and say Yes if you meant it.
 
 ### locked <a href="#locked" id="locked"></a>
 
@@ -437,7 +444,7 @@ No response carries `Access-Control-Allow-*` headers, so other origins can't rea
 The app runs as you, often elevated, and CIM data is sensitive: process command lines, local accounts, serial numbers, ConfigMgr objects. What protects it:
 
 - **No listener.** The app opens no port; the page and the app talk over WebView2 messages inside one process.
-- **One write path, locked by default.** `/api/invoke` answers only after the user unlocks the Services desk in the app's own dialog (not the page's), for that run of the app only. It calls one method the class declares, on a resident named by its keys, with only declared `In` parameters of declared types, and logs every call to `%LOCALAPPDATA%\CimCity\invoke.log`. What the host can't enforce: that the user read the page's confirmation. A script in the page could call a method without asking once the desk is unlocked, so lock it when you're done.
+- **One write path, locked by default.** `/api/invoke` answers only after the user unlocks the Services desk in the app's own dialog (not the page's), for that run of the app only. It calls one method the class declares, on a resident named by its keys, with only declared `In` parameters of declared types, and logs every call to `%LOCALAPPDATA%\CimCity\invoke.log`. Every call is confirmed by the host too: the app's own Yes/No, after its checks, naming exactly what it will call. A script in the page can send a request but can't answer either dialog, so nothing is called without the user's Yes.
 - **Read-only and allowlisted.** Read-only calls, namespaces limited to the startup allowlist (which grows only with a namespace the host itself sees created under `root`, plain names only, at most 20, never from a request), class names validated, no WQL from the client. The one filter (`prop`, `value`) is built by the app from a property the class has and a typed, escaped value.
 - **Command lines hidden.** The page shows `CommandLine` values as "Hidden (may contain secrets)" until you click Show.
 

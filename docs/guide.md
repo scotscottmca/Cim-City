@@ -159,10 +159,10 @@ Every building's lobby and every resident has a **Services desk** card that list
 The desk starts locked, so CimCity is read-only. To call a method:
 
 1. Select **Unlock for this session**, and then select **Yes** in the CimCity dialog that asks. While it's unlocked, the interior shows **Services desk unlocked**. Closing the app locks it again; it's never saved.
-2. Select **Call** next to the method, for example **Call StopService** on the `Spooler` resident.
-3. Check the dialog. It names the class, method, and resident (`Win32_Service.StopService on Spooler`) and shows the same call in PowerShell (`Invoke-CimMethod`). Fill in any parameters you want to send, and then select **Call**. It asks every time.
+2. Select the method, for example `StopService` on the `Spooler` resident. The card shows its parameters and the same call in PowerShell (`Invoke-CimMethod`). Fill in any parameters you want to send, and then select **Call StopService**. The card says "Waiting for your answer in CimCity…".
+3. Check the CimCity dialog. It names the namespace, class, method, the resident's keys and each parameter, and shows the same call in PowerShell. Select **Yes** to call it, or **No** (the default) to leave it. It asks every time, and only this dialog can say yes: the page can't.
 
-The result, `ReturnValue` and any out parameters or the error, shows on the desk card. To make CimCity read-only again, select **Lock**.
+The result, `ReturnValue` and any out parameters, the error, or "Not called" after a **No**, shows on the desk card. To make CimCity read-only again, select **Lock**.
 
 {% hint style="warning" %}
 A call changes your machine, and it may not be undone. CimCity runs as you, so a call can do what your account can do.
