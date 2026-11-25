@@ -177,6 +177,14 @@ A call changes your machine, and it may not be undone. CimCity runs as you, so a
 - Every call is logged as one line in `%LOCALAPPDATA%\CimCity\invoke.log`: the time, namespace, class, method, the resident's keys, the parameters, and the result or error. A parameter whose name looks like a password or credential is logged as `(hidden)`.
 - Classes on the skip list, such as `Win32_Product`, aren't called.
 
+#### Configuration Manager actions <a href="#configmgr-actions" id="configmgr-actions"></a>
+
+In Configuration Manager, the Services desk calls only three kinds of actions; every other ConfigMgr method is listed without **Call**. Like any call, each is asked again in CimCity's own dialog, which names its target; select **Yes** there to call it:
+
+- **Refresh a collection's membership.** Open a collection in the `SMS_Collection` building, select `RequestRefresh`, and then select **Call RequestRefresh**. To refresh its subcollections too, set `includesubcollections` to `true`.
+- **Send a client notification to a device.** Open a device in the `SMS_R_System` building, choose the type on its Services desk card, and then select **Send a client notification**. The types: machine policy retrieval, user policy retrieval, discovery data collection, software inventory, or hardware inventory. It goes to that device only (through All Systems, `SMS00001`); the result is the `OperationID`, which you can follow in the console under **Monitoring** > **Client Operations**.
+- **Ask the local client.** In the `root\ccm\ClientSDK` town, open the `CCM_ClientUtilities` building's lobby, select `DetermineIfRebootPending` (reads whether a restart is pending) or `GetMachinePolicy`, and then select **Call** (asks the client to retrieve machine policy now). `RestartComputer` isn't offered.
+
 ### Live mode limits <a href="#live-mode-limits" id="live-mode-limits"></a>
 
 - Paging stops at 5000 residents. A class on the skip list, such as `SMS_StatusMessage`, is never read.
