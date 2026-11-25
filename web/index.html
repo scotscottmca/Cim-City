@@ -1233,7 +1233,8 @@ function placeTowns(towns) {
 // with a jog between the gates or just past a town in the way. off: the gates that far along each side (the rail's).
 // net (roads in the network so far, as cells): a route that would put two roads side by side is used only if nothing else joins
 // the two; each chosen route joins net.
-function buildRoads(towns, avoid = towns, net = null, off = 0) {   // avoid: the towns a route should not cross (all of them, for the yard's road)
+// ford (a road laid live): whether a route's cells cross the river well (fords); a route that does not counts as dirty.
+function buildRoads(towns, avoid = towns, net = null, off = 0, ford = null) {   // avoid: the towns a route should not cross (all of them, for the yard's road)
   const gap = (a, b) => Math.max(0, a.i0 - b.i1, b.i0 - a.i1) + Math.max(0, a.j0 - b.j1, b.j0 - a.j1);
   const links = [], inTree = new Set(towns.slice(0, 1));
   while (inTree.size < towns.length) {
@@ -1270,7 +1271,7 @@ function buildRoads(towns, avoid = towns, net = null, off = 0) {   // avoid: the
           len += Math.abs(pts[k][0] - pts[k - 1][0]) + Math.abs(pts[k][1] - pts[k - 1][1]);
           if (k > 1 && k < pts.length - 1) cross += avoid.filter(t => hits(strip(pts[k - 1], pts[k]), t)).length;
         }
-        const dirty = net && !cleanOn(net, routeCells(pts, [a, b]));
+        const cs = net && [...routeCells(pts, [a, b])], dirty = net && (!cleanOn(net, cs) || (ford && !ford(cs)));
         const score = (dirty ? 1e9 : 0) + cross * 1e5 + len + mid.length;
         if (!best || score < best.score) best = { a, b, pts, score, dirty, cross };
       }
@@ -1309,6 +1310,14 @@ function cleanOn(set, cells) {
   for (const k of has) { const [i, j] = k.split(',').map(Number);
     for (const [a, b] of [[0, 0], [-2, 0], [0, -2], [-2, -2]]) if ([[0, 0], [2, 0], [0, 2], [2, 2]].every(([x, y]) => road(ckey(i + a + x, j + b + y)))) return false; }
   return true;
+}
+// Whether adding cells to the network set (as roadNet's: pads count as an arm) leaves the river (rc: its cells in order) meeting
+// road only as terrain() lets it: on a straight piece, straight across it. For a road laid live, after terrain().
+function fords(set, cells, rc) {
+  const has = new Set(cells), on = k => has.has(k) || set.has(k);
+  return rc.every((k, q) => { if (!on(k)) return true;
+    const [i, j] = k.split(',').map(Number), { piece, rot } = pieceOf(ARMS.map(([a, b]) => on(ckey(i + a, j + b))));
+    return piece === 'straight' && [rc[q - 1], rc[q + 1]].every(n => !n || n.split(',')[rot ? 1 : 0] === k.split(',')[rot ? 1 : 0]); });
 }
 // Arms -> Kenney's piece and its turn: straight (rot 0 along i, 1 along j), bend (rot k: arms k and k + 1), T (rot: the missing
 // arm), cross, end (rot: its one arm).
@@ -1625,7 +1634,8 @@ const THEME_MAP = {
   // asphalt, gutter, walk: City Kit Roads' three bands as baked under the map's day and night light
   light: { grass: '#7FAE52', beach: '#E2D2A4', water: '#3F8FB8', asphalt: '#6F7283', gutter: '#595B69', walk: '#CACFF1', park: '#7DAA4E', dash: '#F4F4F8',
     yard: '#A89A7E', ground: { city: '#C8C2B4', suburb: '#8DB45E', industrial: '#B9A88A', port: '#A9AEB3' }, face: 1, zg: 1.35, tree: 1, win: () => 'rgba(30,38,55,.38)' },
-  dark: { grass: '#26382A', beach: '#4A4433', water: '#122C42', asphalt: '#1D253E', gutter: '#161C31', walk: '#3D4B78', park: '#2C4529', dash: '#8A8C99',
+  // riverFar: the river's water far out, where night water and asphalt are both dark blue lines (light mode has none: it reads)
+  dark: { grass: '#26382A', beach: '#4A4433', water: '#122C42', riverFar: '#3A82B5', asphalt: '#1D253E', gutter: '#161C31', walk: '#3D4B78', park: '#2C4529', dash: '#8A8C99',
     yard: '#4A4338', ground: { city: '#3D3C3E', suburb: '#2E4127', industrial: '#463F34', port: '#383E46' }, face: .7, zg: .6, tree: .6,
     win: b => `rgba(255,205,110,${(.35 + (hsh(b.c.n) % 50) / 100).toFixed(2)})` }
 };
@@ -1708,7 +1718,7 @@ function renderWorld() {
   const fl = M.land = [{ p: coast(-1.4), f: TM.beach }, { p: coast(0), f: TM.water }];
   // Terrain (terrain()): the river as two strokes w map units wide (its banks, its water: about a road cell), each hill three
   // wobbly rings, the top one lighter and up the slope. No new colours: the beach, the water and the grass, shaded.
-  if (M.river) { const rv = M.river.pts.map(p => P(p[0], p[1])); fl.push({ p: rv, f: TM.beach, w: 42 }, { p: rv, f: TM.water, w: 32 }); }
+  if (M.river) { const rv = M.river.pts.map(p => P(p[0], p[1])); fl.push({ p: rv, f: TM.beach, w: 42 }, { p: rv, f: TM.water, w: 32, far: TM.riverFar }); }
   for (const hl of M.hills) [[.12, .9], [0, 1.05], [-.18, 1.14]].forEach(([o, f], k) => { const rr = hl.r * (1 - k * .3);
     fl.push({ p: Array.from({ length: 18 }, (_, q) => { const a = q / 18 * 6.283, d = rr * (1 + .12 * Math.sin(a * 3 + hl.s % 7) + .07 * Math.sin(a * 5 + hl.s % 5)); return P(hl.i + o * hl.r + d * Math.cos(a), hl.j + o * hl.r + d * Math.sin(a)); }), f: shade(TM.grass, f) }); });
   // The rail (ballast, sleepers, two rails, a platform and a hut at each end) and the bridges' parapets, as points once.
@@ -2260,7 +2270,7 @@ function draw(c, sc, tx, ty, px, lite, band) {
   ctx.setTransform(sc, 0, 0, sc, tx, ty);
   ctx.globalAlpha = under ? .35 : 1;
   if (under) { ctx.fillStyle = TM.grass; ctx.fillRect(x0, y0, x1 - x0, y1 - y0); }
-  ctx.lineJoin = 'round'; for (const o of M.land) if (o.w) line([o.p], o.f, o.w, []); else fill(o.p, zoning && o.z ? o.z : o.f); ctx.lineJoin = 'miter';   // w: the river, a stroke
+  ctx.lineJoin = 'round'; for (const o of M.land) if (o.w) line([o.p], lite && o.far || o.f, o.w, []); else fill(o.p, zoning && o.z ? o.z : o.f); ctx.lineJoin = 'miter';   // w: the river, a stroke
   if (M.roadPaint) {   // the roads: Kenney's pieces (roadPaint); far out, asphalt only
     const rp = M.roadPaint.filter(on), hot = o => traffic && o.c.row && o.c.row.hot;
     const pth = l => { const q = new Path2D(); for (const p of l) { q.moveTo(p[0][0], p[0][1]); for (let k = 1; k < p.length; k++) q.lineTo(p[k][0], p[k][1]); q.closePath(); } return q; };
@@ -4534,11 +4544,13 @@ const placedTown = T => {
   // The free spot nearest the middle of the region: inland (above the coast) and clear of every town by GAP. East of the last
   // town is free ground that has no woods yet, so it counts too; the land grows to the east with the new town.
   const side = Math.sqrt(M.towns.reduce((a, t) => a + t.w * t.d, 0)), GAP = 2 * Math.max(7, Math.round(side * .05)), cx = M.wi / 2, cy = M.wj / 2;
+  const wet = [...M.wet].map(k => k.split(',').map(Number));   // the river and the rail (terrain()): kept 3 tiles off, as towns at load
   let best = null;
   for (let i0 = 5; i0 <= M.wi + 2 * T.w; i0 += 2) for (let j0 = 5; j0 + T.d <= M.wj - 4; j0 += 2) {   // odd: a town's plate is a rim tile off the lattice
     const dist = Math.hypot(i0 + T.w / 2 - cx, j0 + T.d / 2 - cy);
     if (best && dist >= best[2]) continue;
-    if ([...M.towns, M.yard, M.rank].every(o => i0 >= o.i1 + GAP || i0 + T.w <= o.i0 - GAP || j0 >= o.j1 + GAP || j0 + T.d <= o.j0 - GAP)) best = [i0, j0, dist];
+    if ([...M.towns, M.yard, M.rank].every(o => i0 >= o.i1 + GAP || i0 + T.w <= o.i0 - GAP || j0 >= o.j1 + GAP || j0 + T.d <= o.j0 - GAP)
+      && wet.every(([i, j]) => i + 2 <= i0 - 3 || i >= i0 + T.w + 3 || j + 2 <= j0 - 3 || j >= j0 + T.d + 3)) best = [i0, j0, dist];
   }
   return best;
 };
@@ -4585,7 +4597,10 @@ async function spaceEvent(e) {
   M.towns.push(T);
   for (const d of T.estates) fillDistrict(M, d);
   const near = M.towns.slice(0, -1).reduce((a, o) => Math.hypot(o.i0 - T.i0, o.j0 - T.j0) < Math.hypot(a.i0 - T.i0, a.j0 - T.j0) ? o : a);
-  townCells(T, M.base); M.roads.push(...buildRoads([near, T], M.towns, M.base)); M.net = roadNet(M);
+  // The road round any town in the way and over the river as at load (fords), and a bridge wherever it crosses.
+  const rc = M.river ? M.river.cells : [];
+  townCells(T, M.base); M.roads.push(...buildRoads([near, T], M.towns, M.base, 0, cs => fords(M.net.cells, cs, rc))); M.net = roadNet(M);
+  for (const k of rc) { const c = M.net.cells.get(k); if (c && !M.bridges.some(b => b.i === c.i && b.j === c.j)) M.bridges.push({ i: c.i, j: c.j, axis: c.rot, rail: false }); }
   M.wi = Math.max(M.wi, T.i1 + 16);
   buildTransit(M, { namespaces: [ns] });
   // The painted parts the first render made once: rows, crossings, parks, labels, buildings, trees, masts, the yard.
