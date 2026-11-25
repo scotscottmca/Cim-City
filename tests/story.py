@@ -253,6 +253,19 @@ with sync_playwright() as p:
     check('burst: one van for a burst of arrivals (%d), not one per answer (%d)' % (vans, pg.evaluate('crewN')), vans == 1 and pg.evaluate('crewN') == 1)
     check('burst: people walk, at most 8 at once (%d)' % pg.evaluate("document.querySelectorAll('#life > .walker').length"), 0 < pg.evaluate("document.querySelectorAll('#life > .walker').length") <= 8)
     pg.screenshot(path=str(out / 'story-5-burst.png'))
+    # --- city services: a police car to a refused read, an ambulance to a failed one, a garbage truck to a deleted class ---
+    pg.evaluate("demo.fail('Win32_Service'); demo.fail('Win32_Process', 'timeout'); demo.remove(D.namespaces[0].name, 'Win32_Fill1')"); pg.wait_for_timeout(100)
+    kinds = pg.evaluate("[...document.querySelectorAll('#life .svc')].map(g => g.getAttribute('class').split(' ')[1]).sort()")
+    check('services: a police car, an ambulance and a garbage truck drive out (%s)' % kinds, kinds == ['ambulance', 'garbage', 'police'])
+    pg.evaluate("demo.fail('Win32_Service')"); pg.wait_for_timeout(50)
+    check('services: one police car a building, not one per answer', pg.evaluate("document.querySelectorAll('#life .svc.police').length") == 1)
+    pg.evaluate('showServices()'); pg.wait_for_timeout(100)
+    said = pg.text_content('#liveSay')
+    check('services: the panel says each count (%s)' % said, 'City services: 1 building denied access, 1 couldn' in said and '1 boarded up' in said and 'transit line' in said)
+    check('services: the panel lists the buildings and the lines, focus on its heading', pg.evaluate("['Win32_Service', 'Win32_Process', 'Win32_Fill1'].every(n => [...side.querySelectorAll('[data-b]')].some(x => x.textContent.startsWith(n))) && side.querySelectorAll('[data-l]').length === Math.min(M.lines.length, LIST_PAGE) && document.activeElement.classList.contains('bh')"))
+    pg.screenshot(path=str(out / 'story-5c-services.png'))
+    pg.wait_for_function('svcN === 0', timeout=15000)
+    check('services: then they drive back to the yard', pg.evaluate("document.querySelectorAll('#life .svc').length") == 0)
     pg.close()
     # --- a new namespace: a town in free ground, a road to the nearest town, a crew, then every building rises; nothing moves ---
     pg = page(br)
@@ -290,6 +303,8 @@ with sync_playwright() as p:
     check('reduced motion: the building stands at full height at once, no crew, no people',
           pg.evaluate("(b => b.h === b.fl * FL && !b.rising && crewN === 0 && document.querySelectorAll('#life *').length === 0)(M.by.get(D.namespaces[0].name + '|Win32_DemoR'))"))
     check('reduced motion: it is still said', 'Win32_DemoR' in pg.text_content('#liveSay'))
+    pg.evaluate("demo.fail('Win32_Service'); showServices()")
+    check('reduced motion: no police car, and the services panel still lists the building', pg.evaluate("svcN === 0 && !document.querySelector('#life .svc') && [...side.querySelectorAll('[data-b]')].some(x => x.textContent.startsWith('Win32_Service'))"))
     pg.evaluate("(b => { selectBuilding(b); openInterior(b); })(M.blds[0])"); pg.wait_for_timeout(200)
     check('reduced motion: the cars on the street stand still', pg.evaluate("[...document.querySelectorAll('#interior .street-line i')].every(i => getComputedStyle(i).animationName === 'none')"))
     pg.evaluate('closeInterior()')

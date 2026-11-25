@@ -2086,14 +2086,14 @@ const VEHC = new Map();
 function vehParts(kind, dir) {
   const key = kind + dir + (TM === THEME_MAP.dark ? 'n' : 'd'); if (VEHC.has(key)) return VEHC.get(key);
   const Q = (i, j, z = 0) => [(i - j) * W, (i + j) * H - z], ij = (f, s) => { s += LANE; return [[f, s], [-s, f], [-f, -s], [s, -f]][dir]; };
-  const glass = TM === THEME_MAP.dark ? '#3A4A63' : '#26303D', boxes = [];
-  for (const p of VEH[kind]) {
+  const glass = TM === THEME_MAP.dark ? '#3A4A63' : '#26303D', boxes = [], parts = VEH[kind] || VEH.van;   // a service vehicle before its sheet arrives: a van
+  for (const p of parts) {
     if (p[0] === 'w') boxes.push([p[1], p[2], -.15, -.09, 0, 1.3, '#15181D'], [p[1], p[2], .09, .15, 0, 1.3, '#15181D']);
     else if (p[0] === 'g') boxes.push([p[1] - .006, p[1] + .006, -.1, .1, p[2], p[3], glass]);
     else if (p[0] === 's') boxes.push([p[1], p[2], -.137, -.13, p[3], p[4], glass], [p[1], p[2], .13, .137, p[3], p[4], glass]);
     else boxes.push(p);
   }
-  const body = VEH[kind][2], c = [[body[0], body[2]], [body[1], body[2]], [body[1], body[3]], [body[0], body[3]]].map(([f, s]) => ij(f, s));
+  const body = parts[2], c =[[body[0], body[2]], [body[1], body[2]], [body[1], body[3]], [body[0], body[3]]].map(([f, s]) => ij(f, s));
   const out = [[c.map(([i, j]) => Q(i + .1, j - .06)), 'rgba(0,0,0,.28)']];   // its shadow on the road
   const bx = boxes.map(([f0, f1, s0, s1, z0, z1, col]) => { const a = ij(f0, s0), b = ij(f1, s1); return [Math.min(a[0], b[0]), Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[1], b[1]), z0, z1, col]; })
     .sort((p, q) => p[0] < q[1] && q[0] < p[1] && p[2] < q[3] && q[2] < p[3] ? p[4] - q[4] : (p[0] + p[1] + p[2] + p[3]) - (q[0] + q[1] + q[2] + q[3]));   // stacked parts bottom up, the rest back to front
@@ -2336,7 +2336,7 @@ function draw(c, sc, tx, ty, px, lite, band) {
 }
 // A repaint soon (counts, traffic): a few a second at most, none while the map moves (setVB paints the commit).
 function dirty(ms = 300) { if (!paintT) paintT = setTimeout(() => { paintT = 0; if (!moving && M) { paint(); if (routeSet.size) drawRouteMarks(); markSel(shownSel()); } }, ms); }
-function clearCity() { crewN = 0; $('#life').innerHTML = ''; mip = null; clearTimeout(mipT); mipT = 0; farView = false; cityc.style.visibility = ''; placeFar(); const ctx = cityc.getContext('2d', { alpha: false }); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = TM.grass; ctx.fillRect(0, 0, cityc.width, cityc.height); }
+function clearCity() { crewN = svcN = 0; $('#life').innerHTML = ''; mip = null; clearTimeout(mipT); mipT = 0; farView = false; cityc.style.visibility = ''; placeFar(); const ctx = cityc.getContext('2d', { alpha: false }); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = TM.grass; ctx.fillRect(0, 0, cityc.width, cityc.height); }
 // The building drawn on top at map point (x, y), if any: inside the hexagon around footprint and roof. The faded buildings in
 // front of the selection are seen through, so a click goes through them too; one of them is found only with nothing behind.
 function hitBld(x, y) {
@@ -2652,7 +2652,9 @@ function resShown(b) {
   const chip = sel === b && side.querySelector('[data-res]');
   if (chip) { if (chip.dataset.res && !pending(b.c)) { chip.dataset.res = ''; say(`${b.c.n}: ${listText(b.c)}.`); } chip.textContent = residentsText(b.c); }
   const n = side.querySelector(`.blds [data-b="${b.idx}"] .cnt`); if (n) n.textContent = ' ' + listText(b.c);
+  if (!b.c.busy && (svcErr(b, true) || svcErr(b, false))) dispatch(b, svcErr(b, true) ? 'police' : 'ambulance');   // City services
 }
+const SVC_BTN = '<div class="row"><button class="btn small" data-act="services">City services</button></div>';   // showServices
 function home() {
   sel = null; markSel(null); clearRoute();
   const hot = M.blds.filter(b => b.perf).sort((a, b) => b.heat - a.heat);
@@ -2665,7 +2667,7 @@ function home() {
     setSide(`This is ${D.machine}, right now.`, `<p style="margin:0;line-height:1.5">Tall buildings were counted live. Enter any building to see who lives there.</p>
     ${site ? `<div class="card" role="note"><p style="margin:0;font-size:13px;line-height:1.5">${noRole ? `<b>This account probably has no role in Configuration Manager.</b> It isn’t in the SMS Admins group on ${esc(D.machine)}, so most buildings will be empty: only a few provider classes, such as SMS_AdminRole and SMS_AvailableOperation, have residents. Ask a Configuration Manager administrator for a role, then sign in again. ` : ''}You see what this account’s role, security scopes, and collections allow. Anything else is left out, with no error.</p></div>` : ''}
     ${proc ? `<div class="row"><button class="btn amber" data-act="visit" data-b2="${proc.idx}">Visit ${esc(proc.c.n)}</button></div>` : ''}
-    ${townList()}`, { open: true });
+    ${SVC_BTN}${townList()}`, { open: true });
     return;
   }
   // a short intro per city until dismissed. Live sessions (host or desktop app) have their own welcome.
@@ -2673,7 +2675,7 @@ function home() {
   setSide(welcome, `${intro ? `<div class="card intro" role="region" aria-labelledby="introH"><div class="row" style="justify-content:space-between;flex-wrap:nowrap;align-items:flex-start"><h3 id="introH" style="font-size:15px">${intro.h}</h3><button class="btn small" data-act="intro" aria-label="Hide this intro">Hide</button></div>${intro.body}</div>` : ''}
   <p class="muted" style="margin:0">${esc(D.os)}${D.exportedAt ? ' · exported ' + esc(D.exportedAt.slice(0, 16).replace('T', ' ')) : ''}</p>
   <div class="card"><h3 style="font-size:15px;margin-bottom:6px">How to read the city</h3><ul class="list" style="font-size:13px;line-height:1.45">${TABS[tab].how.map(h => `<li>${h}</li>`).join('')}</ul></div>
-  ${townList()}
+  ${SVC_BTN}${townList()}
   ${hot.length ? `<div class="card"><h3 style="font-size:15px;margin-bottom:8px">Traffic advisor${D.sample ? ' (sample snapshot)' : ''}</h3><ul class="list">${hot.map(b => `<li><button class="linkish mono" data-b="${b.idx}">${esc(b.c.n)}</button> <span class="muted" style="font-size:12px">${esc(b.perf.metric)} ${r1(b.heat)}</span>${meter(b.heat)}</li>`).join('')}</ul></div>` : ''}`, { open: !short() && (!!intro || (!narrow() && store('cimcity-welcome') !== 'closed')) });
 }
 side.addEventListener('click', e => {
@@ -2687,6 +2689,7 @@ side.addEventListener('click', e => {
   else if (t.dataset.act === 'home') { home(); focusIn('[data-t]'); }
   else if (t.dataset.act === 'towns') { home(); setSheet(true); focusIn(`[data-t="${t.dataset.k}"]`); }
   else if (t.dataset.act === 'more') moreBuildings();
+  else if (t.dataset.act === 'services') showServices();
   else if (t.dataset.act === 'intro') { store('cimcity-intro-' + tab, 'closed'); t.closest('.intro').remove(); $('#sideToggle').focus(); }
   else if (t.dataset.act === 'cab') { callCab(sel); side.querySelector('#cab p')?.focus(); }   // the button gives way to the ride's line
   else if (t.dataset.act === 'copy') copyText(t.closest('.card').querySelector('pre').textContent);
@@ -2695,6 +2698,7 @@ side.addEventListener('click', e => {
   if (!t.isConnected && document.activeElement === document.body) $('#sideToggle').focus();
 });
 const linesAt = b => M.lines.filter(L => L.A === b || L.B === b || L.S === b);
+const lineLi = L => `<li><button class="linkish mono" data-l="${L.idx}"><span class="sw" style="background:${L.type === 'highway' ? '#6B7079' : L.color}"></span>${esc(lineName(L))}</button> <span class="muted" style="font-size:12px">${LINE_TYPES[L.type]}</span></li>`;
 
 function selectBuilding(b, quiet) {
   sel = b; markSel(b); clearRoute();
@@ -2704,7 +2708,7 @@ function selectBuilding(b, quiet) {
   <div class="row">${zoneBadge(b.z)}<span class="chip" data-res="${pending(c) ? 1 : ''}">${esc(residentsText(c))}</span></div>
   ${b.perf ? `<div class="card"><div class="row" style="justify-content:space-between"><b>Traffic</b><span>${esc(b.perf.metric)} ${r1(b.heat)}</span></div>${meter(b.heat)}</div>` : ''}
   <div class="row"><button class="btn amber" data-act="enter">Enter building</button><button class="btn primary" data-act="route">Directions here</button></div>
-  ${lines.length ? `<div class="card"><b>${esc(TABS[tab].transit)}</b><ul class="list" style="margin-top:6px">${lines.map(L => `<li><button class="linkish mono" data-l="${L.idx}"><span class="sw" style="background:${L.type === 'highway' ? '#6B7079' : L.color}"></span>${esc(lineName(L))}</button> <span class="muted" style="font-size:12px">${LINE_TYPES[L.type]}</span></li>`).join('')}</ul></div>` : ''}
+  ${lines.length ? `<div class="card"><b>${esc(TABS[tab].transit)}</b><ul class="list" style="margin-top:6px">${lines.map(lineLi).join('')}</ul></div>` : ''}
   <div class="drill"><button class="linkish" data-d="${b.d.idx}" data-from="${b.idx}" style="min-height:24px">All buildings in ${esc(b.d.name)}</button></div>`, { mono: true, said: quiet ? '' : `${c.n}: ${listText(c)}.` });
 }
 
@@ -3150,7 +3154,7 @@ async function copyText(t, ok = 'Copied.') { try { await navigator.clipboard.wri
 // A city keeps its model (data.model) while the other tab shows: switching back builds nothing again (on a slow test machine that
 // was 1.7 s and a whole model of garbage per switch), it only catches up on counts that landed meanwhile.
 function load(data) {
-  D = data; crewN = 0; $('#life').innerHTML = '';   // crews and people of the other city are gone
+  D = data; crewN = svcN = 0; $('#life').innerHTML = '';   // crews and people of the other city are gone
   if (!data.model) data.model = buildModel(data);
   else for (const b of data.model.blds) {
     if (b.rising) { b.rising = b.frame = false; b.h = b.fl * FL; }   // a building that was going up when the tab switched stands finished
@@ -4175,6 +4179,34 @@ function van(b) {
   const el = truck(Math.max(1, vb.w / innerWidth), '#9FD3C7'), p = vanPath(b);
   sprite(el, [...p, ...p.slice(0, -1).reverse()], () => { el.remove(); crewN = Math.max(0, crewN - 1); });
 }
+// City services (#7): a police car to a building that refused access, an ambulance to one that couldn't be read, a garbage
+// truck to one boarded up. Out of the region's yard to its door and back, once a building; at most SVC_MAX out at once, apart
+// from the crews. Life off, reduced motion or a moving map: none (the City services panel says the same in words).
+const SVC_MAX = 3;
+let svcN = 0;
+function dispatch(b, kind) {
+  if (!lifeOn() || svcN >= SVC_MAX || !M || M.blds[b.idx] !== b || b.svc === kind) return;
+  b.svc = kind; svcN++;
+  const el = vehicleEl(kind, Math.max(1, vb.w / innerWidth)), p = crewPath(b);
+  el.wrap.setAttribute('class', 'svc ' + kind);
+  sprite(el, [...p, ...p.slice(0, -1).reverse()], () => { el.remove(); svcN = Math.max(0, svcN - 1); }, tripSpeed(p));
+}
+// What each service answers for, from what the page already has: read errors, deleted classes, transit lines.
+const svcErr = (b, police) => !b.gone && !!b.c.err && (b.c.err.code === 'denied') === police && !['skipped', 'unsupported', 'gone'].includes(b.c.err.code);
+function showServices() {
+  sel = null; markSel(null); clearRoute(); homeView = false;
+  const police = M.blds.filter(b => svcErr(b, true)), ill = M.blds.filter(b => svcErr(b, false)), bin = M.blds.filter(b => b.boarded && !b.gone), hauled = M.blds.filter(b => b.gone).length;
+  const list = (xs, li, none) => xs.length ? `<ul class="list" role="list">${xs.slice(0, LIST_PAGE).map(li).join('')}</ul>${xs.length > LIST_PAGE ? `<p class="muted" style="margin:6px 0 0;font-size:12px">${fmtNum(LIST_PAGE)} of ${fmtNum(xs.length)} shown</p>` : ''}` : `<p style="margin:0">${none}</p>`;
+  const card = (h, what, body) => `<div class="card"><h3 style="font-size:15px;margin-bottom:4px">${h}</h3><p class="muted" style="margin:0 0 6px;font-size:13px;line-height:1.45">${what}</p>${body}</div>`;
+  const none = D.live ? 'None so far.' : 'None: a sample city has no failed reads.';
+  setSide('City services', `<div class="lvl drill"><div class="row" style="justify-content:space-between"><h3 class="kicker bh" tabindex="-1">${esc(D.sample ? 'Sample ' + (tab === 'configmgr' ? 'ConfigMgr site' : 'city') : D.machine)}</h3><button class="btn small" data-act="home">Close</button></div>
+  ${card('Police', 'Buildings that refused this account: access denied. A police car drives out to each one.', list(police, bldLi, none))}
+  ${card('Healthcare', 'Buildings that couldn’t be read: a timeout or a provider failure. An ambulance drives out to each one.', list(ill, bldLi, none))}
+  ${card('Public transport', `${esc(TABS[tab].transit)}: the association classes${tab === 'configmgr' ? ' and ID links' : ''} that join buildings. Select a line to ride it.`, list(M.lines, lineLi, 'No lines in this city.'))}
+  ${card('Garbage collection', 'Classes deleted while you watched: boarded up, then a garbage truck takes them away.', list(bin, bldLi, hauled ? `${plural(hauled, 'building')} taken away.` : 'Nothing to collect.'))}</div>`,
+    { said: `City services: ${plural(police.length, 'building')} denied access, ${fmtNum(ill.length)} couldn’t be read, ${plural(M.lines.length, 'transit line')}, ${fmtNum(bin.length)} boarded up.` });
+  focusIn('.lvl h3');
+}
 // After arrivals the count is asked again, and a tower that has grown gets its new floors under a crane, one at a time.
 const RECOUNT_QUIET = 20000;
 async function recount(b) {
@@ -4199,7 +4231,7 @@ function craneUp(b, fl0) {
 }
 // A deleted class: boarded up now, gone after BOARD_MS. The lot stays empty until the city loads again.
 function boardUp(b, quiet) {
-  b.boarded = performance.now(); b.noact = true; b.c.gone = true; dirty(0);
+  b.boarded = performance.now(); b.noact = true; b.c.gone = true; dirty(0); dispatch(b, 'garbage');
   if (!quiet) say(`${b.c.n} closed: the building is boarded up.`);
   setTimeout(() => demolish(b, quiet), D.demo ? 4000 : BOARD_MS);
 }
@@ -4232,6 +4264,7 @@ const demo = {
   },
   grow(b, count) { demo.on(); b.crane = true; mergeResidents(liveKey(b), b.c, { c: count, cx: false, i: b.c.i }); },   // a count that grew: the floors go up under a crane
   remove(ns, name) { demo.on(); applyActivity({ schema: [{ ns, t: 'deleted', class: name }] }); },
+  fail(name, code = 'denied') { demo.on(); const b = M.blds.find(x => x.c.n === name); b.c.err = { code, detail: '' }; resShown(b); },   // a read refused (police) or failed (ambulance)
   story() {
     demo.on();
     const ns = D.namespaces[0].name, busy = M.blds.find(b => b.c.n === 'Win32_Process') || M.blds.find(b => !b.c.a && !b.c.as), at = (ms, f) => setTimeout(f, ms);
