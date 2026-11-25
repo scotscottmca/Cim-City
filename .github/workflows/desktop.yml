@@ -15,8 +15,34 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # A PR that changes only Markdown runs no tests: the test jobs are skipped, and GitHub counts a skipped job as a
+  # passed required check. The four docs build.py renders into the site (and the app's web\) still run everything,
+  # as does any .md under web/, tests/ or desktop/. If the file list can't be read, everything runs.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      test: ${{ steps.files.outputs.test }}
+    steps:
+      - id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -z "$PR" ]; then echo test=true >> "$GITHUB_OUTPUT"; exit 0; fi
+          files=$(gh pr diff "$PR" --name-only --repo "$GITHUB_REPOSITORY") || { echo test=true >> "$GITHUB_OUTPUT"; exit 0; }
+          echo "$files"
+          if echo "$files" | grep -qvE '\.md$' || echo "$files" | grep -qE '^(web|tests|desktop)/|^docs/(guide|privacy|terms|live-contract)\.md$'
+          then echo test=true >> "$GITHUB_OUTPUT"
+          else echo test=false >> "$GITHUB_OUTPUT"; echo 'Markdown only: no tests'
+          fi
+
   windows:
     name: desktop-windows
+    needs: changes
+    if: needs.changes.outputs.test == 'true'
     runs-on: windows-latest
     timeout-minutes: 20
     env:
