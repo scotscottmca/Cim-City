@@ -2713,8 +2713,8 @@ const unsupported = e => e.code === 'unsupported';
 // also a retry after a failed read).
 const pending = c => !!D.live && c.c < 0 && (!!c.busy || (!c.seen && !c.err));
 function residentsText(c) { return c.as ? 'association' : c.a ? 'blueprint only (abstract)' : c.ev ? 'event class: no residents' : pending(c) ? c.busy ? 'Loading residents\u2026' : 'Not visited yet: enter to count residents.'
-  // A read that failed is never "unknown residents": a timeout or a provider failure reads as the interior's "Couldn't read this building".
-  : c.err && c.c < 0 ? unsupported(c.err) ? 'not supported here' : { denied: 'access denied', skipped: 'not read live' }[c.err.code] || 'couldn\u2019t be read'
+  // A read that failed is never "unknown residents": a timeout says so, a provider failure reads as the interior's "Couldn't read this building".
+  : c.err && (c.c < 0 || c.last) ? unsupported(c.err) ? 'not supported here' : { denied: 'access denied', skipped: 'not read live', timeout: 'timed out' }[c.err.code] || 'couldn\u2019t be read'
   : fmtNum(c.c) + (c.cx ? '+' : '') + ' resident' + (c.c === 1 ? '' : 's') + (c.last ? ' at the last start' : ''); }
 function zoneBadge(z) { return `<span class="zbadge" style="background:${shade(ZONES[z].c, 1.3)}"><span class="sw" style="background:${ZONES[z].c};margin:0"></span>${esc(ZONES[z].name)}</span>`; }
 function meter(load) { return `<div class="meter"><i style="width:${load}%;background:${load >= 50 ? 'var(--red)' : load >= 20 ? 'var(--warm)' : 'var(--teal)'}"></i></div>`; }
@@ -2728,7 +2728,7 @@ const townList = () => `<div class="card drill"><h3 style="font-size:15px;margin
 const LIST_PAGE = 200;
 const listText = c => residentsText(c).replace(/[.\u2026]$/, '');
 const bldLi = b => `<li><button class="linkish mono" data-b="${b.idx}">${esc(b.c.n)}<span class="cnt"> ${esc(listText(b.c))}</span></button></li>`;
-const moreRow = (n, all) => n < all ? `<p class="more row"><button class="btn small" data-act="more">Show ${Math.min(LIST_PAGE, all - n)} more</button><span class="muted" style="font-size:12px">${fmtNum(n)} of ${fmtNum(all)} shown</span></p>` : '';
+const moreRow = (n, all, svc) => n < all ? `<p class="more row"><button class="btn small" data-act="more"${svc == null ? '' : ` data-svc="${svc}"`}>Show ${Math.min(LIST_PAGE, all - n)} more</button><span class="muted" style="font-size:12px">${fmtNum(n)} of ${fmtNum(all)} shown</span></p>` : '';
 const plural = (n, w) => `${fmtNum(n)} ${w}${n === 1 ? '' : 's'}`;
 // Focus follows the user into the new level: its heading, or the control that q names (the way back).
 const focusIn = q => { const n = side.querySelector(q); (n && n.offsetParent ? n : $('#sideToggle')).focus(); };
@@ -2802,7 +2802,7 @@ side.addEventListener('click', e => {
   else if (t.dataset.act === 'route') { showRoute(sel); focusIn('.bh'); }   // the new panel's heading, as for a building
   else if (t.dataset.act === 'home') { home(); focusIn('[data-t]'); }
   else if (t.dataset.act === 'towns') { home(); setSheet(true); focusIn(`[data-t="${t.dataset.k}"]`); }
-  else if (t.dataset.act === 'more') moreBuildings();
+  else if (t.dataset.act === 'more') t.dataset.svc ? moreServices(t) : moreBuildings();
   else if (t.dataset.act === 'services') showServices();
   else if (t.dataset.act === 'intro') { store('cimcity-intro-' + tab, 'closed'); t.closest('.intro').remove(); $('#sideToggle').focus(); }
   else if (t.dataset.act === 'cab') { callCab(sel); side.querySelector('#cab p')?.focus(); }   // the button gives way to the ride's line
@@ -3045,7 +3045,7 @@ function openInterior(b, res = -1) {
   const ride = RIDE, c = b.c, [wall, wallDk, glass] = WALL[b.z], insts = ride ? ride.rows : c.i;
   // Live mode: concrete buildings count their residents on entry; abstract and association classes never fetch.
   const live = D.live && !c.a && !c.as && !c.ev;
-  if (live && LIVE && !ride && !c.seen && !c.err && !c.busy) liveFetch(b);
+  if (live && LIVE && !ride && !c.seen && (!c.err || c.err.bg) && !c.busy) { c.err = null; liveFetch(b); }   // a count that timed out (bg): entering reads it all the same
   if (live && LIVE && !LIVE.gone && !ride) watchStart(b); else watchStop();
   const status = ride ? (ride.busy || ride.err ? liveStatus({ err: ride.err, busy: ride.busy, ns: c.ns }) : '') : live && !c.seen ? liveStatus(c) : '';
   const total = ride ? ride.c : c.c, cx = ride ? ride.cx : c.cx, list = ride || c;
@@ -3630,8 +3630,9 @@ async function liveCounts() {
     } catch (e) {
       if (!session()) return;
       if (e.code === 'gone') hostGone();
-      // Access denied and the skip list are the same answer on entering, so the building says so from here on (other failures stay unknown: entering waits longer).
-      else if ((e.code === 'denied' || e.code === 'skipped' || unsupported(e)) && !c.seen && !c.busy) { c.err = e; resShown(b); }
+      // Access denied and the skip list are the same answer on entering, so the building says so from here on (other failures stay unknown:
+      // entering waits longer). A timeout says so too, for City services' healthcare, but entering still reads it (bg).
+      else if ((e.code === 'denied' || e.code === 'timeout' || e.code === 'skipped' || unsupported(e)) && !c.seen && !c.busy) { c.err = e.code === 'timeout' ? { ...e, bg: true } : e; resShown(b); }
     }
   };
   let slow = 0;
@@ -4440,7 +4441,8 @@ const svcErr = (b, police) => !b.gone && !!b.c.err && (b.c.err.code === 'denied'
 function showServices() {
   sel = null; markSel(null); clearRoute(); homeView = false;
   const police = M.blds.filter(b => svcErr(b, true)), ill = M.blds.filter(b => svcErr(b, false)), bin = M.blds.filter(b => b.boarded && !b.gone), hauled = M.blds.filter(b => b.gone).length;
-  const list = (xs, li, none) => xs.length ? `<ul class="list" role="list">${xs.slice(0, LIST_PAGE).map(li).join('')}</ul>${xs.length > LIST_PAGE ? `<p class="muted" style="margin:6px 0 0;font-size:12px">${fmtNum(LIST_PAGE)} of ${fmtNum(xs.length)} shown</p>` : ''}` : `<p style="margin:0">${none}</p>`;
+  svcLists = [];
+  const list = (xs, li, none) => xs.length ? `<ul class="list" role="list">${xs.slice(0, LIST_PAGE).map(li).join('')}</ul>${moreRow(Math.min(LIST_PAGE, xs.length), xs.length, svcLists.push([xs, li]) - 1)}` : `<p style="margin:0">${none}</p>`;
   const card = (h, what, body) => `<div class="card"><h3 style="font-size:15px;margin-bottom:4px">${h}</h3><p class="muted" style="margin:0 0 6px;font-size:13px;line-height:1.45">${what}</p>${body}</div>`;
   const none = D.live ? 'None so far.' : 'None: a sample city has no failed reads.';
   setSide('City services', `<div class="lvl drill"><div class="row" style="justify-content:space-between"><h3 class="kicker bh" tabindex="-1">${esc(D.sample ? 'Sample ' + (tab === 'configmgr' ? 'ConfigMgr site' : 'city') : D.machine)}</h3><button class="btn small" data-act="home">Close</button></div>
@@ -4450,6 +4452,15 @@ function showServices() {
   ${card('Garbage collection', 'Classes deleted while you watched: boarded up, then a garbage truck takes them away.', list(bin, bldLi, hauled ? `${plural(hauled, 'building')} taken away.` : 'Nothing to collect.'))}</div>`,
     { said: `City services: ${plural(police.length, 'building')} denied access, ${fmtNum(ill.length)} couldn’t be read, ${plural(M.lines.length, 'transit line')}, ${fmtNum(bin.length)} boarded up.` });
   focusIn('.lvl h3');
+}
+// Show more in a City services list: the next LIST_PAGE of the lists as they were when the panel opened, as moreBuildings.
+let svcLists = [];
+function moreServices(t) {
+  const [xs, li] = svcLists[+t.dataset.svc], ul = t.closest('.card').querySelector('ul'), n = ul.children.length;
+  ul.insertAdjacentHTML('beforeend', xs.slice(n, n + LIST_PAGE).map(li).join(''));
+  t.closest('.more').outerHTML = moreRow(ul.children.length, xs.length, t.dataset.svc);
+  say(`${fmtNum(ul.children.length)} of ${fmtNum(xs.length)} shown.`);
+  ul.children[n].firstChild.focus();
 }
 // After arrivals the count is asked again, and a tower that has grown gets its new floors under a crane, one at a time.
 const RECOUNT_QUIET = 20000;
