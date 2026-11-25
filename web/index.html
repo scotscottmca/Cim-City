@@ -96,6 +96,15 @@ h1,h2,h3{font-family:'Bricolage Grotesque',system-ui,'Segoe UI',sans-serif;margi
 #sideBody{padding:4px 16px 16px;margin-top:-4px;overflow:auto;display:flex;flex-direction:column;gap:12px;min-height:0}
 #side.collapsed #sideBody{display:none}
 #legend{position:fixed;z-index:5;left:12px;bottom:12px;padding:8px 14px;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;max-width:calc(100% - 410px);align-items:center}
+/* Weather: the machine's CPU as the sky over the map. skyApply sets the class and opacity once per reading, never per frame,
+   and under a clear sky there is no layer at all. Nothing moves: a reading fades in, or switches at once with animation off. */
+#weather{position:fixed;inset:0;z-index:1;pointer-events:none;display:none;transition:opacity 1.5s;--wx:110,120,135;background:linear-gradient(rgb(var(--wx)),rgba(var(--wx),0) 75%)}
+#weather.cloud,#weather.smog,#weather.storm{display:block}
+#weather.smog{--wx:150,118,64}
+#weather.storm{--wx:38,50,68;background:repeating-linear-gradient(105deg,transparent 0 22px,rgba(220,230,245,.55) 22px 23px),linear-gradient(rgb(var(--wx)),rgba(var(--wx),.4))}
+body.dark #weather{--wx:170,182,200}body.dark #weather.smog{--wx:232,163,61}body.dark #weather.storm{--wx:102,117,138}
+body.calm #weather{transition:none}
+#wx svg{vertical-align:-3px;margin-right:4px}
 #zoom{position:fixed;z-index:5;right:12px;bottom:12px;display:flex;gap:2px;padding:4px}
 #zoom button{width:44px;height:40px;border:0;border-radius:10px;background:transparent;color:var(--text);display:flex;align-items:center;justify-content:center}
 #zoom button:hover{background:var(--soft)}
@@ -306,9 +315,9 @@ dialog:not(.live) .onlylive,dialog.live .nolive{display:none!important}   /* bea
 </head>
 <body class="dark">
 <script>
-// Night is the default, so the body starts dark. A visitor who chose day gets day before the first paint, not after the
-// whole page is read (setTheme, at the end, does the rest).
-try { if (localStorage.getItem('cimcity-theme') === 'light') { document.body.classList.remove('dark'); document.querySelector('meta[name=theme-color]').content = '#1E2A3A'; } } catch (e) { /* no storage: night */ }
+// Night is the default, so the body starts dark. A visitor who chose day, or the clock (auto) between 07:00 and 19:00,
+// gets day before the first paint, not after the whole page is read (setTheme, at the end, does the rest).
+try { const t = localStorage.getItem('cimcity-theme'), h = new Date().getHours(); if (t === 'light' || t === 'auto' && h >= 7 && h < 19) { document.body.classList.remove('dark'); document.querySelector('meta[name=theme-color]').content = '#1E2A3A'; } } catch (e) { /* no storage: night */ }
 </script>
 <main aria-label="City map" aria-describedby="mapHelp">
 <p id="mapHelp" class="sr">Isometric map of the CIM city. Drag to pan, scroll or pinch to zoom. To reach a building without the map, open its town in the side panel, then its neighborhood if the town has several, and choose the building from the list, or use Find a class.</p>
@@ -317,6 +326,7 @@ try { if (localStorage.getItem('cimcity-theme') === 'light') { document.body.cla
 <div id="mapMove" aria-hidden="true"><canvas id="far" width="1" height="1"></canvas><canvas id="city"></canvas><svg id="map">
   <g id="subway"></g><g id="route"></g><g id="signs"></g><g id="life" aria-hidden="true"></g><g id="pins"></g><g id="hover" aria-hidden="true"></g><g id="sel" aria-hidden="true"></g>
 </svg></div>
+<div id="weather" aria-hidden="true"></div>
 </main>
 
 <header id="top">
@@ -385,6 +395,10 @@ try { if (localStorage.getItem('cimcity-theme') === 'light') { document.body.cla
     <div class="setting">
       <div><b id="lifeLbl">Life</b><p id="lifeHint">People, crews and markers show changes as they happen in a live city. Needs Traffic on.</p></div>
       <button class="switch" id="swLife" type="button" role="switch" aria-checked="true" aria-labelledby="lifeLbl" aria-describedby="lifeHint"><span></span></button>
+    </div>
+    <div class="setting">
+      <div><b id="clockLbl">Day and night follow the clock</b><p id="clockHint"></p></div>
+      <button class="switch" id="swClock" type="button" role="switch" aria-checked="false" aria-labelledby="clockLbl" aria-describedby="clockHint"><span></span></button>
     </div>
     <div class="setting">
       <div><b id="gfxLbl">Graphics</b><p id="gfxHint"></p></div>
@@ -946,7 +960,8 @@ function normPerf(raw) {
     if (!v || typeof v !== 'object' || v.load == null || v.load === '') continue;   // null entries or loads are skipped, not calm
     const load = Number(v.load);
     if (!isFinite(load)) continue;
-    perf[k] = { metric: String(v.metric || ''), load: Math.max(0, Math.min(100, load)), top: arr(v.top).filter(t => t && t.name != null).map(t => ({ name: String(t.name), value: Number(t.value) || 0, ...(Number.isInteger(t.pid) ? { pid: t.pid } : {}) })) };
+    perf[k] = { metric: String(v.metric || ''), load: Math.max(0, Math.min(100, load)), top: arr(v.top).filter(t => t && t.name != null).map(t => ({ name: String(t.name), value: Number(t.value) || 0, ...(Number.isInteger(t.pid) ? { pid: t.pid } : {}) })),
+      ...(+v.total > 0 && isFinite(v.total) && +v.used >= 0 ? { used: Math.min(+v.used, +v.total), total: +v.total } : {}) };   // memory's bytes
   }
   return perf;
 }
@@ -1213,10 +1228,11 @@ function placeTowns(towns) {
 }
 // Roads between towns (not the ConfigMgr "highway" transit lines): a minimum spanning tree over the towns plus
 // the two shortest other links, each from gate to gate (side midpoints) along the tile grid. Of the gate pairs and
-// L-shaped routes, the one crossing fewest towns, then the shortest, wins.
+// L-shaped routes, the one crossing fewest towns, then the shortest, wins; when every L crosses a town (or the network), Z-routes
+// with a jog between the gates or just past a town in the way. off: the gates that far along each side (the rail's).
 // net (roads in the network so far, as cells): a route that would put two roads side by side is used only if nothing else joins
 // the two; each chosen route joins net.
-function buildRoads(towns, avoid = towns, net = null) {   // avoid: the towns a route should not cross (all of them, for the yard's road)
+function buildRoads(towns, avoid = towns, net = null, off = 0) {   // avoid: the towns a route should not cross (all of them, for the yard's road)
   const gap = (a, b) => Math.max(0, a.i0 - b.i1, b.i0 - a.i1) + Math.max(0, a.j0 - b.j1, b.j0 - a.j1);
   const links = [], inTree = new Set(towns.slice(0, 1));
   while (inTree.size < towns.length) {
@@ -1232,17 +1248,20 @@ function buildRoads(towns, avoid = towns, net = null) {   // avoid: the towns a 
   if (towns.length >= 4) links.push(...pairs.sort((p, q) => p[2] - q[2]).slice(0, 2));
   // Gates at side midpoints, on the lattice (odd: a road's centre line); each route leaves its gate 4 tiles straight out.
   const odd = v => v % 2 ? v : v + 1;
-  const gates = t => { const mi = odd(Math.floor((t.i0 + t.i1) / 2)), mj = odd(Math.floor((t.j0 + t.j1) / 2));
+  const gates = t => { const mi = odd(Math.floor((t.i0 + t.i1) / 2)) + off, mj = odd(Math.floor((t.j0 + t.j1) / 2)) + off;
     return [[mi, t.j0, 0, -1], [mi, t.j1, 0, 1], [t.i0, mj, -1, 0], [t.i1, mj, 1, 0]]; };
   const strip = (p, q) => [Math.min(p[0], q[0]) - 1, Math.min(p[1], q[1]) - 1, Math.max(p[0], q[0]) + 1, Math.max(p[1], q[1]) + 1];
   const hits = (r, t) => r[0] < t.i1 - .5 && r[2] > t.i0 + .5 && r[1] < t.j1 - .5 && r[3] > t.j0 + .5;
   const span = (a, b) => { const o = []; for (let v = Math.min(a, b) + 2; v < Math.max(a, b); v += 2) o.push(v); return o; };
   return links.map(([a, b], n) => {
     let best = null;
-    // L-routes; when none is clean (the network is checked), Z-routes with a jog at each lattice step between the two gates
-    for (let pass = 0; pass < (net ? 2 : 1) && (!pass || best.dirty); pass++) for (const ga of gates(a)) for (const gb of gates(b)) {
+    // L-routes; when none is clean (the network is checked) or each crosses a town, Z-routes with a jog at each lattice step
+    // between the two gates, or 4 tiles past a side of a town the best L crossed (odd, as a town's edges: on the lattice)
+    for (let pass = 0; pass < 2 && (!pass || best.dirty || best.cross); pass++) {
+      const hit = pass ? avoid.filter(t => best.pts.slice(1).some((p, k) => hits(strip(best.pts[k], p), t))) : [];
+      for (const ga of gates(a)) for (const gb of gates(b)) {
       const oa = [ga[0] + ga[2] * 4, ga[1] + ga[3] * 4], ob = [gb[0] + gb[2] * 4, gb[1] + gb[3] * 4];
-      const bends = pass ? [...span(oa[0], ob[0]).map(x => [[x, oa[1]], [x, ob[1]]]), ...span(oa[1], ob[1]).map(y => [[oa[0], y], [ob[0], y]])] : [[[ob[0], oa[1]]], [[oa[0], ob[1]]]];
+      const bends = pass ? [...[...span(oa[0], ob[0]), ...hit.flatMap(t => [t.i0 - 4, t.i1 + 4])].map(x => [[x, oa[1]], [x, ob[1]]]), ...[...span(oa[1], ob[1]), ...hit.flatMap(t => [t.j0 - 4, t.j1 + 4])].map(y => [[oa[0], y], [ob[0], y]])] : [[[ob[0], oa[1]]], [[oa[0], ob[1]]]];
       for (const mid of bends) {
         const pts = [ga, oa, ...mid, ob, gb].map(p => [p[0], p[1]]).filter((p, k, l) => !k || p[0] !== l[k - 1][0] || p[1] !== l[k - 1][1]);
         let cross = 0, len = 0;
@@ -1252,9 +1271,9 @@ function buildRoads(towns, avoid = towns, net = null) {   // avoid: the towns a 
         }
         const dirty = net && !cleanOn(net, routeCells(pts, [a, b]));
         const score = (dirty ? 1e9 : 0) + cross * 1e5 + len + mid.length;
-        if (!best || score < best.score) best = { a, b, pts, score, dirty };
+        if (!best || score < best.score) best = { a, b, pts, score, dirty, cross };
       }
-    }
+    } }
     best.strips = best.pts.slice(1).map((p, k) => strip(best.pts[k], p));
     // ponytail: a tree link with no clean route keeps its best one (the town stays joined); the tests catch it on any map they
     // build. An extra link with none is left out.
@@ -1407,6 +1426,71 @@ function fillDistrict(m, d) {
     const bs = m.blds.filter(b => b.d === d);
     if (bs.length >= 6) { const c = landmarkOf(bs.map(b => b.c)); bs.find(b => b.c === c).lm = true; }
 }
+// ---------- terrain ----------
+// A rail line between the two biggest towns, a river from the north edge to the sea, a bridge wherever a road or the rail crosses
+// it, and hills on open ground. All of it is laid out after the towns, roads and depots, from the names' seed h, and nothing is
+// placed round it: towns, roads and buildings stand where they would without it.
+function terrain(m, h) {
+  const T = m.towns, depots = [...m.yards, m.rank];
+  // The rail: on the road lattice from gates 4 tiles along from the roads' (buildRoads, avoiding the towns), never in m.net.
+  m.rail = T.length > 1 ? buildRoads([T[0], T[1]], [...T, ...depots], null, 4)[0] : null;
+  const railC = new Set(m.rail ? routeCells(m.rail.pts, []) : []);
+  // Where the river may cross a road or the rail: only a straight cell, straight across (cross: the axis it runs on, 0 along i).
+  const cross = new Map();
+  for (const [k, c] of m.net.cells) cross.set(k, c.piece === 'straight' ? c.rot : -1);
+  for (const k of railC) { const [i, j] = k.split(',').map(Number), { piece, rot } = pieceOf(ARMS.map(([a, b]) => railC.has(ckey(i + a, j + b))));
+    cross.set(k, cross.has(k) || piece !== 'straight' ? -1 : rot); }
+  // The river: the cheapest way over the 2-tile cells from the north edge to the sea, round towns and depots; a seeded noise
+  // makes it wander, and a crossing costs extra, so it crosses few roads. ponytail: Dijkstra on a binary heap over the whole
+  // region, once per city; a few hundred thousand cells at 500 towns.
+  const NI = Math.ceil(m.wi / 2), NJ = Math.ceil((m.wj + 12) / 2), wall = new Uint8Array(NI * NJ);
+  const block = (i0, j0, i1, j1) => { for (let x = Math.max(0, Math.floor(i0 / 2)); x < Math.min(NI, Math.ceil(i1 / 2)); x++) for (let y = Math.max(0, Math.floor(j0 / 2)); y < Math.min(NJ, Math.ceil(j1 / 2)); y++) wall[y * NI + x] = 1; };
+  for (const t of T) block(t.i0 - 3, t.j0 - 3, t.i1 + 3, t.j1 + 3);
+  for (const y of depots) block(y.i0 - 2, y.j0 - 2, y.i1 + 2, y.j1 + 2);
+  let s = hsh(h + '|terrain') || 1;
+  const rnd = () => (s = (s * 1103515245 + 12345) >>> 0) / 4294967296, ph = [rnd() * 6, rnd() * 6, rnd() * 6];
+  const noise = (x, y) => (Math.sin(x * .21 + ph[0]) + Math.sin(y * .17 + ph[1]) + Math.sin((x + y) * .11 + ph[2]) + 3) / 6;
+  const sea = k => 2 * (k / NI | 0) + 1 > m.coast(2 * (k % NI) + 1) + 1;
+  const dist = new Float64Array(NI * NJ).fill(Infinity), prev = new Int32Array(NI * NJ).fill(-1), heap = [];
+  const push = (d, k) => { heap.push([d, k]); for (let c = heap.length - 1, p; c && heap[p = (c - 1) >> 1][0] > d; c = p) [heap[p], heap[c]] = [heap[c], heap[p]]; };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last;
+    for (let c = 0; ;) { const l = 2 * c + 1, r = l + 1; let n = c; if (l < heap.length && heap[l][0] < heap[n][0]) n = l; if (r < heap.length && heap[r][0] < heap[n][0]) n = r; if (n === c) break; [heap[n], heap[c]] = [heap[c], heap[n]]; c = n; } }
+    return top; };
+  const tx = ((T[0].i0 + T[0].i1) / 2 + (rnd() - .5) * m.wi * .5) / 2;   // where it would like to rise: about over Downtown
+  for (let x = 0; x < NI; x++) if (!wall[x] && !cross.has(ckey(2 * x, 0))) { dist[x] = Math.abs(x - tx) * 1.5; push(dist[x], x); }
+  let end = -1;
+  while (heap.length) {
+    const [d, k] = pop(); if (d > dist[k]) continue;
+    if (sea(k)) { end = k; break; }
+    const x = k % NI, y = k / NI | 0, ck = cross.get(ckey(2 * x, 2 * y));
+    for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+      const nx = x + dx, ny = y + dy, n = ny * NI + nx, ax = dx ? 0 : 1; if (nx < 0 || ny < 0 || nx >= NI || ny >= NJ || wall[n]) continue;
+      const cn = cross.get(ckey(2 * nx, 2 * ny));
+      if (ck === ax || cn === ax || cn === -1) continue;   // never along a road or the rail, never through a junction or a bend
+      const nd = d + 1 + 2 * noise(nx, ny) + (cn !== undefined ? 6 : 0);
+      if (nd < dist[n]) { dist[n] = nd; prev[n] = k; push(nd, n); }
+    }
+  }
+  m.river = null; m.bridges = [];
+  const wet = m.wet = new Set(railC);
+  if (end >= 0) {
+    const cells = []; for (let k = end; k >= 0; k = prev[k]) cells.unshift([2 * (k % NI), 2 * (k / NI | 0)]);
+    let pts = [[cells[0][0] + 1, -24], ...cells.map(([i, j]) => [i + 1, j + 1]), [cells[cells.length - 1][0] + 1, m.coast(cells[cells.length - 1][0] + 1) + 10]];
+    for (let q = 0; q < 2; q++) pts = [pts[0], ...pts.slice(1).flatMap((p, k) => [[.75 * pts[k][0] + .25 * p[0], .75 * pts[k][1] + .25 * p[1]], [.25 * pts[k][0] + .75 * p[0], .25 * pts[k][1] + .75 * p[1]]]), pts[pts.length - 1]];   // Chaikin: rounded bends
+    m.river = { pts, cells: cells.map(([i, j]) => ckey(i, j)) };
+    for (let j = -24; j < 0; j += 2) wet.add(ckey(cells[0][0], j));   // where it comes in from the north: no woods there
+    for (const k of m.river.cells) { wet.add(k); if (cross.has(k)) { const [i, j] = k.split(',').map(Number); m.bridges.push({ i, j, axis: cross.get(k), rail: railC.has(k) }); } }
+  }
+  // Hills: seeded mounds on open ground, clear of towns, depots, roads, the rail, the river and the beach.
+  m.hills = [];
+  const want = Math.max(3, Math.min(30, Math.round(m.wi * m.wj / 3000))), over = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+  const strips = [...m.roads, ...depots.map(y => y.road), ...(m.rail ? [m.rail] : [])].flatMap(r => r.strips), wetB = [...wet].map(k => { const [i, j] = k.split(',').map(Number); return [i, j, i + 2, j + 2]; });
+  for (let k = 0; k < want * 20 && m.hills.length < want; k++) {
+    const r = 5 + rnd() * 7, i = rnd() * m.wi, j = rnd() * m.wj, box = [i - r - 2, j - r - 2, i + r + 2, j + r + 2];
+    if (j + r > m.coast(i) - 3 || [...T, ...depots].some(t => over(box, [t.i0, t.j0, t.i1, t.j1])) || strips.some(st => over(box, st)) || wetB.some(b => over(box, b)) || m.hills.some(o => Math.hypot(o.i - i, o.j - j) < o.r + r + 2)) continue;
+    m.hills.push({ i, j, r, s: Math.floor(rnd() * 1e6) });
+  }
+}
 function buildModel(data) {
   const m = { districts: [], blds: [], by: new Map(), rows: [], lines: [], trees: [], labels: [], cross: [], yards: [], squares: [] };
   const towns = data.namespaces.map(makeTown).filter(t => t.estates.length);
@@ -1431,6 +1515,7 @@ function buildModel(data) {
   // The coast: a gently wavy line south (+j) of the last town.
   const h = hsh(towns.map(t => t.ns.name).join('|'));
   m.coast = i => m.wj + 3 + 2.5 * Math.sin(i * .045 + h % 7) + 1.4 * Math.sin(i * .13 + (h >>> 4) % 5);
+  terrain(m, h);
   // Woods: seeded, clumped by a smooth noise, kept off towns, roads and the beach.
   let seed = h || 12345;
   const rnd = () => (seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296;
@@ -1439,7 +1524,7 @@ function buildModel(data) {
   for (let t = 0; t < n; t++) {
     const i = -18 + rnd() * (m.wi + 36), j = -18 + rnd() * (m.wj + 18);
     if (Math.sin(i * .09 + ph[0]) + Math.sin(j * .11 + ph[1]) + Math.sin((i + j) * .05 + ph[2]) < .6) continue;
-    if (j > m.coast(i) - 2 || [...towns, m.yard, m.rank].some(T => near(i, j, [T.i0, T.j0, T.i1, T.j1], 1.2)) || [...m.roads, m.yardRoad, m.rank.road].some(r => r.strips.some(s => near(i, j, s, .6)))) continue;
+    if (j > m.coast(i) - 2 || [[-.6, -.6], [.6, -.6], [-.6, .6], [.6, .6]].some(([a, b]) => m.wet.has(ckey(Math.floor((i + a) / 2) * 2, Math.floor((j + b) / 2) * 2))) || [...towns, m.yard, m.rank].some(T => near(i, j, [T.i0, T.j0, T.i1, T.j1], 1.2)) || [...m.roads, m.yardRoad, m.rank.road].some(r => r.strips.some(s => near(i, j, s, .6)))) continue;
     m.trees.push({ i, j, s: t, wild: true });
   }
   // Town parks: the plate left over between the ring road and the streets round its estates.
@@ -1620,6 +1705,32 @@ function renderWorld() {
   const dp = (i0, j0, i1, j1) => [P(i0, j0), P(i1, j0), P(i1, j1), P(i0, j1)];
   const coast = off => { const a = []; for (let i = -90; i <= M.wi + 90; i += 3) a.push(P(i, M.coast(i) + off)); return a.concat([P(M.wi + 90, M.wj + 400), P(-90, M.wj + 400)]); };
   const fl = M.land = [{ p: coast(-1.4), f: TM.beach }, { p: coast(0), f: TM.water }];
+  // Terrain (terrain()): the river as two strokes w map units wide (its banks, its water: about a road cell), each hill three
+  // wobbly rings, the top one lighter and up the slope. No new colours: the beach, the water and the grass, shaded.
+  if (M.river) { const rv = M.river.pts.map(p => P(p[0], p[1])); fl.push({ p: rv, f: TM.beach, w: 42 }, { p: rv, f: TM.water, w: 32 }); }
+  for (const hl of M.hills) [[.12, .9], [0, 1.05], [-.18, 1.14]].forEach(([o, f], k) => { const rr = hl.r * (1 - k * .3);
+    fl.push({ p: Array.from({ length: 18 }, (_, q) => { const a = q / 18 * 6.283, d = rr * (1 + .12 * Math.sin(a * 3 + hl.s % 7) + .07 * Math.sin(a * 5 + hl.s % 5)); return P(hl.i + o * hl.r + d * Math.cos(a), hl.j + o * hl.r + d * Math.sin(a)); }), f: shade(TM.grass, f) }); });
+  // The rail (ballast, sleepers, two rails, a platform and a hut at each end) and the bridges' parapets, as points once.
+  M.railPaint = null; M.bridgePaint = [];
+  if (M.rail) {
+    const pts = M.rail.pts.map(p => [...p]), end = (p, q) => { p[0] += Math.sign(q[0] - p[0]); p[1] += Math.sign(q[1] - p[1]); };   // stopped a tile short of each town's rim
+    end(pts[0], pts[1]); end(pts[pts.length - 1], pts[pts.length - 2]);
+    const R = M.railPaint = { line: pts.map(p => P(p[0], p[1])), ties: [], rails: [], deck: [], boxes: [] };
+    pts.slice(1).forEach((q, k) => { const p = pts[k], al = p[1] === q[1], len = Math.abs(q[0] - p[0]) + Math.abs(q[1] - p[1]), sg = Math.sign(q[0] - p[0] + q[1] - p[1]);
+      const at = (u, v) => al ? P(p[0] + sg * u, p[1] + v) : P(p[0] + v, p[1] + sg * u);
+      for (let u = .35; u < len; u += .7) R.ties.push([at(u, -.6), at(u, .6)]);
+      for (const v of [-.3, .3]) R.rails.push([at(-.3, v), at(len + .3, v)]); });
+    for (const [p, q] of [[pts[0], pts[1]], [pts[pts.length - 1], pts[pts.length - 2]]]) {   // along the stub out of each town's gate
+      const al = p[1] === q[1], sg = Math.sign(q[0] - p[0] + q[1] - p[1]), box = (u0, u1, v0, v1, z, col) => { const a = al ? [p[0] + sg * u0, p[0] + sg * u1] : [p[0] + v0, p[0] + v1], b = al ? [p[1] + v0, p[1] + v1] : [p[1] + sg * u0, p[1] + sg * u1];
+        R.boxes.push(...boxFaces(Math.min(...a), Math.max(...a), Math.min(...b), Math.max(...b), 0, z, col)); };
+      box(.5, 3.6, .8, 1.7, 2, '#B7A98F'); box(2.4, 3.4, 1, 1.6, 8, '#C9B79C');
+    }
+  }
+  for (const b of M.bridges) {   // a parapet on each side of the deck; a rail bridge's deck under its ballast
+    const { i, j } = b, sides = b.axis ? [[i + .02, i + .24, j, j + 2], [i + 1.76, i + 1.98, j, j + 2]] : [[i, i + 2, j + .02, j + .24], [i, i + 2, j + 1.76, j + 1.98]];
+    for (const r of sides) M.bridgePaint.push(...boxFaces(...r, 0, 3, '#C9C4B8'));
+    if (b.rail && M.railPaint) M.railPaint.deck.push(dp(i, j, i + 2, j + 2));
+  }
   for (const t of M.towns)   // a town is a plate: its rim, a sidewalk edge, park; its roads are the network's (roadPaint)
     fl.push({ p: [P(t.i0, t.j1), P(t.i1, t.j1), P(t.i1, t.j1, -7), P(t.i0, t.j1, -7)], f: shade(TM.walk, .6) },
       { p: [P(t.i1, t.j0), P(t.i1, t.j1), P(t.i1, t.j1, -7), P(t.i1, t.j0, -7)], f: shade(TM.walk, .45) },
@@ -2082,14 +2193,14 @@ const VEHC = new Map();
 function vehParts(kind, dir) {
   const key = kind + dir + (TM === THEME_MAP.dark ? 'n' : 'd'); if (VEHC.has(key)) return VEHC.get(key);
   const Q = (i, j, z = 0) => [(i - j) * W, (i + j) * H - z], ij = (f, s) => { s += LANE; return [[f, s], [-s, f], [-f, -s], [s, -f]][dir]; };
-  const glass = TM === THEME_MAP.dark ? '#3A4A63' : '#26303D', boxes = [];
-  for (const p of VEH[kind]) {
+  const glass = TM === THEME_MAP.dark ? '#3A4A63' : '#26303D', boxes = [], parts = VEH[kind] || VEH.van;   // a service vehicle before its sheet arrives: a van
+  for (const p of parts) {
     if (p[0] === 'w') boxes.push([p[1], p[2], -.15, -.09, 0, 1.3, '#15181D'], [p[1], p[2], .09, .15, 0, 1.3, '#15181D']);
     else if (p[0] === 'g') boxes.push([p[1] - .006, p[1] + .006, -.1, .1, p[2], p[3], glass]);
     else if (p[0] === 's') boxes.push([p[1], p[2], -.137, -.13, p[3], p[4], glass], [p[1], p[2], .13, .137, p[3], p[4], glass]);
     else boxes.push(p);
   }
-  const body = VEH[kind][2], c = [[body[0], body[2]], [body[1], body[2]], [body[1], body[3]], [body[0], body[3]]].map(([f, s]) => ij(f, s));
+  const body = parts[2], c =[[body[0], body[2]], [body[1], body[2]], [body[1], body[3]], [body[0], body[3]]].map(([f, s]) => ij(f, s));
   const out = [[c.map(([i, j]) => Q(i + .1, j - .06)), 'rgba(0,0,0,.28)']];   // its shadow on the road
   const bx = boxes.map(([f0, f1, s0, s1, z0, z1, col]) => { const a = ij(f0, s0), b = ij(f1, s1); return [Math.min(a[0], b[0]), Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[1], b[1]), z0, z1, col]; })
     .sort((p, q) => p[0] < q[1] && q[0] < p[1] && p[2] < q[3] && q[2] < p[3] ? p[4] - q[4] : (p[0] + p[1] + p[2] + p[3]) - (q[0] + q[1] + q[2] + q[3]));   // stacked parts bottom up, the rest back to front
@@ -2148,7 +2259,7 @@ function draw(c, sc, tx, ty, px, lite, band) {
   ctx.setTransform(sc, 0, 0, sc, tx, ty);
   ctx.globalAlpha = under ? .35 : 1;
   if (under) { ctx.fillStyle = TM.grass; ctx.fillRect(x0, y0, x1 - x0, y1 - y0); }
-  for (const o of M.land) fill(o.p, zoning && o.z ? o.z : o.f);
+  ctx.lineJoin = 'round'; for (const o of M.land) if (o.w) line([o.p], o.f, o.w, []); else fill(o.p, zoning && o.z ? o.z : o.f); ctx.lineJoin = 'miter';   // w: the river, a stroke
   if (M.roadPaint) {   // the roads: Kenney's pieces (roadPaint); far out, asphalt only
     const rp = M.roadPaint.filter(on), hot = o => traffic && o.c.row && o.c.row.hot;
     const pth = l => { const q = new Path2D(); for (const p of l) { q.moveTo(p[0][0], p[0][1]); for (let k = 1; k < p.length; k++) q.lineTo(p[k][0], p[k][1]); q.closePath(); } return q; };
@@ -2161,6 +2272,12 @@ function draw(c, sc, tx, ty, px, lite, band) {
       if (!under) { ctx.fillStyle = TM.dash; ctx.fill(pth(rp.filter(o => o.dash).map(o => o.dash))); }
     }
   }
+  if (M.railPaint) {   // the rail: far out one line; nearer, a rail bridge's deck, ballast, sleepers and rails, and the stations
+    const R = M.railPaint;
+    if (lite) line([R.line], shade(TM.yard, .55), Math.max(4, 1.5 / px), []);
+    else { for (const p of R.deck) fill(p, shade('#8A8580', TM.face)); line([R.line], TM.yard, 26, []); line(R.ties, shade(TM.yard, .6), 3, []); line(R.rails, shade(TM.dash, .8), 1.4, []); for (const [p, col] of R.boxes) fill(p, col); }
+  }
+  if (!lite) for (const [p, col] of M.bridgePaint || []) fill(p, col);   // the bridges' parapets
   const vis = M.lc.filter(on);
   const bare = o => o.row && !(o.row.d.rowN && o.row.d.rowN[o.row.j]);   // a street with no buildings yet is park
   for (const o of vis) fill(o.cv, o.park || o.strip || bare(o) ? TM.park : o.yard ? TM.yard : traffic && o.row?.hot ? HOT_STREET : TM.asphalt);
@@ -2332,7 +2449,7 @@ function draw(c, sc, tx, ty, px, lite, band) {
 }
 // A repaint soon (counts, traffic): a few a second at most, none while the map moves (setVB paints the commit).
 function dirty(ms = 300) { if (!paintT) paintT = setTimeout(() => { paintT = 0; if (!moving && M) { paint(); if (routeSet.size) drawRouteMarks(); markSel(shownSel()); } }, ms); }
-function clearCity() { crewN = 0; $('#life').innerHTML = ''; mip = null; clearTimeout(mipT); mipT = 0; farView = false; cityc.style.visibility = ''; placeFar(); const ctx = cityc.getContext('2d', { alpha: false }); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = TM.grass; ctx.fillRect(0, 0, cityc.width, cityc.height); }
+function clearCity() { crewN = svcN = 0; $('#life').innerHTML = ''; mip = null; clearTimeout(mipT); mipT = 0; farView = false; cityc.style.visibility = ''; placeFar(); const ctx = cityc.getContext('2d', { alpha: false }); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = TM.grass; ctx.fillRect(0, 0, cityc.width, cityc.height); }
 // The building drawn on top at map point (x, y), if any: inside the hexagon around footprint and roof. The faded buildings in
 // front of the selection are seen through, so a click goes through them too; one of them is found only with nothing behind.
 function hitBld(x, y) {
@@ -2648,7 +2765,9 @@ function resShown(b) {
   const chip = sel === b && side.querySelector('[data-res]');
   if (chip) { if (chip.dataset.res && !pending(b.c)) { chip.dataset.res = ''; say(`${b.c.n}: ${listText(b.c)}.`); } chip.textContent = residentsText(b.c); }
   const n = side.querySelector(`.blds [data-b="${b.idx}"] .cnt`); if (n) n.textContent = ' ' + listText(b.c);
+  if (!b.c.busy && (svcErr(b, true) || svcErr(b, false))) dispatch(b, svcErr(b, true) ? 'police' : 'ambulance');   // City services
 }
+const SVC_BTN = '<div class="row"><button class="btn small" data-act="services">City services</button></div>';   // showServices
 function home() {
   sel = null; markSel(null); clearRoute();
   const hot = M.blds.filter(b => b.perf).sort((a, b) => b.heat - a.heat);
@@ -2661,7 +2780,7 @@ function home() {
     setSide(`This is ${D.machine}, right now.`, `<p style="margin:0;line-height:1.5">Tall buildings were counted live. Enter any building to see who lives there.</p>
     ${site ? `<div class="card" role="note"><p style="margin:0;font-size:13px;line-height:1.5">${noRole ? `<b>This account probably has no role in Configuration Manager.</b> It isn’t in the SMS Admins group on ${esc(D.machine)}, so most buildings will be empty: only a few provider classes, such as SMS_AdminRole and SMS_AvailableOperation, have residents. Ask a Configuration Manager administrator for a role, then sign in again. ` : ''}You see what this account’s role, security scopes, and collections allow. Anything else is left out, with no error.</p></div>` : ''}
     ${proc ? `<div class="row"><button class="btn amber" data-act="visit" data-b2="${proc.idx}">Visit ${esc(proc.c.n)}</button></div>` : ''}
-    ${townList()}`, { open: true });
+    ${SVC_BTN}${townList()}`, { open: true });
     return;
   }
   // a short intro per city until dismissed. Live sessions (host or desktop app) have their own welcome.
@@ -2669,7 +2788,7 @@ function home() {
   setSide(welcome, `${intro ? `<div class="card intro" role="region" aria-labelledby="introH"><div class="row" style="justify-content:space-between;flex-wrap:nowrap;align-items:flex-start"><h3 id="introH" style="font-size:15px">${intro.h}</h3><button class="btn small" data-act="intro" aria-label="Hide this intro">Hide</button></div>${intro.body}</div>` : ''}
   <p class="muted" style="margin:0">${esc(D.os)}${D.exportedAt ? ' · exported ' + esc(D.exportedAt.slice(0, 16).replace('T', ' ')) : ''}</p>
   <div class="card"><h3 style="font-size:15px;margin-bottom:6px">How to read the city</h3><ul class="list" style="font-size:13px;line-height:1.45">${TABS[tab].how.map(h => `<li>${h}</li>`).join('')}</ul></div>
-  ${townList()}
+  ${SVC_BTN}${townList()}
   ${hot.length ? `<div class="card"><h3 style="font-size:15px;margin-bottom:8px">Traffic advisor${D.sample ? ' (sample snapshot)' : ''}</h3><ul class="list">${hot.map(b => `<li><button class="linkish mono" data-b="${b.idx}">${esc(b.c.n)}</button> <span class="muted" style="font-size:12px">${esc(b.perf.metric)} ${r1(b.heat)}</span>${meter(b.heat)}</li>`).join('')}</ul></div>` : ''}`, { open: !short() && (!!intro || (!narrow() && store('cimcity-welcome') !== 'closed')) });
 }
 side.addEventListener('click', e => {
@@ -2683,6 +2802,7 @@ side.addEventListener('click', e => {
   else if (t.dataset.act === 'home') { home(); focusIn('[data-t]'); }
   else if (t.dataset.act === 'towns') { home(); setSheet(true); focusIn(`[data-t="${t.dataset.k}"]`); }
   else if (t.dataset.act === 'more') moreBuildings();
+  else if (t.dataset.act === 'services') showServices();
   else if (t.dataset.act === 'intro') { store('cimcity-intro-' + tab, 'closed'); t.closest('.intro').remove(); $('#sideToggle').focus(); }
   else if (t.dataset.act === 'cab') { callCab(sel); side.querySelector('#cab p')?.focus(); }   // the button gives way to the ride's line
   else if (t.dataset.act === 'copy') copyText(t.closest('.card').querySelector('pre').textContent);
@@ -2691,6 +2811,7 @@ side.addEventListener('click', e => {
   if (!t.isConnected && document.activeElement === document.body) $('#sideToggle').focus();
 });
 const linesAt = b => M.lines.filter(L => L.A === b || L.B === b || L.S === b);
+const lineLi = L => `<li><button class="linkish mono" data-l="${L.idx}"><span class="sw" style="background:${L.type === 'highway' ? '#6B7079' : L.color}"></span>${esc(lineName(L))}</button> <span class="muted" style="font-size:12px">${LINE_TYPES[L.type]}</span></li>`;
 
 function selectBuilding(b, quiet) {
   sel = b; markSel(b); clearRoute();
@@ -2700,7 +2821,7 @@ function selectBuilding(b, quiet) {
   <div class="row">${zoneBadge(b.z)}<span class="chip" data-res="${pending(c) ? 1 : ''}">${esc(residentsText(c))}</span></div>
   ${b.perf ? `<div class="card"><div class="row" style="justify-content:space-between"><b>Traffic</b><span>${esc(b.perf.metric)} ${r1(b.heat)}</span></div>${meter(b.heat)}</div>` : ''}
   <div class="row"><button class="btn amber" data-act="enter">Enter building</button><button class="btn primary" data-act="route">Directions here</button></div>
-  ${lines.length ? `<div class="card"><b>${esc(TABS[tab].transit)}</b><ul class="list" style="margin-top:6px">${lines.map(L => `<li><button class="linkish mono" data-l="${L.idx}"><span class="sw" style="background:${L.type === 'highway' ? '#6B7079' : L.color}"></span>${esc(lineName(L))}</button> <span class="muted" style="font-size:12px">${LINE_TYPES[L.type]}</span></li>`).join('')}</ul></div>` : ''}
+  ${lines.length ? `<div class="card"><b>${esc(TABS[tab].transit)}</b><ul class="list" style="margin-top:6px">${lines.map(lineLi).join('')}</ul></div>` : ''}
   <div class="drill"><button class="linkish" data-d="${b.d.idx}" data-from="${b.idx}" style="min-height:24px">All buildings in ${esc(b.d.name)}</button></div>`, { mono: true, said: quiet ? '' : `${c.n}: ${listText(c)}.` });
 }
 
@@ -2859,15 +2980,26 @@ function setTheme(dark, save = true) {
   if (M) { const keep = sel, routed = document.body.classList.contains('routing'); renderWorld(); if (keep) routed ? showRoute(keep, true) : markSel(keep); }
 }
 $('#tTheme').addEventListener('click', () => { setTheme(!document.body.classList.contains('dark')); closeMenu(); });
-setTheme(store('cimcity-theme') !== 'light', false);
+// Auto (Settings): night before 07:00 and from 19:00 by this computer's clock, the same rule as the script after <body>.
+// One timer to the next boundary, nothing per frame; a fixed choice stored since then wins when it fires.
+const clockDark = () => { const h = new Date().getHours(); return h < 7 || h >= 19; };
+let clockTimer;
+function followClock() {
+  clearTimeout(clockTimer); if (store('cimcity-theme') !== 'auto') return;
+  if (clockDark() !== document.body.classList.contains('dark')) setTheme(clockDark(), false);
+  const now = new Date(), h = now.getHours(), next = new Date(now); next.setHours(h < 7 ? 7 : h < 19 ? 19 : 31, 0, 0, 0);
+  clockTimer = setTimeout(followClock, next - now + 1000);
+}
+setTheme(store('cimcity-theme') === 'auto' ? clockDark() : store('cimcity-theme') !== 'light', false); followClock();
 
 function renderLegend() {
   if (!M) return;
   const zoning = document.body.classList.contains('zoning'), under = document.body.classList.contains('under'), traffic = document.body.classList.contains('traffic');
   const types = new Set(M.lines.map(L => L.type)), zones = new Set(M.blds.map(b => b.z));
   $('#legend').innerHTML = under ? `<b>${esc(TABS[tab].transit)}</b>${types.has('subway') ? '<span><span class="sw" style="background:var(--red)"></span>Subway = association class</span>' : ''}${types.has('train') ? '<span><span class="sw" style="background:#2FA897"></span>Train = link class with two IDs</span>' : ''}${types.has('highway') ? '<span><span class="sw" style="background:#6B7079"></span>Highway = a property holding another object’s ID</span>' : ''}<span>Dashed = abstract</span><span class="muted">Click a line for its stops</span>`
-    : traffic ? `<b>Traffic</b><span><span class="sw" style="background:var(--red)"></span>Busy (50%+)</span><span><span class="sw" style="background:var(--warm)"></span>Moderate (20%+)</span><span class="muted">${D.live ? (trafficPaused ? 'Paused' : 'Live, updates every few seconds') : D.sample ? 'Sample snapshot' : 'Snapshot from export time'}</span>${D.live ? `<button class="btn small" id="trafficPause" aria-pressed="${trafficPaused}">Pause</button>` : ''}`
+    : traffic ? `<b>Traffic</b><span><span class="sw" style="background:var(--red)"></span>Busy (50%+)</span><span><span class="sw" style="background:var(--warm)"></span>Moderate (20%+)</span>${WX_LEGEND}<span class="muted">${D.live ? (trafficPaused ? 'Paused' : 'Live, updates every few seconds') : D.sample ? 'Sample snapshot' : 'Snapshot from export time'}</span>${D.live ? `<button class="btn small" id="trafficPause" aria-pressed="${trafficPaused}">Pause</button>` : ''}`
     : `<b>${zoning ? 'Zoning map' : 'Zoning'}</b>${Object.entries(ZONES).filter(([k]) => zones.has(k)).map(([, z]) => `<span><span class="sw" style="background:${z.c}"></span>${esc(z.name)}</span>`).join('')}<span class="muted">${D.live ? 'Tall = counted live. Pale, flat = not counted yet.' : 'Height = residents (instances)'}</span>`;
+  skyApply();
   legendKeys();
 }
 
@@ -3063,6 +3195,9 @@ function syncSettings() {
   $('#animHint').textContent = (own ? 'Set here.' : sysReduced() ? 'Windows has animation effects off, so this starts off.' : 'Follows Windows.') + ' People and crews, floors rising, cars on a building\u2019s street, flying to a spot. Off shows each change as it ends.';
   $('#animSystem').hidden = !own;
   $('#swLife').setAttribute('aria-checked', document.body.classList.contains('life'));
+  const auto = store('cimcity-theme') === 'auto';
+  $('#swClock').setAttribute('aria-checked', auto);
+  $('#clockHint').textContent = auto ? 'Day from 07:00 to 19:00 by this computer’s clock, night the rest. Dark mode in the menu picks one and stays.' : 'Off: Dark mode in the menu picks day or night, and it stays.';
 }
 $('#tSettings').addEventListener('click', () => { closeMenu(); syncSettings(); sdlg.showModal(); liveInto(sdlg); });
 sdlg.addEventListener('close', () => liveBack());
@@ -3070,6 +3205,8 @@ $('#closeSettings').addEventListener('click', () => sdlg.close());
 $('#copyGfx').addEventListener('click', () => copyText(`CimCity graphics: ${graphics()} ${navigator.userAgent}`, 'Graphics details copied.'));
 $('#swAnim').addEventListener('click', () => { store('cimcity-animations', reduced() ? 'on' : 'off'); applyMotion(); syncSettings(); say(`Animation effects ${reduced() ? 'off' : 'on'}.`); });
 $('#swLife').addEventListener('click', () => { setToggle('life', !document.body.classList.contains('life')); syncSettings(); say(`Life ${document.body.classList.contains('life') ? 'on' : 'off'}.`); });
+// The clock's switch says nothing: role=switch is read as on or off, and a theme change is silent.
+$('#swClock').addEventListener('click', () => { store('cimcity-theme', store('cimcity-theme') === 'auto' ? (document.body.classList.contains('dark') ? 'dark' : 'light') : 'auto'); followClock(); syncSettings(); });
 $('#animSystem').addEventListener('click', () => { store('cimcity-animations', ''); applyMotion(); syncSettings(); say(`Animation effects follow Windows: ${reduced() ? 'off' : 'on'}.`); });
 applyMotion();
 
@@ -3134,7 +3271,7 @@ async function copyText(t, ok = 'Copied.') { try { await navigator.clipboard.wri
 // A city keeps its model (data.model) while the other tab shows: switching back builds nothing again (on a slow test machine that
 // was 1.7 s and a whole model of garbage per switch), it only catches up on counts that landed meanwhile.
 function load(data) {
-  D = data; crewN = 0; $('#life').innerHTML = '';   // crews and people of the other city are gone
+  D = data; crewN = svcN = 0; $('#life').innerHTML = '';   // crews and people of the other city are gone
   if (!data.model) data.model = buildModel(data);
   else for (const b of data.model.blds) {
     if (b.rising) { b.rising = b.frame = false; b.h = b.fl * FL; }   // a building that was going up when the tab switched stands finished
@@ -4250,6 +4387,34 @@ function van(b) {
   const el = truck(Math.max(1, vb.w / innerWidth), '#9FD3C7'), p = vanPath(b);
   sprite(el, [...p, ...p.slice(0, -1).reverse()], () => { el.remove(); crewN = Math.max(0, crewN - 1); });
 }
+// City services (#7): a police car to a building that refused access, an ambulance to one that couldn't be read, a garbage
+// truck to one boarded up. Out of the region's yard to its door and back, once a building; at most SVC_MAX out at once, apart
+// from the crews. Life off, reduced motion or a moving map: none (the City services panel says the same in words).
+const SVC_MAX = 3;
+let svcN = 0;
+function dispatch(b, kind) {
+  if (!lifeOn() || svcN >= SVC_MAX || !M || M.blds[b.idx] !== b || b.svc === kind) return;
+  b.svc = kind; svcN++;
+  const el = vehicleEl(kind, Math.max(1, vb.w / innerWidth)), p = crewPath(b);
+  el.wrap.setAttribute('class', 'svc ' + kind);
+  sprite(el, [...p, ...p.slice(0, -1).reverse()], () => { el.remove(); svcN = Math.max(0, svcN - 1); }, tripSpeed(p));
+}
+// What each service answers for, from what the page already has: read errors, deleted classes, transit lines.
+const svcErr = (b, police) => !b.gone && !!b.c.err && (b.c.err.code === 'denied') === police && !['skipped', 'unsupported', 'gone'].includes(b.c.err.code);
+function showServices() {
+  sel = null; markSel(null); clearRoute(); homeView = false;
+  const police = M.blds.filter(b => svcErr(b, true)), ill = M.blds.filter(b => svcErr(b, false)), bin = M.blds.filter(b => b.boarded && !b.gone), hauled = M.blds.filter(b => b.gone).length;
+  const list = (xs, li, none) => xs.length ? `<ul class="list" role="list">${xs.slice(0, LIST_PAGE).map(li).join('')}</ul>${xs.length > LIST_PAGE ? `<p class="muted" style="margin:6px 0 0;font-size:12px">${fmtNum(LIST_PAGE)} of ${fmtNum(xs.length)} shown</p>` : ''}` : `<p style="margin:0">${none}</p>`;
+  const card = (h, what, body) => `<div class="card"><h3 style="font-size:15px;margin-bottom:4px">${h}</h3><p class="muted" style="margin:0 0 6px;font-size:13px;line-height:1.45">${what}</p>${body}</div>`;
+  const none = D.live ? 'None so far.' : 'None: a sample city has no failed reads.';
+  setSide('City services', `<div class="lvl drill"><div class="row" style="justify-content:space-between"><h3 class="kicker bh" tabindex="-1">${esc(D.sample ? 'Sample ' + (tab === 'configmgr' ? 'ConfigMgr site' : 'city') : D.machine)}</h3><button class="btn small" data-act="home">Close</button></div>
+  ${card('Police', 'Buildings that refused this account: access denied. A police car drives out to each one.', list(police, bldLi, none))}
+  ${card('Healthcare', 'Buildings that couldn’t be read: a timeout or a provider failure. An ambulance drives out to each one.', list(ill, bldLi, none))}
+  ${card('Public transport', `${esc(TABS[tab].transit)}: the association classes${tab === 'configmgr' ? ' and ID links' : ''} that join buildings. Select a line to ride it.`, list(M.lines, lineLi, 'No lines in this city.'))}
+  ${card('Garbage collection', 'Classes deleted while you watched: boarded up, then a garbage truck takes them away.', list(bin, bldLi, hauled ? `${plural(hauled, 'building')} taken away.` : 'Nothing to collect.'))}</div>`,
+    { said: `City services: ${plural(police.length, 'building')} denied access, ${fmtNum(ill.length)} couldn’t be read, ${plural(M.lines.length, 'transit line')}, ${fmtNum(bin.length)} boarded up.` });
+  focusIn('.lvl h3');
+}
 // After arrivals the count is asked again, and a tower that has grown gets its new floors under a crane, one at a time.
 const RECOUNT_QUIET = 20000;
 async function recount(b) {
@@ -4274,7 +4439,7 @@ function craneUp(b, fl0) {
 }
 // A deleted class: boarded up now, gone after BOARD_MS. The lot stays empty until the city loads again.
 function boardUp(b, quiet) {
-  b.boarded = performance.now(); b.noact = true; b.c.gone = true; dirty(0);
+  b.boarded = performance.now(); b.noact = true; b.c.gone = true; dirty(0); dispatch(b, 'garbage');
   if (!quiet) say(`${b.c.n} closed: the building is boarded up.`);
   setTimeout(() => demolish(b, quiet), D.demo ? 4000 : BOARD_MS);
 }
@@ -4307,6 +4472,11 @@ const demo = {
   },
   grow(b, count) { demo.on(); b.crane = true; mergeResidents(liveKey(b), b.c, { c: count, cx: false, i: b.c.i }); },   // a count that grew: the floors go up under a crane
   remove(ns, name) { demo.on(); applyActivity({ schema: [{ ns, t: 'deleted', class: name }] }); },
+  load(cpu, mem, total = 32 * 2 ** 30) {   // a made-up Traffic reading: CPU and memory used, in percent, on a 32 GB machine
+    demo.on();
+    applyTraffic({ perf: { ...D.perf, Win32_Processor: { metric: 'CPU %', load: cpu, top: [] }, Win32_PhysicalMemory: { metric: 'Memory used %', load: mem, top: [], used: total * mem / 100, total } } });
+  },
+  fail(name, code = 'denied') { demo.on(); const b = M.blds.find(x => x.c.n === name); b.c.err = { code, detail: '' }; resShown(b); },   // a read refused (police) or failed (ambulance)
   story() {
     demo.on();
     const ns = D.namespaces[0].name, busy = M.blds.find(b => b.c.n === 'Win32_Process') || M.blds.find(b => !b.c.a && !b.c.as), at = (ms, f) => setTimeout(f, ms);
@@ -4314,6 +4484,7 @@ const demo = {
     at(5000, () => demo.arrive(actKey(busy), 8, 0));
     at(7000, () => demo.create(ns, 'Win32_DemoTwo', 'Win32_Service'));
     at(13000, () => demo.remove(ns, 'Win32_DemoOne'));
+    [[1000, 8, 40], [4000, 35, 55], [8000, 70, 78], [11000, 95, 88], [13000, 97, 93], [18000, 12, 45]].forEach(([ms, c, m]) => at(ms, () => demo.load(c, m)));   // the weather
   }
 };
 if (new URLSearchParams(location.search).get('demo') === 'story') (function wait() { if (M && D && !D.live) demo.story(); else setTimeout(wait, 300); })();
@@ -4410,8 +4581,30 @@ async function spaceEvent(e) {
   sprite(el, p, () => stage(1), spd);
 }
 const band = h => h >= 50 ? 2 : h >= 20 ? 1 : 0;
+// Weather: the machine as a whole. CPU (Win32_Processor's load) is the sky over the map: clear, cloud from 20%, smog from 50%,
+// a storm at 90% two readings running. Free memory is the water in a tower in the Traffic legend, which says it all in words
+// too. Runs when a reading lands or the legend is drawn, never per frame, and says nothing aloud: a reading is not news.
+const WX = { clear: 'Clear skies', cloud: 'Cloudy', smog: 'Smog', storm: 'Storm' };
+const WX_LEGEND = '<span id="wx" hidden><svg width="12" height="16" viewBox="0 0 12 16" aria-hidden="true"><rect x="1" y="1" width="10" height="10" rx="2" fill="none" stroke="currentColor"/><rect id="wxWater" x="2" y="2" width="8" height="8" fill="#3F8FB8"/><path d="M3 11v4M9 11v4" stroke="currentColor"/></svg><span id="wxSay"></span> <button class="btn small" id="wxBtn" aria-pressed="true">Weather</button></span>';
+let wxOff = store('cimcity-weather') === 'off', wxHigh = 0;
+function skyApply(fresh) {
+  const cpu = D && D.perf.Win32_Processor, mem = D && D.perf.Win32_PhysicalMemory, sky = $('#weather'), wx = $('#wx');
+  if (fresh) wxHigh = cpu && cpu.load >= 90 ? wxHigh + 1 : 0;
+  const kind = !cpu ? '' : wxHigh >= 2 ? 'storm' : cpu.load >= 50 ? 'smog' : cpu.load >= 20 ? 'cloud' : 'clear';
+  const on = !!kind && !wxOff && document.body.classList.contains('traffic');
+  sky.className = on ? kind : '';
+  sky.style.opacity = on ? Math.min(.3, .08 + cpu.load / 400) : 0;
+  if (!wx || (wx.hidden = !kind)) return;
+  const gb = n => (n / 2 ** 30).toFixed(1), free = mem ? 100 - mem.load : 100, water = $('#wxWater');
+  water.parentNode.style.display = mem ? '' : 'none';
+  water.setAttribute('y', 2 + 8 * (1 - free / 100)); water.setAttribute('height', 8 * free / 100);
+  $('#wxSay').textContent = `${WX[kind]}: CPU ${Math.round(cpu.load)}%` + (!mem ? '' : `, memory ${Math.round(mem.load)}% used`
+    + (mem.total ? ` (${gb(mem.used)} of ${gb(mem.total)} GB)` : '') + (mem.load >= 90 ? ', the water tower is running dry' : ''));
+  $('#wxBtn').setAttribute('aria-pressed', !wxOff);
+}
+$('#legend').addEventListener('click', e => { if (!e.target.closest('#wxBtn')) return; wxOff = !wxOff; store('cimcity-weather', wxOff ? 'off' : 'on'); skyApply(); });
 function applyTraffic(body) {
-  if (!M || !D.live) return;
+  if (!M || !(D.live || D.demo)) return;
   D.perf = normPerf(body && body.perf);
   let changed = false;
   for (const b of M.blds) {
@@ -4426,6 +4619,7 @@ function applyTraffic(body) {
     changed = true;
   }
   if (changed) dirty();
+  skyApply(true);
   // Busy residents past the host's instance cap (a 300-process Win32_Process lists 200) are added from the reading,
   // busiest first, so the load you're looking for is always on a floor.
   if (!inEl.hidden && inB && inB.perf && inB.c.seen && !inB.c.busy && !RIDE) {

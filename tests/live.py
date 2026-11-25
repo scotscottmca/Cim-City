@@ -364,7 +364,7 @@ def revealed_value_case(new, check, until):
 # interior is closed, or the tab is hidden.
 def stale_say_case(new, check, until):
     pg, h = new(overrides={'namespaces': ok(dict(NAMESPACES, capabilities=['counts', 'instance'])), 'instance:Win32_Service': 'abort'}); until(pg, LIVE_OK, 'stale line: loaded')
-    pg.evaluate('SAY_GAP = 600')
+    pg.evaluate('SAY_GAP = 3000')   # long enough that Back always lands before the waiting line is due, on a slow runner too
     two = "watchSay(WATCH, { came: 1, went: 0 }); watchSay(WATCH, { came: 2, went: 1 }); window.__t = performance.now(); window.__w = WATCH"
     waited = "performance.now() > __t + SAY_GAP + 300"
     def open_and_say():
@@ -712,6 +712,11 @@ def main():
         until(pg, "() => residentsText(M.blds.find(b => b.c.n === 'Win32_Denied').c) === 'access denied'", 'counts: a denied count marks the building as denied')
         until(pg, "() => residentsText(M.blds.find(b => b.c.n === 'Win32_Skip').c) === 'not read live'", 'counts: a skipped count marks the building as not read live')
         until(pg, "() => residentsText(M.blds.find(b => b.c.n === 'Win32_Failed').c) === 'not supported here'", 'counts: an unsupported count says so without entering, by its code, not its text')
+        pg.evaluate('showServices()')
+        got = pg.evaluate("[[...document.querySelectorAll('#side [data-b]')].map(x => x.textContent), document.querySelector('#liveSay').textContent]")
+        check('services: police lists the denied building; skipped and unsupported are no service (%s)' % got, any(t.startswith('Win32_Denied') for t in got[0])
+              and not any(t.startswith(('Win32_Skip', 'Win32_Failed')) for t in got[0]) and 'City services: 1 building denied access, 0 couldn' in got[1])
+        pg.evaluate('home()')
         enter(pg, 'Win32_Skip'); pg.wait_for_timeout(300)
         check('counts: entering a skipped building explains without asking again', 'This building isn’t read live' in text(pg, '#interior') and h.count('Win32_Skip') == 0)
         pg.click('#inBack')
@@ -1064,6 +1069,7 @@ def main():
         def perf(load, mine):
             return ok({'perf': {'Win32_Processor': {'metric': 'CPU %', 'load': load, 'top': []},
                                 'Win32_Process': {'metric': 'CPU %', 'load': load, 'top': [{'name': 'notepad', 'pid': 1234, 'value': mine}]},
+                                'Win32_PhysicalMemory': {'metric': 'Memory used %', 'load': 15, 'top': [], 'used': 2576980378, 'total': 17179869184},
                                 'Win32_Service': {'error': {'code': 'denied', 'detail': 'Access denied'}}}})   # an entry the host couldn't read
         procs = ok({'c': 2, 'cx': False, 'i': [{'Handle': '4', 'Name': 'System', 'ProcessId': 4}, {'Handle': '1234', 'Name': 'notepad.exe', 'ProcessId': 1234}]})
         pg, h = new(overrides={'namespaces': ok(dict(NAMESPACES, capabilities=['counts', 'traffic'])), 'traffic': perf(5, 1.5), 'Win32_Process': procs})
@@ -1078,6 +1084,7 @@ def main():
         check('live traffic: an error entry leaves its building untinted', pg.evaluate("(() => { const b = M.blds.find(b => b.c.n === 'Win32_Service'); return !b.perf && b.heat === 0; })()"))
         check('live traffic: calm Win32_Process does not glow', not pg.evaluate('(' + hot + ')()'))
         check('live traffic: legend says live, with a Pause button', 'Live, updates' in text(pg, '#legend') and pg.get_attribute('#trafficPause', 'aria-pressed') == 'false')
+        check('live traffic: the weather in words, memory from the host\'s bytes (%s)' % text(pg, '#wxSay'), 'Clear skies: CPU 5%, memory 15% used (2.4 of 16.0 GB)' == text(pg, '#wxSay'))
         pg.evaluate('window.__paints = M.paints')
         h.r['traffic'] = perf(92, 88.4)
         until(pg, "() => (" + hot + ")() && M.paints > __paints", 'live traffic: a busy CPU makes Win32_Process glow (repainted) within one poll', timeout=1000)

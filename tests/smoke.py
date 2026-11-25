@@ -21,7 +21,14 @@ RINGS = '''M.districts.flatMap(d => { const { w: a, e: b, n: c, s: e } = aveC(d)
   return [['north', m, c], ['south', m, e], ['west', a, n], ['east', b, n]].map(([side, i, j]) => [d.name, side, i, j]); })
   .filter(([, , i, j]) => !M.net.cells.has(ckey(Math.floor(i / 2) * 2, Math.floor(j / 2) * 2)))
   .map(([name, side]) => name + ' ' + side)'''
-LAYOUT = "JSON.stringify([M.towns.map(t => [t.ns.name, t.num, t.i0, t.j0, t.i1, t.j1]), M.districts.map(d => [d.name, d.i0, d.j0, d.i1, d.j1]), M.roads.map(r => r.pts), M.blds.map(b => [b.c.n, b.i0, b.j0])])"
+LAYOUT = "JSON.stringify([M.towns.map(t => [t.ns.name, t.num, t.i0, t.j0, t.i1, t.j1]), M.districts.map(d => [d.name, d.i0, d.j0, d.i1, d.j1]), M.roads.map(r => r.pts), M.blds.map(b => [b.c.n, b.i0, b.j0]), M.river && M.river.pts, M.rail && M.rail.pts, M.bridges, M.hills])"
+# terrain: no road (and not the rail) crosses a third town; the bridges are exactly the cells where the river meets a road or the
+# rail, and each is a straight piece; a river and, with two towns or more, a rail line.
+TERRAIN = """(() => { const T = M.towns, hits = (s, t) => s[0] < t.i1 - .5 && s[2] > t.i0 + .5 && s[1] < t.j1 - .5 && s[3] > t.j0 + .5;
+  const third = [...M.roads, ...(M.rail ? [M.rail] : [])].filter(r => r.strips.some(s => T.some(t => t !== r.a && t !== r.b && hits(s, t)))).map(r => r.a.ns.name + ' - ' + r.b.ns.name);
+  const rail = new Set(M.rail ? routeCells(M.rail.pts, []) : []), want = (M.river ? M.river.cells : []).filter(k => M.net.cells.has(k) || rail.has(k)).sort();
+  const got = M.bridges.map(b => ckey(b.i, b.j)).sort(), bent = M.bridges.filter(b => { const c = M.net.cells.get(ckey(b.i, b.j)); return c && c.piece !== 'straight'; }).length;
+  return { third, river: !!M.river, rail: !!M.rail, towns: T.length, bridges: got.length, match: JSON.stringify(want) === JSON.stringify(got), bent }; })()"""
 REGION = """(() => { const T = M.towns, gap = (a, b) => Math.max(a.i0 - b.i1, b.i0 - a.i1, a.j0 - b.j1, b.j0 - a.j1);
   const minGap = Math.min(999, ...T.flatMap((a, x) => T.slice(x + 1).map(b => gap(a, b))));
   const seen = new Set([T[0]]); let grew = true;
@@ -38,6 +45,10 @@ def region(pg, tag, first='root\\cimv2'):
     if r['reach'] != r['towns']: errs.append(f'{tag}: {r["towns"] - r["reach"]} towns not reachable by road from {r["first"]}')
     if r['labelled'] != r['towns']: errs.append(f'{tag}: far view labels {r["labelled"]} of {r["towns"]} towns')
     if first and r['first'] != first: errs.append(f'{tag}: town 1 is {r["first"]}, not {first}')
+    t = pg.evaluate(TERRAIN); print(tag, 'terrain:', t)
+    if t['third']: errs.append(f'{tag}: roads cross a third town: {t["third"]}')
+    if not t['match'] or t['bent']: errs.append(f'{tag}: bridges are not where the river meets a road or the rail, or sit on a bend: {t}')
+    if not t['river'] or (t['towns'] > 1 and not t['rail']): errs.append(f'{tag}: no river, or no rail line between towns: {t}')
     return r
 def big_city():   # shaped like a real machine: root\wmi mostly ETW event classes, plus driver families
     c = lambda n, s='', a=False: {'n': n, 's': s, 'a': a, 'as': False, 'p': [{'n': 'Name', 't': 'String', 'k': True}], 'm': [], 'c': -1, 'i': []}
@@ -287,7 +298,7 @@ with sync_playwright() as p:
 import functools, http.server, threading
 class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
-srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(url[7:].rsplit('/learn/', 1)[0])))
+srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(pathlib.Path(__file__).parent.parent / 'web' / 'dist')))
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 base = f'http://127.0.0.1:{srv.server_address[1]}'
 with sync_playwright() as p:
@@ -710,13 +721,26 @@ with sync_playwright() as p:
         kb.context.close()
     # the first paint is in the theme setTheme will choose. The page cut off before its main script is night, and day for a visitor who chose day.
     cut = pathlib.Path(url[7:]).read_text(encoding='utf-8'); cut = cut[:cut.index("<script>\n'use strict'")]
-    for stored, want in ((None, ['dark', 'rgb(38, 56, 42)', '#141B25', 'undefined']), ('light', ['', 'rgb(127, 174, 82)', '#1E2A3A', 'undefined'])):
+    # Auto follows the clock (faked here): day from 07:00 to 19:00, night the rest.
+    NIGHT, DAY = ['dark', 'rgb(38, 56, 42)', '#141B25', 'undefined'], ['', 'rgb(127, 174, 82)', '#1E2A3A', 'undefined']
+    for stored, want in ((None, NIGHT), ('light', DAY), ('auto 12', DAY), ('auto 6', NIGHT), ('auto 19', NIGHT)):
         ctx = br.new_context(); fp = ctx.new_page(); fp.route('**/learn/cim/', lambda r: r.fulfill(body=cut, content_type='text/html; charset=utf-8'))
-        if stored: ctx.add_init_script("try { localStorage.setItem('cimcity-theme', 'light') } catch (e) {}")
+        if stored: ctx.add_init_script("try { localStorage.setItem('cimcity-theme', '%s') } catch (e) {} %s" % (stored.split()[0], f'Date.prototype.getHours = () => {stored.split()[1]};' if ' ' in stored else ''))
         fp.goto(base + '/learn/cim/')
         got = fp.evaluate("[document.body.className, getComputedStyle(document.body).backgroundColor, document.querySelector('meta[name=theme-color]').content, typeof setTheme]")
         if got != want: errs.append(f'first paint, stored theme {stored}: {got}')
         ctx.close()
+    # Auto on the whole page: the boundary changes the theme, a fixed choice (Dark mode) wins over the clock, the Settings
+    # switch goes back to the clock, and none of it is said.
+    ctx = br.new_context(); ctx.add_init_script("try { localStorage.setItem('cimcity-theme', 'auto') } catch (e) {} window.__h = 12; Date.prototype.getHours = () => __h;")
+    ck = ctx.new_page(); ck.goto(base + '/learn/cim/'); ck.wait_for_function("typeof M === 'object' && M && document.querySelector('#side [data-t]')")
+    ck.evaluate("(() => { window.__says = 0; new MutationObserver(() => __says++).observe(document.querySelector('#liveSay'), { childList: true, characterData: true, subtree: true }); })()")
+    DARK = "document.body.classList.contains('dark')"
+    got = [ck.evaluate(DARK), ck.evaluate(f"(() => {{ __h = 19; followClock(); return {DARK}; }})()"),
+           ck.evaluate(f"(() => {{ document.querySelector('#tTheme').click(); __h = 22; followClock(); return [{DARK}, localStorage.getItem('cimcity-theme')]; }})()"),
+           ck.evaluate(f"(() => {{ document.querySelector('#swClock').click(); return [{DARK}, localStorage.getItem('cimcity-theme')]; }})()"), ck.evaluate('__says')]
+    if got != [False, True, [False, 'light'], [True, 'auto'], 0]: errs.append(f'auto theme [noon, 19:00, Dark mode then 22:00, clock switch, lines said]: {got}')
+    ctx.close()
     # A long list comes 200 at a time: "Show more" by keyboard reaches the rest, and the list above keeps its place.
     kb = br.new_context(viewport={'width': 1280, 'height': 800}).new_page(); kb.goto(base + '/learn/cim/'); kb.wait_for_function("typeof M === 'object' && M && document.querySelector('#side [data-t]')")
     kb.evaluate("raw => { const d = normalize(raw); DATA.windows = d; showTab('windows'); }", big_city())

@@ -200,9 +200,11 @@ The export's `perf` snapshot, read now: one read each of `Win32_PerfFormattedDat
   "Win32_Process": { "metric": "CPU %", "load": 64, "top": [{ "name": "msedge#3", "pid": 4120, "value": 41.2 }] },
   "Win32_LogicalDisk": { "metric": "Disk time %", "load": 22, "top": [{ "name": "C:", "value": 22 }] },
   "Win32_NetworkAdapter": { "metric": "Bandwidth %", "load": 7, "top": [{ "name": "Intel[R] Wi-Fi 6 AX201 160MHz", "value": 7 }] },
-  "Win32_PhysicalMemory": { "metric": "Memory used %", "load": 71, "top": [] }
+  "Win32_PhysicalMemory": { "metric": "Memory used %", "load": 71, "top": [], "used": 24394530816, "total": 34359738368 }
 } }
 ```
+
+- The machine as a whole is two entries: CPU is `Win32_Processor.load` (all cores), and memory is `Win32_PhysicalMemory`, whose `used` and `total` are bytes (`TotalVisibleMemorySize` less `FreePhysicalMemory`, and `TotalVisibleMemorySize`, from the same `Win32_OperatingSystem` read; WMI gives KB). `used` and `total` are optional: an export and an older host leave them out, and the page then says the percentage alone. The page shows these as the **Weather** in the Traffic legend: the sky over the map from CPU (clear, cloud from 20%, smog from 50%, a storm at 90% two readings running), a water tower that empties as memory fills, and the same in words ("Smog: CPU 82%, memory 71% used (22.7 of 32.0 GB)"). It is set when a reading lands, never per frame, says nothing aloud, and **Weather** in the legend turns the sky off.
 
 - Keys are class names, as in an export (see the guide's import format). A key can also be `<namespace>|<class>`; the page matches that form first, in whichever live city is showing. `load` is 0-100 and tints the building: 20+ warm, 50+ hot, and a hot building's street glows too.
 - `Win32_Process.top` is every process using CPU, busiest first, up to 50. `value` is its share of all cores, and `pid` is its `ProcessId`, which the page matches to residents. Other `top` entries match residents by name.
