@@ -17,7 +17,10 @@ November 25:
 - **#30** (issue #13): hills, a river, bridges, a rail line and roads around towns in the way, all seeded from names.
 - **#32** (issue #15): the client's `root\ccm` namespaces as towns in the Windows CIM tab, with rides to their site objects when the ConfigMgr city is loaded.
 - **#33** (issues #5 and #16, with #34): the Services desk. A session unlock and a native Yes/No box before every call, enforced by the host and logged to `invoke.log`. In ConfigMgr namespaces only four methods can be called: `RequestRefresh`, a one-device client notification (types 8 to 12), and two `CCM_ClientUtilities` methods.
-- **#26:** a PR that changes only Markdown runs no tests. **#31, #35:** smoke runs on Windows; the stale-line check no longer races.
+- **#38, #42** (issue #13): a town added live keeps off the river and hills, its roads get bridges, and the river at night zoomed far out no longer reads as a road.
+- **#39** (issue #19): the weather text is in the side panel too, and the exporter writes memory `used` and `total`.
+- **#41** (issue #7): a count that times out is listed under healthcare as timed out; lists over 200 get **Show more**; the panel is in `tests/a11y.py`.
+- **#26, #37:** a PR that changes only Markdown runs no tests. **#40:** the desktop selftest waits for a closing subscription instead of racing it. **#31, #35:** smoke runs on Windows; the stale-line check no longer races.
 
 November 24: #21, #22 (security hardening), #23 (Kenney roads), and Dependabot (#1, #2, #3, #20).
 
@@ -27,9 +30,8 @@ The machine this is developed on is a ConfigMgr site server with the client inst
 
 1. **The owner's real-site checks for #16:** RequestRefresh on a test collection, a machine-policy notification to a test device, `DetermineIfRebootPending` locally, a No, and a refused type 17. The list is on the issue.
 2. **A real ride for #15:** deploy one application or update to the lab client and follow it to the site.
-3. **Feature gaps, still feature work:** #19's text in the side panel and in the exporter; #7's panel in `tests/a11y.py` and **Show more**; #13's live-added town and its bridge, and the dark river zoomed out.
-4. **Next features:** #4 (remote machines), #17 (the win-arm64 zip).
-5. **Then the performance phase:** #8, #9, #10, and the performance boxes left on #13, #14 and #19.
+3. **Next features:** #4 (remote machines), #17 (the win-arm64 zip).
+4. **Then the performance phase:** #8, #9, #10, and the performance boxes left on #13, #14 and #19.
 
 ## Open issues
 
@@ -40,12 +42,12 @@ The machine this is developed on is a ConfigMgr site server with the client inst
 | #9 | P3 | WMI provider host grows to 1 GiB | Performance phase: read the watcher's CSV. |
 | #10 | P3 | Live city from WMI events | Performance phase: the `WmiPrvSE` budget. |
 | #5 | P4 | Services desk | The owner's call on a test instance. |
-| #7 | P4 | City services | Timed-out counts, **Show more**, a11y states. |
-| #13 | P4 | Region terrain | A live-added town and the river; dark river zoomed out; performance. |
+| #7 | P4 | City services | Performance only. |
+| #13 | P4 | Region terrain | Performance only. |
 | #14 | P4 | Day/night cycle | Performance only. |
 | #15 | P4 | ConfigMgr phase 2: client side | A real ride; policy as administrator. |
 | #16 | P4 | ConfigMgr phase 3: actions | The owner's real-site checks. |
-| #19 | P4 | CPU and memory in the city | Side-panel text, exporter fields, performance. |
+| #19 | P4 | CPU and memory in the city | Performance only. |
 | #4 | P4 | Desktop: remote machines | Not started. |
 | #11 | P4 | ConfigMgr grouping reviewed by an expert | Needs an expert. |
 | #12 | P4 | ConfigMgr live on a large site | Needs a larger lab. |
