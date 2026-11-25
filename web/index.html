@@ -4561,7 +4561,8 @@ const placedTown = T => {
     const dist = Math.hypot(i0 + T.w / 2 - cx, j0 + T.d / 2 - cy);
     if (best && dist >= best[2]) continue;
     if ([...M.towns, M.yard, M.rank].every(o => i0 >= o.i1 + GAP || i0 + T.w <= o.i0 - GAP || j0 >= o.j1 + GAP || j0 + T.d <= o.j0 - GAP)
-      && wet.every(([i, j]) => i + 2 <= i0 - 3 || i >= i0 + T.w + 3 || j + 2 <= j0 - 3 || j >= j0 + T.d + 3)) best = [i0, j0, dist];
+      && wet.every(([i, j]) => i + 2 <= i0 - 3 || i >= i0 + T.w + 3 || j + 2 <= j0 - 3 || j >= j0 + T.d + 3)
+      && M.hills.every(h => h.i + h.r + 2 <= i0 || h.i - h.r - 2 >= i0 + T.w || h.j + h.r + 2 <= j0 || h.j - h.r - 2 >= j0 + T.d)) best = [i0, j0, dist];   // hills: their box clear of the town, as at load
   }
   return best;
 };

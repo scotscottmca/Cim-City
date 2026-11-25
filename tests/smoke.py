@@ -29,13 +29,14 @@ TERRAIN = """(() => { const T = M.towns, hits = (s, t) => s[0] < t.i1 - .5 && s[
   const rail = new Set(M.rail ? routeCells(M.rail.pts, []) : []), want = (M.river ? M.river.cells : []).filter(k => M.net.cells.has(k) || rail.has(k)).sort();
   const got = M.bridges.map(b => ckey(b.i, b.j)).sort(), bent = M.bridges.filter(b => { const c = M.net.cells.get(ckey(b.i, b.j)); return c && c.piece !== 'straight'; }).length;
   return { third, river: !!M.river, rail: !!M.rail, towns: T.length, bridges: got.length, match: JSON.stringify(want) === JSON.stringify(got), bent }; })()"""
-# towns added live (demo.town): none on the river or the rail, none moving a town or bridge that stood; TERRAIN after it covers
+# towns added live (demo.town): none on the river, the rail or a hill, none moving a town or bridge that stood; TERRAIN after it covers
 # their roads (a bridge wherever one meets the river, on a straight piece).
 LIVE_TOWNS = """async n => { const at = () => JSON.stringify([M.towns.map(t => [t.ns.name, t.i0, t.j0, t.i1, t.j1]), M.bridges]), before = JSON.parse(at()), t0 = M.towns.length;
   for (let k = 0; k < n; k++) { demo.town('root\\\\Riverside' + k, 4 + 3 * k); await new Promise(r => setTimeout(r, 400)); }
   const now = JSON.parse(at()), wet = [...M.wet].map(k => k.split(',').map(Number));
   const onRiver = M.towns.slice(t0).filter(t => wet.some(([i, j]) => i < t.i1 && i + 2 > t.i0 && j < t.j1 && j + 2 > t.j0)).map(t => t.ns.name);
-  return { added: M.towns.length - t0, moved: JSON.stringify([now[0].slice(0, t0), now[1].slice(0, before[1].length)]) !== JSON.stringify(before), onRiver, bridges: now[1].length - before[1].length }; }"""
+  const onHill = M.towns.slice(t0).filter(t => M.hills.some(h => h.i + h.r > t.i0 && h.i - h.r < t.i1 && h.j + h.r > t.j0 && h.j - h.r < t.j1)).map(t => t.ns.name);
+  return { added: M.towns.length - t0, moved: JSON.stringify([now[0].slice(0, t0), now[1].slice(0, before[1].length)]) !== JSON.stringify(before), onRiver, onHill, bridges: now[1].length - before[1].length }; }"""
 # at night, zoomed far out (draw's lite), the river's colour against a road's: the middle of river and road cells away from each
 # other, each painted alone into one pixel; the most common colour of each. Light mode is left as it was.
 NIGHT_RIVER = """() => { const dark = document.body.classList.contains('dark'); setTheme(true, false);
@@ -316,7 +317,7 @@ with sync_playwright() as p:
         errs.append('big: clicking a far-away town did not zoom to it')
     # Towns added live keep off the river and the rail, move nothing, and their roads cross the river on bridges as at load.
     lt = pg.evaluate(LIVE_TOWNS, 8); print('big: live towns:', lt)
-    if lt['added'] != 8 or lt['moved'] or lt['onRiver']: errs.append(f'big: towns added live: {lt}')
+    if lt['added'] != 8 or lt['moved'] or lt['onRiver'] or lt['onHill']: errs.append(f'big: towns added live: {lt}')
     region(pg, 'big + live towns', first=None)
     br.close()
 
