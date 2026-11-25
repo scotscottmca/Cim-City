@@ -154,7 +154,36 @@ In a live site you can also do the following:
 
 Turn on **Traffic** to see live load: CPU, processes, disks, network, and memory, read about every 2 seconds. Busy buildings and their streets glow, and inside `Win32_Process` each process shows its CPU %. To stop reading, select **Pause** in the legend. Reading also stops while **Traffic** is off or the window is hidden.
 
-The app only reads. The page can call allowlisted routes and can't send its own queries. To follow an ID, the page sends a property name and a value, and the app builds the filter. For the routes and their error codes, see the [CimCity live contract](live-contract.md).
+The app only reads, unless you unlock the Services desk (below). The page can call allowlisted routes and can't send its own queries. To follow an ID, the page sends a property name and a value, and the app builds the filter. For the routes and their error codes, see the [CimCity live contract](live-contract.md).
+
+### Call a method at the Services desk <a href="#services-desk" id="services-desk"></a>
+
+Every building's lobby and every resident has a **Services desk** card that lists the class's methods with their parameters, read from the class definition. The lobby lists the static methods, and a resident lists its own, such as `StopService` on a `Win32_Service` resident.
+
+The desk starts locked, so CimCity is read-only. To call a method:
+
+1. Select **Unlock for this session**, and then select **Yes** in the CimCity dialog that asks. While it's unlocked, the interior shows **Services desk unlocked**. Closing the app locks it again; it's never saved.
+2. Select the method, for example `StopService` on the `Spooler` resident. The card shows its parameters and the same call in PowerShell (`Invoke-CimMethod`). Fill in any parameters you want to send, and then select **Call StopService**. The card says "Waiting for your answer in CimCity…".
+3. Check the CimCity dialog. It names the namespace, class, method, the resident's keys and each parameter, and shows the same call in PowerShell. Select **Yes** to call it, or **No** (the default) to leave it. It asks every time, and only this dialog can say yes: the page can't.
+
+The result, `ReturnValue` and any out parameters, the error, or "Not called" after a **No**, shows on the desk card. To make CimCity read-only again, select **Lock**.
+
+{% hint style="warning" %}
+A call changes your machine, and it may not be undone. CimCity runs as you, so a call can do what your account can do.
+{% endhint %}
+
+- Only String, integer, and Boolean parameters can be sent. A parameter of another type, such as a date or an object, is left out.
+- A resident is named by its key properties, never by a query, so a resident with a key that isn't text, a number, or a date can't be called.
+- Every call is logged as one line in `%LOCALAPPDATA%\CimCity\invoke.log`: the time, namespace, class, method, the resident's keys, the parameters, and the result or error. A parameter whose name looks like a password or credential is logged as `(hidden)`.
+- Classes on the skip list, such as `Win32_Product`, aren't called.
+
+#### Configuration Manager actions <a href="#configmgr-actions" id="configmgr-actions"></a>
+
+In Configuration Manager, the Services desk calls only three kinds of actions; every other ConfigMgr method is listed without **Call**. Like any call, each is asked again in CimCity's own dialog, which names its target; select **Yes** there to call it:
+
+- **Refresh a collection's membership.** Open a collection in the `SMS_Collection` building, select `RequestRefresh`, and then select **Call RequestRefresh**. To refresh its subcollections too, set `includesubcollections` to `true`.
+- **Send a client notification to a device.** Open a device in the `SMS_R_System` building, choose the type on its Services desk card, and then select **Send a client notification**. The types: machine policy retrieval, user policy retrieval, discovery data collection, software inventory, or hardware inventory. It goes to that device only (through All Systems, `SMS00001`); the result is the `OperationID`, which you can follow in the console under **Monitoring** > **Client Operations**.
+- **Ask the local client.** In the `root\ccm\ClientSDK` town, open the `CCM_ClientUtilities` building's lobby, select `DetermineIfRebootPending` (reads whether a restart is pending) or `GetMachinePolicy`, and then select **Call** (asks the client to retrieve machine policy now). `RestartComputer` isn't offered.
 
 ### Live mode limits <a href="#live-mode-limits" id="live-mode-limits"></a>
 

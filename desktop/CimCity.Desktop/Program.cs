@@ -233,6 +233,82 @@ static class Program
             Console.WriteLine($"{(ok ? "ok  " : "FAIL")} a by-key read that answers 0x00040004 blocks reads by key and filter for the session: {s0} {s1} {s2} {s3}");
             if (!ok) fail++;
         }
+        // The Services desk: locked until the app's own dialog says yes, bad names and undeclared parameters refused, and one
+        // harmless real call: Win32_Process.GetOwner on this process reads its owner and changes nothing. Logged to a temp file.
+        {
+            var log = Path.Combine(Path.GetTempPath(), $"cimcity-selftest-invoke-{Environment.ProcessId}.log");
+            live.InvokeLog = log;
+            var pid = Environment.ProcessId;
+            var me = $"/api/invoke?ns=root%5Ccimv2&class=Win32_Process&method=GetOwner&key.Handle={pid}";
+            static string Code(JsonNode b) => (string?)b["code"] ?? "";
+            // The call's Yes/No, answered in-process here (MainForm shows the real dialog): every text asked is kept.
+            var asked = new List<string>();
+            live.ConfirmCall = t => { asked.Add(t); return false; };
+            using var ping = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "ping.exe"), "-n 60 127.0.0.1") { CreateNoWindow = true, UseShellExecute = false })!;
+            var kill = $"/api/invoke?ns=root%5Ccimv2&class=Win32_Process&method=Terminate&key.Handle={ping.Id}";
+            (string what, Func<Task<bool>> run)[] desk =
+            [
+                ("refused while locked", async () => (await live.Handle(me, CancellationToken.None)) is (403, var b) && Code(b) == "locked"),
+                ("unlock refused when the app's dialog says no", async () => { live.ConfirmUnlock = () => false; return (await live.Handle("/api/unlock?on=1", CancellationToken.None)) is (403, var b) && Code(b) == "locked" && !live.Unlocked; }),
+                ("unlock when it says yes", async () => { live.ConfirmUnlock = () => true; return (await live.Handle("/api/unlock?on=1", CancellationToken.None)) is (200, var b) && (bool?)b["unlocked"] == true; }),
+                ("/api/namespaces says invoke and unlocked", async () => (await live.Handle("/api/namespaces", CancellationToken.None)).Item2 is var b && (bool?)b["unlocked"] == true && b["capabilities"]!.AsArray().Any(c => (string?)c == "invoke")),
+                ("/api/methods has GetOwner's out parameters and Create as static", async () => (await live.Handle("/api/methods?ns=root%5Ccimv2&class=Win32_Process", CancellationToken.None)) is (200, var b)
+                    && b["m"]!.AsArray().Any(m => (string?)m!["n"] == "GetOwner" && m["in"]!.AsArray().Count == 0 && m["out"]!.AsArray().Any(p => (string?)p!["n"] == "User"))
+                    && b["m"]!.AsArray().Any(m => (string?)m!["n"] == "Create" && (bool?)m["static"] == true && m["in"]!.AsArray().Any(p => (string?)p!["n"] == "CommandLine"))),
+                ("a bad class name", async () => (await live.Handle("/api/invoke?ns=root%5Ccimv2&class=bad%3Bx&method=GetOwner", CancellationToken.None)) is (400, var b) && Code(b) == "bad_class"),
+                ("a bad method name", async () => (await live.Handle($"/api/invoke?ns=root%5Ccimv2&class=Win32_Process&method=bad%3Bx&key.Handle={pid}", CancellationToken.None)) is (400, var b) && Code(b) == "bad_class"),
+                ("no method", async () => (await live.Handle($"/api/invoke?ns=root%5Ccimv2&class=Win32_Process&key.Handle={pid}", CancellationToken.None)) is (400, var b) && Code(b) == "missing_param"),
+                ("a method the class doesn't have", async () => (await live.Handle($"/api/invoke?ns=root%5Ccimv2&class=Win32_Process&method=NoSuchMethod&key.Handle={pid}", CancellationToken.None)) is (400, var b) && Code(b) == "bad_param"),
+                ("an undeclared parameter", async () => (await live.Handle(me + "&in.Foo=1", CancellationToken.None)) is (400, var b) && Code(b) == "bad_param"),
+                ("an Out parameter sent as In", async () => (await live.Handle(me + "&in.User=x", CancellationToken.None)) is (400, var b) && Code(b) == "bad_param"),
+                ("a parameter of the wrong type", async () => (await live.Handle($"/api/invoke?ns=root%5Ccimv2&class=Win32_Process&method=SetPriority&key.Handle={pid}&in.Priority=abc", CancellationToken.None)) is (400, var b) && Code(b) == "bad_param"),
+                ("a property that isn't a key", async () => (await live.Handle(me + "&key.Name=x", CancellationToken.None)) is (400, var b) && Code(b) == "bad_param"),
+                ("no key", async () => (await live.Handle("/api/invoke?ns=root%5Ccimv2&class=Win32_Process&method=GetOwner", CancellationToken.None)) is (400, var b) && Code(b) == "bad_param"),
+                ("anything else in the query", async () => (await live.Handle(me + "&where=1", CancellationToken.None)) is (400, var b) && Code(b) == "bad_param"),
+                ("a namespace not in the list", async () => (await live.Handle($"/api/invoke?ns=root%5Cnope&class=Win32_Process&method=GetOwner&key.Handle={pid}", CancellationToken.None)) is (400, var b) && Code(b) == "ns_not_allowed"),
+                ("a skip-list class", async () => (await live.Handle("/api/invoke?ns=root%5Ccimv2&class=Win32_Product&method=Install&in.PackageLocation=x", CancellationToken.None)) is (422, var b) && Code(b) == "skipped"),
+                ("nothing logged and nobody asked for a refusal", () => Task.FromResult((!File.Exists(log) || File.ReadAllText(log) == "") && asked.Count == 0)),
+                // Declined calls are never made: Terminate on a ping started here, and the ping still runs.
+                ("no one to ask declines", async () => { live.ConfirmCall = null; return (await live.Handle(kill, CancellationToken.None)) is (403, var b) && Code(b) == "declined" && !ping.HasExited; }),
+                ("a No declines: 403 declined, not called, the dialog named it", async () => { live.ConfirmCall = t => { asked.Add(t); return false; };
+                    return (await live.Handle(kill, CancellationToken.None)) is (403, var b) && Code(b) == "declined" && !ping.HasExited && asked is [var t]
+                        && t.Contains(@"Namespace: root\cimv2") && t.Contains("Class: Win32_Process") && t.Contains("Method: Terminate") && t.Contains($"Instance: Handle = {ping.Id}")
+                        && t.Contains($"Get-CimInstance -Namespace root/cimv2 -ClassName Win32_Process -Filter \"Handle = '{ping.Id}'\" | Invoke-CimMethod -MethodName Terminate"); }),
+                ("each declined call is one declined line in the log", () => Task.FromResult(File.ReadAllLines(log) is [var a, var l] && JsonNode.Parse(l) is var j
+                    && (bool?)j!["declined"] == true && (string?)j["method"] == "Terminate" && j["ReturnValue"] == null && (bool?)JsonNode.Parse(a)!["declined"] == true)),
+                ("a Yes calls: Win32_Process.GetOwner on this process answers", async () => { live.ConfirmCall = t => { asked.Add(t); return true; };
+                    return (await live.Handle(me, CancellationToken.None)) is (200, var b) && (uint?)b["ReturnValue"] == 0 && ((string?)b["out"]?["User"] ?? "") != "" && asked.Count == 2; }),
+                ("the call is one more line in the log", () => Task.FromResult(File.ReadAllLines(log) is [_, _, var l] && JsonNode.Parse(l) is var j && (string?)j!["method"] == "GetOwner"
+                    && (string?)j["key"]?["Handle"] == $"{pid}" && (uint?)j["ReturnValue"] == 0 && j["time"] != null && j["declined"] == null)),
+                ("a password parameter is never logged", () => Task.FromResult(LiveHost.Secret("StartPassword") && LiveHost.Secret("Credential") && !LiveHost.Secret("Name"))),
+                // ConfigMgr: the check alone, by name, never a call (a CI runner has no site; a machine that has one is real).
+                ("ConfigMgr: only the listed methods, a client notification of a safe type to one device", () => Task.FromResult(
+                    LiveHost.CmRefusal(@"root\cimv2", "Win32_Service", "StopService", new()) == null
+                    && LiveHost.CmRefusal(@"root\SMS\site_LAB", "SMS_Collection", "RequestRefresh", new()) == null
+                    && LiveHost.CmRefusal(@"root\SMS\site_LAB", "SMS_Collection", "DeleteAllMembers", new()) != null
+                    && LiveHost.CmRefusal(@"root\ccm\ClientSDK", "CCM_ClientUtilities", "DetermineIfRebootPending", new()) == null
+                    && LiveHost.CmRefusal(@"root\ccm\ClientSDK", "CCM_ClientUtilities", "RestartComputer", new()) != null
+                    && LiveHost.CmRefusal(@"root\ccm\ClientSDK", "CCM_ClientUtilities", "GetMachinePolicy", new()) == null
+                    && LiveHost.CmRefusal(@"root\SMS\site_LAB", "SMS_ClientOperation", "InitiateClientOperation", HttpUtility.ParseQueryString("in.Type=8&in.TargetResourceIDs=16777220&in.TargetCollectionID=SMS00001")) == null
+                    && LiveHost.CmRefusal(@"root\SMS\site_LAB", "SMS_ClientOperation", "InitiateClientOperation", HttpUtility.ParseQueryString("in.Type=17&in.TargetResourceIDs=16777220&in.TargetCollectionID=SMS00001")) != null
+                    && LiveHost.CmRefusal(@"root\SMS\site_LAB", "SMS_ClientOperation", "InitiateClientOperation", HttpUtility.ParseQueryString("in.Type=8&in.TargetCollectionID=SMS00001")) != null
+                    && LiveHost.CmRefusal(@"root\SMS\site_LAB", "SMS_ClientOperation", "InitiateClientOperation", HttpUtility.ParseQueryString("in.Type=8&in.TargetResourceIDs=1,2&in.TargetCollectionID=SMS00001")) != null
+                    && LiveHost.CmRefusal(@"root\SMS\site_LAB", "SMS_ClientOperation", "InitiateClientOperationEx", new()) != null
+                    && LiveHost.CmNote("SMS_ClientOperation", "InitiateClientOperation", "Type", "8") == " (machine policy retrieval)" && LiveHost.CmNote("Win32_Service", "StopService", "Type", "8") == "")),
+                ("lock", async () => (await live.Handle("/api/unlock?on=0", CancellationToken.None)) is (200, var b) && (bool?)b["unlocked"] == false),
+                ("refused again once locked", async () => (await live.Handle(me, CancellationToken.None)) is (403, var b) && Code(b) == "locked"),
+            ];
+            foreach (var (what, run) in desk)
+            {
+                bool ok;
+                try { ok = await run(); } catch (Exception ex) { Console.WriteLine($"info services desk: {what}: {Threw(ex)}"); ok = false; }
+                Console.WriteLine($"{(ok ? "ok  " : "FAIL")} services desk: {what}");
+                if (!ok) fail++;
+            }
+            live.ConfirmUnlock = null; live.ConfirmCall = null;
+            try { ping.Kill(); } catch (Exception) { }
+            File.Delete(log);
+        }
         // A cursor from an events answer. An error answer (a lab VM, a second self-test in a row: 502 failed "Quota violation")
         // has none: the step FAILs with that answer instead of the self-test crashing (NullReferenceException).
         static long Cursor(JsonNode b) => b["cursor"] is JsonValue v ? (long)v : throw new InvalidDataException(b.ToJsonString());
@@ -556,6 +632,13 @@ sealed class MainForm : Form
             // variable WebView2 itself reads, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, in an unelevated run (DropWebView2Env).
         };
         Controls.Add(web);
+        // Unlocking the Services desk asks here, in the app's own dialog, not in the page: a script in the page can't say yes.
+        live.ConfirmUnlock = () => Invoke(() => MessageBox.Show(this,
+            "Unlock the Services desk for this session?\n\nCimCity will be able to call CIM methods on this machine, such as stopping a service. " +
+            "Each call still asks first, and is written to %LOCALAPPDATA%\\CimCity\\invoke.log. Closing CimCity locks it again.",
+            "CimCity", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes);
+        // And every call asks here, on the UI thread, after the host's checks: the page only sends the request.
+        live.ConfirmCall = text => Invoke(() => MessageBox.Show(this, text, "CimCity: call a method?", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes);
         Load += async (_, _) =>
         {
             try { await StartAsync(); }
@@ -655,6 +738,8 @@ sealed class LiveHost
 {
     const int TimeoutSec = 5, ClassTimeoutSec = 10, MaxInstances = 200, CountCap = 5000, GraceSec = 2;
     const int SiteTrafficSec = 30;
+    // A method call gets longer than a read: a service's stop request, a client action.
+    const int InvokeSec = 30;
     static readonly string[] Namespaces = [@"root\cimv2", @"root\StandardCimv2", @"root\wmi", @"root\Microsoft\Windows\Storage", @"root\ccm\ClientSDK", @"root\ccm\Policy\Machine\ActualConfig", @"root\ccm\InvAgt", @"root\dcim\sysman"];
     // hostVersion in /api/namespaces: <Version> in the csproj (the tag on a release build), then "+" and the first 7
     // characters of the commit when the build knows it: 1.0.0+abc1234.
@@ -684,11 +769,21 @@ sealed class LiveHost
         ["missing_param"] = (400, "Missing parameter"), ["bad_class"] = (400, "Bad class name"), ["bad_param"] = (400, "Bad parameter"), ["ns_not_allowed"] = (400, "Namespace not allowed"),
         ["denied"] = (403, "Access denied"), ["notfound"] = (404, "Class, namespace or resident not found"), ["not_found"] = (404, "Not found"),
         ["skipped"] = (422, "Class not read live"), ["unsupported"] = (502, "Not supported by the provider"), ["failed"] = (502, "CIM read failed"), ["timeout"] = (504, "CIM operation timed out"),
-        ["internal"] = (500, "Internal error"),
+        ["internal"] = (500, "Internal error"), ["locked"] = (403, "Services desk locked"), ["declined"] = (403, "Call declined"),
     };
     static readonly JsonSerializerOptions Json = new() { NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals };
 
     readonly CimSession session = CimSession.Create(null);
+    // The Services desk (/api/invoke) answers only while Unlocked, which only /api/unlock sets, and only to true when
+    // ConfirmUnlock says yes (MainForm: the app's own Yes/No; null refuses). Never written to disk.
+    internal volatile bool Unlocked;
+    internal Func<bool>? ConfirmUnlock;
+    // Every call asks too: the text names the namespace, class, method, instance and parameters, with the same call in
+    // PowerShell. MainForm shows it in a Yes/No (No by default); the self-test answers in-process; null declines every call.
+    internal Func<string, bool>? ConfirmCall;
+    // Every call that reaches CIM is one JSON line here, beside the WebView2 folder. The self-test points it at a temp file.
+    internal string InvokeLog = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CimCity", "invoke.log");
+    readonly object logLock = new();
     // Events subscribe on their own session, as Register-CimIndicationEvent does (one per subscription), not on the one
     // background counts share 6 at a time. On a lab site, SMS_ComponentSummarizer events failed with Quota violation in the app
     // and worked in the PowerShell -ConfigMgr host.
@@ -790,13 +885,24 @@ sealed class LiveHost
                 var info = new JsonObject
                 {
                     ["format"] = "cimcity/1", ["contract"] = 1, ["hostVersion"] = HostVersion,
-                    ["capabilities"] = new JsonArray([.. new[] { "counts", "count-route", "events", "activity", "instance", "paging", "filter" }.Concat(traffic ? ["traffic"] : Array.Empty<string>()).Select(c => (JsonNode)c)]),
+                    ["capabilities"] = new JsonArray([.. new[] { "counts", "count-route", "events", "activity", "instance", "paging", "filter", "invoke" }.Concat(traffic ? ["traffic"] : Array.Empty<string>()).Select(c => (JsonNode)c)]),
                     ["host"] = "CimCity.Desktop", ["machine"] = Environment.MachineName, ["timeoutSec"] = TimeoutSec, ["maxInstances"] = MaxInstances,
                     ["namespaces"] = new JsonArray([.. allow.Select(n => (JsonNode)new JsonObject { ["name"] = n })]),
                 };
                 if (!siteRole) info["siteRole"] = false;
+                if (Unlocked) info["unlocked"] = true;
                 return (200, info);
             }
+            // The Services desk: locking needs nothing; unlocking needs the user's Yes in the app's own dialog (ConfirmUnlock),
+            // so the page alone can't unlock it. Kept in memory only: every start of the app is locked.
+            if (route == "/api/unlock")
+            {
+                var on = q["on"] == "1";
+                if (on && !Unlocked && ConfirmUnlock?.Invoke() != true) return Problem("locked", "The Services desk stays locked: unlocking wasn't confirmed in the app.");
+                Unlocked = on;
+                return (200, new JsonObject { ["unlocked"] = on });
+            }
+            if (route == "/api/invoke" && !Unlocked) return Problem("locked", "The Services desk is locked. Unlock it for this session first.");
             if (route == "/api/traffic" && traffic)   // not offered: 404 not_found below, like any unknown route
             {
                 // The same backstop as below: five reads for root\cimv2 and two for a site, each bounded by TimeoutSec.
@@ -808,7 +914,7 @@ sealed class LiveHost
                 return Problem("timeout", $"No answer within {wait} s; the read was cancelled.");
             }
             if (route == "/api/activity") return Activity(q, allow);
-            if (route is not ("/api/classes" or "/api/instances" or "/api/instance" or "/api/count" or "/api/events")) return Problem("not_found", $"No route for {route}.");
+            if (route is not ("/api/classes" or "/api/instances" or "/api/instance" or "/api/count" or "/api/events" or "/api/methods" or "/api/invoke")) return Problem("not_found", $"No route for {route}.");
             // A parameter sent twice reaches q as one value with a comma between (value=a&value=b is "a,b"): refuse it.
             if (Enumerable.Range(0, q.Count).Any(i => q.GetValues(i)?.Length > 1)) return Problem("bad_param", "Send each parameter once.");
             string? nsArg = q["ns"], cls = q["class"];
@@ -833,17 +939,29 @@ sealed class LiveHost
             var failKey = name + "|" + cls;
             if (count && countFail.TryGetValue(failKey, out var known)) return (known.Item1, known.Item2.DeepClone());
             var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);   // not disposed: an abandoned read may still hold its token
+            var asking = new Stopwatch();   // runs while Invoke waits for the user's Yes/No
             // Two reads (class check, residents); one resident by key and a filtered read also read the class for its properties.
             var reads = route == "/api/instance" || !count && q["prop"] != null ? 3 : 2;
-            var limit = route == "/api/classes" ? ClassTimeoutSec + Landmarks.Length * TimeoutSec : reads * TimeoutSec;
+            var limit = route == "/api/classes" ? ClassTimeoutSec + Landmarks.Length * TimeoutSec : route == "/api/invoke" ? TimeoutSec + InvokeSec : reads * TimeoutSec;
             var work = Task.Run(() => route switch
             {
                 "/api/classes" => Classes(name, cts.Token),
                 "/api/instance" => Instance(name, cls!, q, cts.Token),
+                "/api/methods" => Methods(name, cls!, cts.Token),
+                "/api/invoke" => Invoke(name, cls!, q, cts.Token, asking),
                 _ => Instances(name, cls!, count, cts.Token, count ? null : q["skip"], count ? null : q["prop"], count ? null : q["value"]),
             });
             (int, JsonNode) r;
-            if (await Task.WhenAny(work, Task.Delay(TimeSpan.FromSeconds(limit + GraceSec), ct)) == work) r = await work;
+            // The time the user takes to answer a call's Yes/No (asking) isn't the provider's: the limit waits for it.
+            var took = Stopwatch.StartNew();
+            Task done;
+            do
+            {
+                var left = TimeSpan.FromSeconds(limit + GraceSec) + asking.Elapsed - took.Elapsed;
+                done = await Task.WhenAny(work, Task.Delay(left > TimeSpan.FromSeconds(1) ? left : TimeSpan.FromSeconds(1), ct));
+            }
+            while (done != work && !ct.IsCancellationRequested && (asking.IsRunning || took.Elapsed < TimeSpan.FromSeconds(limit + GraceSec) + asking.Elapsed));
+            if (done == work) r = await work;
             else
             {
                 cts.Cancel();
@@ -980,6 +1098,165 @@ sealed class LiveHost
             KeyCrash(Hr(ex), ns, cls);
             return CimProblem(ex, sw.Elapsed.TotalSeconds, TimeoutSec, ns, cls);
         }
+    }
+
+    // Every method of a class with its parameters, from the class definition (GET /api/methods). Read-only.
+    (int, JsonNode) Methods(string ns, string cls, CancellationToken ct)
+    {
+        if (!ClassName.IsMatch(cls) || cls.Length > 256) return Problem("bad_class", "class must match ^[A-Za-z_][A-Za-z0-9_]*$ and be at most 256 characters.", ns);
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            using var opts = Opts(TimeoutSec, ct);
+            using var cc = session.GetClass(ns, cls, opts);
+            static JsonArray Of(CimMethodDeclaration m, string dir) => new([.. m.Parameters.Where(p => p.Qualifiers[dir] != null && p.Name != "ReturnValue")
+                .Select(p => (JsonNode)new JsonObject { ["n"] = p.Name, ["t"] = p.CimType.ToString() })]);
+            // call: false for a method the desk doesn't call from its list (CmRefusal with no parameters: off the ConfigMgr list,
+            // or a client notification, which is sent from a device).
+            var none = new NameValueCollection();
+            return (200, new JsonObject { ["m"] = new JsonArray([.. cc.CimClassMethods.Select(m => { var o = new JsonObject
+            {
+                ["n"] = m.Name, ["static"] = m.Qualifiers["Static"] != null, ["r"] = m.ReturnType.ToString(), ["in"] = Of(m, "In"), ["out"] = Of(m, "Out"),
+            }; if (CmRefusal(ns, cls, m.Name, none) != null) o["call"] = false; return (JsonNode)o; })]) });
+        }
+        catch (Exception ex) { return CimProblem(ex, sw.Elapsed.TotalSeconds, TimeoutSec, ns, cls); }
+    }
+
+    // One method call (POST /api/invoke), only while Unlocked (Handle checks that first). The instance is named by its key
+    // properties (key.<name>, built as Instance builds them, never a query); parameters are in.<name>, only those the method
+    // declares In, typed as declared (String, integer, Boolean). Anything else in the query is refused. A static method takes no keys.
+    // Then the user is asked (ConfirmCall, the app's own Yes/No) every time; a No, or no one to ask, is declined and logged.
+    (int, JsonNode) Invoke(string ns, string cls, NameValueCollection q, CancellationToken ct, Stopwatch asking)
+    {
+        var method = q["method"];
+        if (!ClassName.IsMatch(cls) || cls.Length > 256) return Problem("bad_class", "class must match ^[A-Za-z_][A-Za-z0-9_]*$ and be at most 256 characters.", ns);
+        if (string.IsNullOrEmpty(method)) return Problem("missing_param", "Query parameter method is required.", ns, cls);
+        if (!ClassName.IsMatch(method) || method.Length > 256) return Problem("bad_class", "method must match ^[A-Za-z_][A-Za-z0-9_]*$ and be at most 256 characters.", ns, cls);
+        if (CmRefusal(ns, cls, method, q) is { } cm) return Problem("bad_param", cm, ns, cls);
+        const string sideEffects = "Reading this class has side effects, so the Services desk doesn't call it.";
+        if (Skip.IsMatch(cls)) return Problem("skipped", sideEffects, ns, cls);
+        if (KeyReadBlock(ns, cls, filter: false) is { } no) return Problem("skipped", no, ns, cls);
+        var sw = Stopwatch.StartNew();
+        JsonObject? line = null;
+        try
+        {
+            using var opts = Opts(TimeoutSec, ct);
+            using var cc = session.GetClass(ns, cls, opts);
+            if (SkipProvider.IsMatch(cc.CimClassQualifiers["provider"]?.Value as string ?? "")) return Problem("skipped", sideEffects, ns, cls);
+            var m = cc.CimClassMethods.FirstOrDefault(x => x.Name.Equals(method, StringComparison.OrdinalIgnoreCase));
+            if (m == null) return Problem("bad_param", $"{cls} has no method {method}.", ns, cls);
+            var isStatic = m.Qualifiers["Static"] != null;
+            var keys = isStatic ? [] : cc.CimClassProperties.Where(p => p.Qualifiers["Key"] != null).ToList();
+            if (!isStatic && keys.Count == 0) return Problem("bad_param", "This class has no key properties, so a resident can't be named.", ns, cls);
+            var ins = m.Parameters.Where(p => p.Qualifiers["In"] != null).ToList();
+            foreach (var a in q.AllKeys)
+                if (!(a is "ns" or "class" or "method"
+                      || a != null && a.StartsWith("key.", StringComparison.Ordinal) && keys.Any(p => p.Name.Equals(a[4..], StringComparison.OrdinalIgnoreCase))
+                      || a != null && a.StartsWith("in.", StringComparison.Ordinal) && ins.Any(p => p.Name.Equals(a[3..], StringComparison.OrdinalIgnoreCase))))
+                    return Problem("bad_param", $"{a} is neither a key.<name> of {cls} nor an in.<name> that {m.Name} declares In.", ns, cls);
+            using var target = isStatic ? null : new CimInstance(cls, ns);
+            var keyLog = new JsonObject();
+            List<string> filter = [], psArgs = [];
+            foreach (var p in keys)
+            {
+                var v = q["key." + p.Name] is string text ? (p.CimType == CimType.DateTime ? Stamp(text) : Typed(text, p.CimType)) : null;
+                if (v == null) return Problem("bad_param", $"Send every key property (String, integer or Boolean) as {string.Join(", ", keys.Select(x => "key." + x.Name))}.", ns, cls);
+                target!.CimInstanceProperties.Add(CimProperty.Create(p.Name, v, p.CimType, CimFlags.Key));
+                keyLog[p.Name] = q["key." + p.Name];
+                filter.Add($"{p.Name} = {(v is string or DateTime ? Wql(q["key." + p.Name]) : v is bool b ? (b ? "TRUE" : "FALSE") : Wql(v))}");
+            }
+            using var args = new CimMethodParametersCollection();
+            var argLog = new JsonObject();
+            foreach (var p in ins)
+            {
+                if (q["in." + p.Name] is not string text) continue;   // not sent: the method's own default
+                // A UInt32Array takes one value (a client notification's TargetResourceIDs: one device).
+                var v = p.CimType == CimType.UInt32Array ? (Typed(text, CimType.UInt32) is uint u ? new[] { u } : null) : Typed(text, p.CimType);
+                if (v == null) return Problem("bad_param", $"in.{p.Name} must be a {p.CimType}; only String, integer and Boolean parameters, and one UInt32 for a UInt32Array, can be sent.", ns, cls);
+                args.Add(CimMethodParameter.Create(p.Name, v, p.CimType, CimFlags.In));
+                argLog[p.Name] = Secret(p.Name) ? "(hidden)" : text;
+                psArgs.Add($"{p.Name} = {(Secret(p.Name) ? "'(hidden)'" : v is string s ? "'" + s.Replace("'", "''") + "'" : v is bool b ? (b ? "$true" : "$false") : text)}");
+            }
+            // No call that can't be logged: the log must open before anything runs.
+            try { lock (logLock) { Directory.CreateDirectory(Path.GetDirectoryName(InvokeLog)!); File.AppendAllText(InvokeLog, ""); } }
+            catch (Exception ex) { return Problem("internal", $"Couldn't open the invoke log ({ex.GetType().Name}), so nothing was called.", ns, cls); }
+            var cn = cc.CimSystemProperties.ClassName;
+            line = new JsonObject { ["time"] = DateTime.UtcNow.ToString("o"), ["ns"] = ns, ["class"] = cn, ["method"] = m.Name, ["key"] = keyLog, ["in"] = argLog };
+            // Asked every time, after every check, in the app's own dialog: nothing in the page can answer it.
+            var psNs = ns.Replace('\\', '/');
+            var ps = (isStatic ? $"Invoke-CimMethod -Namespace {psNs} -ClassName {cn}"
+                               : $"Get-CimInstance -Namespace {psNs} -ClassName {cn} -Filter \"{Regex.Replace(string.Join(" AND ", filter), "[`$\"]", "`$0")}\" | Invoke-CimMethod")
+                     + $" -MethodName {m.Name}" + (psArgs.Count > 0 ? $" -Arguments @{{ {string.Join("; ", psArgs)} }}" : "");
+            var ask = $"Call this CIM method now?\n\nNamespace: {ns}\nClass: {cn}\nMethod: {m.Name}\n" +
+                      $"Instance: {(isStatic ? "none (a static method)" : string.Join(", ", keyLog.Select(k => $"{k.Key} = {k.Value}")))}\n" +
+                      $"Parameters: {(argLog.Count == 0 ? "none" : string.Join(", ", argLog.Select(k => $"{k.Key} = {k.Value}{CmNote(cn, m.Name, k.Key, (string?)k.Value)}")))}\n\n" +
+                      $"The same in PowerShell:\n{ps}\n\nIt can change this machine, and it may not be undone. It is written to {InvokeLog}.";
+            bool yes;
+            asking.Start();
+            try { yes = ConfirmCall?.Invoke(ask) == true; } finally { asking.Stop(); }
+            if (!yes || ct.IsCancellationRequested)
+            {
+                line["declined"] = true;
+                Log(line);
+                return Problem("declined", "You said No in CimCity's dialog, so the method wasn't called.", ns, cls);
+            }
+            using var callOpts = Opts(InvokeSec, ct);
+            using var r = isStatic ? session.InvokeMethod(ns, cls, m.Name, args, callOpts) : session.InvokeMethod(ns, target!, m.Name, args, callOpts);
+            var outs = new JsonObject();
+            foreach (var p in r.OutParameters)
+                if (Plain(p.Value, true) is { } v) outs[p.Name] = JsonSerializer.SerializeToNode(v, Json);
+            var body = new JsonObject { ["ReturnValue"] = JsonSerializer.SerializeToNode(Plain(r.ReturnValue?.Value, true), Json), ["out"] = outs };
+            line["ReturnValue"] = body["ReturnValue"]?.DeepClone();
+            var outLog = new JsonObject();
+            foreach (var (k, v) in outs) outLog[k] = Secret(k) ? "(hidden)" : v?.DeepClone();
+            line["out"] = outLog;
+            Log(line);
+            return (200, body);
+        }
+        catch (Exception ex)
+        {
+            var (status, err) = CimProblem(ex, sw.Elapsed.TotalSeconds, InvokeSec, ns, cls);
+            if (line != null) { line["error"] = new JsonObject { ["code"] = err["code"]?.DeepClone(), ["detail"] = err["detail"]?.DeepClone() }; Log(line); }
+            return (status, err);
+        }
+    }
+
+    // A parameter that may carry a credential is never written to the log, by its name.
+    // ponytail: a name pattern; add a name here if a class's secret parameter is called something else.
+    internal static bool Secret(string name) => Regex.IsMatch(name, "pass|pwd|secret|credential|token", RegexOptions.IgnoreCase);
+
+    // ConfigMgr (root\SMS..., root\ccm...): the Services desk calls only these methods there, checked by name before anything is
+    // read. A client notification goes to exactly one device, and only as one of CmTypes (ClientActionType: 8 machine policy,
+    // 9 user policy, 10 discovery data, 11 software inventory, 12 hardware inventory). Why it's refused, or null when it isn't.
+    static readonly string[] CmCalls = ["SMS_Collection.RequestRefresh", "SMS_ClientOperation.InitiateClientOperation", "CCM_ClientUtilities.DetermineIfRebootPending", "CCM_ClientUtilities.GetMachinePolicy"];
+    static readonly Dictionary<uint, string> CmTypes = new() { [8] = "machine policy retrieval", [9] = "user policy retrieval", [10] = "discovery data collection", [11] = "software inventory", [12] = "hardware inventory" };
+    // A client notification's parameters in the app's dialog, readable: "Type = 8 (machine policy retrieval)".
+    internal static string CmNote(string cls, string method, string param, string? value) =>
+        !cls.Equals("SMS_ClientOperation", StringComparison.OrdinalIgnoreCase) || !method.Equals("InitiateClientOperation", StringComparison.OrdinalIgnoreCase) ? ""
+        : param.Equals("Type", StringComparison.OrdinalIgnoreCase) && uint.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var t) && CmTypes.TryGetValue(t, out var n) ? $" ({n})"
+        : param.Equals("TargetResourceIDs", StringComparison.OrdinalIgnoreCase) ? " (the one device's ResourceID)"
+        : param.Equals("TargetCollectionID", StringComparison.OrdinalIgnoreCase) ? " (the collection it is sent through)" : "";
+    internal static string? CmRefusal(string ns, string cls, string method, NameValueCollection q)
+    {
+        if (!Regex.IsMatch(ns, @"^root\\(sms|ccm)(\\|$)", RegexOptions.IgnoreCase)) return null;
+        if (!CmCalls.Contains(cls + "." + method, StringComparer.OrdinalIgnoreCase)) return $"In ConfigMgr the Services desk calls only {string.Join(", ", CmCalls)}.";
+        if (!cls.Equals("SMS_ClientOperation", StringComparison.OrdinalIgnoreCase)) return null;
+        return uint.TryParse(q["in.Type"], NumberStyles.None, CultureInfo.InvariantCulture, out var t) && CmTypes.ContainsKey(t)
+            && uint.TryParse(q["in.TargetResourceIDs"], NumberStyles.None, CultureInfo.InvariantCulture, out _) && !string.IsNullOrEmpty(q["in.TargetCollectionID"]) ? null
+            : $"A client notification goes to one device: in.Type one of {string.Join(", ", CmTypes.Keys)}, in.TargetResourceIDs one ResourceID, and in.TargetCollectionID.";
+    }
+
+    void Log(JsonObject line)
+    {
+        try
+        {
+            lock (logLock)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(InvokeLog)!);
+                File.AppendAllText(InvokeLog, line.ToJsonString() + Environment.NewLine);
+            }
+        }
+        catch (Exception ex) { Console.Error.WriteLine($"CimCity: couldn't write {InvokeLog}: {ex.Message}"); }
     }
 
     // Get-CimCityKeyReadBlock: why cls is never read by key or (filter) filtered, or null when it can be.
