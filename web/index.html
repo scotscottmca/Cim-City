@@ -96,6 +96,15 @@ h1,h2,h3{font-family:'Bricolage Grotesque',system-ui,'Segoe UI',sans-serif;margi
 #sideBody{padding:4px 16px 16px;margin-top:-4px;overflow:auto;display:flex;flex-direction:column;gap:12px;min-height:0}
 #side.collapsed #sideBody{display:none}
 #legend{position:fixed;z-index:5;left:12px;bottom:12px;padding:8px 14px;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;max-width:calc(100% - 410px);align-items:center}
+/* Weather: the machine's CPU as the sky over the map. skyApply sets the class and opacity once per reading, never per frame,
+   and under a clear sky there is no layer at all. Nothing moves: a reading fades in, or switches at once with animation off. */
+#weather{position:fixed;inset:0;z-index:1;pointer-events:none;display:none;transition:opacity 1.5s;--wx:110,120,135;background:linear-gradient(rgb(var(--wx)),rgba(var(--wx),0) 75%)}
+#weather.cloud,#weather.smog,#weather.storm{display:block}
+#weather.smog{--wx:150,118,64}
+#weather.storm{--wx:38,50,68;background:repeating-linear-gradient(105deg,transparent 0 22px,rgba(220,230,245,.55) 22px 23px),linear-gradient(rgb(var(--wx)),rgba(var(--wx),.4))}
+body.dark #weather{--wx:170,182,200}body.dark #weather.smog{--wx:232,163,61}body.dark #weather.storm{--wx:102,117,138}
+body.calm #weather{transition:none}
+#wx svg{vertical-align:-3px;margin-right:4px}
 #zoom{position:fixed;z-index:5;right:12px;bottom:12px;display:flex;gap:2px;padding:4px}
 #zoom button{width:44px;height:40px;border:0;border-radius:10px;background:transparent;color:var(--text);display:flex;align-items:center;justify-content:center}
 #zoom button:hover{background:var(--soft)}
@@ -317,6 +326,7 @@ try { if (localStorage.getItem('cimcity-theme') === 'light') { document.body.cla
 <div id="mapMove" aria-hidden="true"><canvas id="far" width="1" height="1"></canvas><canvas id="city"></canvas><svg id="map">
   <g id="subway"></g><g id="route"></g><g id="signs"></g><g id="life" aria-hidden="true"></g><g id="pins"></g><g id="hover" aria-hidden="true"></g><g id="sel" aria-hidden="true"></g>
 </svg></div>
+<div id="weather" aria-hidden="true"></div>
 </main>
 
 <header id="top">
@@ -946,7 +956,8 @@ function normPerf(raw) {
     if (!v || typeof v !== 'object' || v.load == null || v.load === '') continue;   // null entries or loads are skipped, not calm
     const load = Number(v.load);
     if (!isFinite(load)) continue;
-    perf[k] = { metric: String(v.metric || ''), load: Math.max(0, Math.min(100, load)), top: arr(v.top).filter(t => t && t.name != null).map(t => ({ name: String(t.name), value: Number(t.value) || 0, ...(Number.isInteger(t.pid) ? { pid: t.pid } : {}) })) };
+    perf[k] = { metric: String(v.metric || ''), load: Math.max(0, Math.min(100, load)), top: arr(v.top).filter(t => t && t.name != null).map(t => ({ name: String(t.name), value: Number(t.value) || 0, ...(Number.isInteger(t.pid) ? { pid: t.pid } : {}) })),
+      ...(+v.total > 0 && isFinite(v.total) && +v.used >= 0 ? { used: Math.min(+v.used, +v.total), total: +v.total } : {}) };   // memory's bytes
   }
   return perf;
 }
@@ -2866,8 +2877,9 @@ function renderLegend() {
   const zoning = document.body.classList.contains('zoning'), under = document.body.classList.contains('under'), traffic = document.body.classList.contains('traffic');
   const types = new Set(M.lines.map(L => L.type)), zones = new Set(M.blds.map(b => b.z));
   $('#legend').innerHTML = under ? `<b>${esc(TABS[tab].transit)}</b>${types.has('subway') ? '<span><span class="sw" style="background:var(--red)"></span>Subway = association class</span>' : ''}${types.has('train') ? '<span><span class="sw" style="background:#2FA897"></span>Train = link class with two IDs</span>' : ''}${types.has('highway') ? '<span><span class="sw" style="background:#6B7079"></span>Highway = a property holding another object’s ID</span>' : ''}<span>Dashed = abstract</span><span class="muted">Click a line for its stops</span>`
-    : traffic ? `<b>Traffic</b><span><span class="sw" style="background:var(--red)"></span>Busy (50%+)</span><span><span class="sw" style="background:var(--warm)"></span>Moderate (20%+)</span><span class="muted">${D.live ? (trafficPaused ? 'Paused' : 'Live, updates every few seconds') : D.sample ? 'Sample snapshot' : 'Snapshot from export time'}</span>${D.live ? `<button class="btn small" id="trafficPause" aria-pressed="${trafficPaused}">Pause</button>` : ''}`
+    : traffic ? `<b>Traffic</b><span><span class="sw" style="background:var(--red)"></span>Busy (50%+)</span><span><span class="sw" style="background:var(--warm)"></span>Moderate (20%+)</span>${WX_LEGEND}<span class="muted">${D.live ? (trafficPaused ? 'Paused' : 'Live, updates every few seconds') : D.sample ? 'Sample snapshot' : 'Snapshot from export time'}</span>${D.live ? `<button class="btn small" id="trafficPause" aria-pressed="${trafficPaused}">Pause</button>` : ''}`
     : `<b>${zoning ? 'Zoning map' : 'Zoning'}</b>${Object.entries(ZONES).filter(([k]) => zones.has(k)).map(([, z]) => `<span><span class="sw" style="background:${z.c}"></span>${esc(z.name)}</span>`).join('')}<span class="muted">${D.live ? 'Tall = counted live. Pale, flat = not counted yet.' : 'Height = residents (instances)'}</span>`;
+  skyApply();
   legendKeys();
 }
 
@@ -4213,6 +4225,10 @@ const demo = {
   },
   grow(b, count) { demo.on(); b.crane = true; mergeResidents(liveKey(b), b.c, { c: count, cx: false, i: b.c.i }); },   // a count that grew: the floors go up under a crane
   remove(ns, name) { demo.on(); applyActivity({ schema: [{ ns, t: 'deleted', class: name }] }); },
+  load(cpu, mem, total = 32 * 2 ** 30) {   // a made-up Traffic reading: CPU and memory used, in percent, on a 32 GB machine
+    demo.on();
+    applyTraffic({ perf: { ...D.perf, Win32_Processor: { metric: 'CPU %', load: cpu, top: [] }, Win32_PhysicalMemory: { metric: 'Memory used %', load: mem, top: [], used: total * mem / 100, total } } });
+  },
   story() {
     demo.on();
     const ns = D.namespaces[0].name, busy = M.blds.find(b => b.c.n === 'Win32_Process') || M.blds.find(b => !b.c.a && !b.c.as), at = (ms, f) => setTimeout(f, ms);
@@ -4220,6 +4236,7 @@ const demo = {
     at(5000, () => demo.arrive(actKey(busy), 8, 0));
     at(7000, () => demo.create(ns, 'Win32_DemoTwo', 'Win32_Service'));
     at(13000, () => demo.remove(ns, 'Win32_DemoOne'));
+    [[1000, 8, 40], [4000, 35, 55], [8000, 70, 78], [11000, 95, 88], [13000, 97, 93], [18000, 12, 45]].forEach(([ms, c, m]) => at(ms, () => demo.load(c, m)));   // the weather
   }
 };
 if (new URLSearchParams(location.search).get('demo') === 'story') (function wait() { if (M && D && !D.live) demo.story(); else setTimeout(wait, 300); })();
@@ -4316,8 +4333,30 @@ async function spaceEvent(e) {
   sprite(el, p, () => stage(1), spd);
 }
 const band = h => h >= 50 ? 2 : h >= 20 ? 1 : 0;
+// Weather: the machine as a whole. CPU (Win32_Processor's load) is the sky over the map: clear, cloud from 20%, smog from 50%,
+// a storm at 90% two readings running. Free memory is the water in a tower in the Traffic legend, which says it all in words
+// too. Runs when a reading lands or the legend is drawn, never per frame, and says nothing aloud: a reading is not news.
+const WX = { clear: 'Clear skies', cloud: 'Cloudy', smog: 'Smog', storm: 'Storm' };
+const WX_LEGEND = '<span id="wx" hidden><svg width="12" height="16" viewBox="0 0 12 16" aria-hidden="true"><rect x="1" y="1" width="10" height="10" rx="2" fill="none" stroke="currentColor"/><rect id="wxWater" x="2" y="2" width="8" height="8" fill="#3F8FB8"/><path d="M3 11v4M9 11v4" stroke="currentColor"/></svg><span id="wxSay"></span> <button class="btn small" id="wxBtn" aria-pressed="true">Weather</button></span>';
+let wxOff = store('cimcity-weather') === 'off', wxHigh = 0;
+function skyApply(fresh) {
+  const cpu = D && D.perf.Win32_Processor, mem = D && D.perf.Win32_PhysicalMemory, sky = $('#weather'), wx = $('#wx');
+  if (fresh) wxHigh = cpu && cpu.load >= 90 ? wxHigh + 1 : 0;
+  const kind = !cpu ? '' : wxHigh >= 2 ? 'storm' : cpu.load >= 50 ? 'smog' : cpu.load >= 20 ? 'cloud' : 'clear';
+  const on = !!kind && !wxOff && document.body.classList.contains('traffic');
+  sky.className = on ? kind : '';
+  sky.style.opacity = on ? Math.min(.3, .08 + cpu.load / 400) : 0;
+  if (!wx || (wx.hidden = !kind)) return;
+  const gb = n => (n / 2 ** 30).toFixed(1), free = mem ? 100 - mem.load : 100, water = $('#wxWater');
+  water.parentNode.style.display = mem ? '' : 'none';
+  water.setAttribute('y', 2 + 8 * (1 - free / 100)); water.setAttribute('height', 8 * free / 100);
+  $('#wxSay').textContent = `${WX[kind]}: CPU ${Math.round(cpu.load)}%` + (!mem ? '' : `, memory ${Math.round(mem.load)}% used`
+    + (mem.total ? ` (${gb(mem.used)} of ${gb(mem.total)} GB)` : '') + (mem.load >= 90 ? ', the water tower is running dry' : ''));
+  $('#wxBtn').setAttribute('aria-pressed', !wxOff);
+}
+$('#legend').addEventListener('click', e => { if (!e.target.closest('#wxBtn')) return; wxOff = !wxOff; store('cimcity-weather', wxOff ? 'off' : 'on'); skyApply(); });
 function applyTraffic(body) {
-  if (!M || !D.live) return;
+  if (!M || !(D.live || D.demo)) return;
   D.perf = normPerf(body && body.perf);
   let changed = false;
   for (const b of M.blds) {
@@ -4332,6 +4371,7 @@ function applyTraffic(body) {
     changed = true;
   }
   if (changed) dirty();
+  skyApply(true);
   // Busy residents past the host's instance cap (a 300-process Win32_Process lists 200) are added from the reading,
   // busiest first, so the load you're looking for is always on a floor.
   if (!inEl.hidden && inB && inB.perf && inB.c.seen && !inB.c.busy && !RIDE) {
