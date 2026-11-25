@@ -1012,6 +1012,7 @@ def main():
         def perf(load, mine):
             return ok({'perf': {'Win32_Processor': {'metric': 'CPU %', 'load': load, 'top': []},
                                 'Win32_Process': {'metric': 'CPU %', 'load': load, 'top': [{'name': 'notepad', 'pid': 1234, 'value': mine}]},
+                                'Win32_PhysicalMemory': {'metric': 'Memory used %', 'load': 15, 'top': [], 'used': 2576980378, 'total': 17179869184},
                                 'Win32_Service': {'error': {'code': 'denied', 'detail': 'Access denied'}}}})   # an entry the host couldn't read
         procs = ok({'c': 2, 'cx': False, 'i': [{'Handle': '4', 'Name': 'System', 'ProcessId': 4}, {'Handle': '1234', 'Name': 'notepad.exe', 'ProcessId': 1234}]})
         pg, h = new(overrides={'namespaces': ok(dict(NAMESPACES, capabilities=['counts', 'traffic'])), 'traffic': perf(5, 1.5), 'Win32_Process': procs})
@@ -1026,6 +1027,7 @@ def main():
         check('live traffic: an error entry leaves its building untinted', pg.evaluate("(() => { const b = M.blds.find(b => b.c.n === 'Win32_Service'); return !b.perf && b.heat === 0; })()"))
         check('live traffic: calm Win32_Process does not glow', not pg.evaluate('(' + hot + ')()'))
         check('live traffic: legend says live, with a Pause button', 'Live, updates' in text(pg, '#legend') and pg.get_attribute('#trafficPause', 'aria-pressed') == 'false')
+        check('live traffic: the weather in words, memory from the host\'s bytes (%s)' % text(pg, '#wxSay'), 'Clear skies: CPU 5%, memory 15% used (2.4 of 16.0 GB)' == text(pg, '#wxSay'))
         pg.evaluate('window.__paints = M.paints')
         h.r['traffic'] = perf(92, 88.4)
         until(pg, "() => (" + hot + ")() && M.paints > __paints", 'live traffic: a busy CPU makes Win32_Process glow (repainted) within one poll', timeout=1000)
