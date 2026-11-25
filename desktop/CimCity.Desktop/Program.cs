@@ -265,6 +265,19 @@ static class Program
                 ("Win32_Process.GetOwner on this process answers", async () => (await live.Handle(me, CancellationToken.None)) is (200, var b) && (uint?)b["ReturnValue"] == 0 && ((string?)b["out"]?["User"] ?? "") != ""),
                 ("the call is one line in the log", () => Task.FromResult(File.ReadAllLines(log) is [var l] && JsonNode.Parse(l) is var j && (string?)j!["method"] == "GetOwner" && (string?)j["key"]?["Handle"] == $"{pid}" && (uint?)j["ReturnValue"] == 0 && j["time"] != null)),
                 ("a password parameter is never logged", () => Task.FromResult(LiveHost.Secret("StartPassword") && LiveHost.Secret("Credential") && !LiveHost.Secret("Name"))),
+                // ConfigMgr: the check alone, by name, never a call (a CI runner has no site; a machine that has one is real).
+                ("ConfigMgr: only the listed methods, a client notification of a safe type to one device", () => Task.FromResult(
+                    LiveHost.CmRefusal(@"root\cimv2", "Win32_Service", "StopService", new()) == null
+                    && LiveHost.CmRefusal(@"root\SMS\site_LAB", "SMS_Collection", "RequestRefresh", new()) == null
+                    && LiveHost.CmRefusal(@"root\SMS\site_LAB", "SMS_Collection", "DeleteAllMembers", new()) != null
+                    && LiveHost.CmRefusal(@"root\ccm\ClientSDK", "CCM_ClientUtilities", "DetermineIfRebootPending", new()) == null
+                    && LiveHost.CmRefusal(@"root\ccm\ClientSDK", "CCM_ClientUtilities", "RestartComputer", new()) != null
+                    && LiveHost.CmRefusal(@"root\ccm\ClientSDK", "CCM_ClientUtilities", "GetMachinePolicy", new()) == null
+                    && LiveHost.CmRefusal(@"root\SMS\site_LAB", "SMS_ClientOperation", "InitiateClientOperation", HttpUtility.ParseQueryString("in.Type=8&in.TargetResourceIDs=16777220&in.TargetCollectionID=SMS00001")) == null
+                    && LiveHost.CmRefusal(@"root\SMS\site_LAB", "SMS_ClientOperation", "InitiateClientOperation", HttpUtility.ParseQueryString("in.Type=17&in.TargetResourceIDs=16777220&in.TargetCollectionID=SMS00001")) != null
+                    && LiveHost.CmRefusal(@"root\SMS\site_LAB", "SMS_ClientOperation", "InitiateClientOperation", HttpUtility.ParseQueryString("in.Type=8&in.TargetCollectionID=SMS00001")) != null
+                    && LiveHost.CmRefusal(@"root\SMS\site_LAB", "SMS_ClientOperation", "InitiateClientOperation", HttpUtility.ParseQueryString("in.Type=8&in.TargetResourceIDs=1,2&in.TargetCollectionID=SMS00001")) != null
+                    && LiveHost.CmRefusal(@"root\SMS\site_LAB", "SMS_ClientOperation", "InitiateClientOperationEx", new()) != null)),
                 ("lock", async () => (await live.Handle("/api/unlock?on=0", CancellationToken.None)) is (200, var b) && (bool?)b["unlocked"] == false),
                 ("refused again once locked", async () => (await live.Handle(me, CancellationToken.None)) is (403, var b) && Code(b) == "locked"),
             ];
@@ -1065,10 +1078,13 @@ sealed class LiveHost
             using var cc = session.GetClass(ns, cls, opts);
             static JsonArray Of(CimMethodDeclaration m, string dir) => new([.. m.Parameters.Where(p => p.Qualifiers[dir] != null && p.Name != "ReturnValue")
                 .Select(p => (JsonNode)new JsonObject { ["n"] = p.Name, ["t"] = p.CimType.ToString() })]);
-            return (200, new JsonObject { ["m"] = new JsonArray([.. cc.CimClassMethods.Select(m => (JsonNode)new JsonObject
+            // call: false for a method the desk doesn't call from its list (CmRefusal with no parameters: off the ConfigMgr list,
+            // or a client notification, which is sent from a device).
+            var none = new NameValueCollection();
+            return (200, new JsonObject { ["m"] = new JsonArray([.. cc.CimClassMethods.Select(m => { var o = new JsonObject
             {
                 ["n"] = m.Name, ["static"] = m.Qualifiers["Static"] != null, ["r"] = m.ReturnType.ToString(), ["in"] = Of(m, "In"), ["out"] = Of(m, "Out"),
-            })]) });
+            }; if (CmRefusal(ns, cls, m.Name, none) != null) o["call"] = false; return (JsonNode)o; })]) });
         }
         catch (Exception ex) { return CimProblem(ex, sw.Elapsed.TotalSeconds, TimeoutSec, ns, cls); }
     }
@@ -1082,6 +1098,7 @@ sealed class LiveHost
         if (!ClassName.IsMatch(cls) || cls.Length > 256) return Problem("bad_class", "class must match ^[A-Za-z_][A-Za-z0-9_]*$ and be at most 256 characters.", ns);
         if (string.IsNullOrEmpty(method)) return Problem("missing_param", "Query parameter method is required.", ns, cls);
         if (!ClassName.IsMatch(method) || method.Length > 256) return Problem("bad_class", "method must match ^[A-Za-z_][A-Za-z0-9_]*$ and be at most 256 characters.", ns, cls);
+        if (CmRefusal(ns, cls, method, q) is { } cm) return Problem("bad_param", cm, ns, cls);
         const string sideEffects = "Reading this class has side effects, so the Services desk doesn't call it.";
         if (Skip.IsMatch(cls)) return Problem("skipped", sideEffects, ns, cls);
         if (KeyReadBlock(ns, cls, filter: false) is { } no) return Problem("skipped", no, ns, cls);
@@ -1117,8 +1134,9 @@ sealed class LiveHost
             foreach (var p in ins)
             {
                 if (q["in." + p.Name] is not string text) continue;   // not sent: the method's own default
-                var v = Typed(text, p.CimType);
-                if (v == null) return Problem("bad_param", $"in.{p.Name} must be a {p.CimType}; only String, integer and Boolean parameters can be sent.", ns, cls);
+                // A UInt32Array takes one value (a client notification's TargetResourceIDs: one device).
+                var v = p.CimType == CimType.UInt32Array ? (Typed(text, CimType.UInt32) is uint u ? new[] { u } : null) : Typed(text, p.CimType);
+                if (v == null) return Problem("bad_param", $"in.{p.Name} must be a {p.CimType}; only String, integer and Boolean parameters, and one UInt32 for a UInt32Array, can be sent.", ns, cls);
                 args.Add(CimMethodParameter.Create(p.Name, v, p.CimType, CimFlags.In));
                 argLog[p.Name] = Secret(p.Name) ? "(hidden)" : text;
             }
@@ -1150,6 +1168,21 @@ sealed class LiveHost
     // A parameter that may carry a credential is never written to the log, by its name.
     // ponytail: a name pattern; add a name here if a class's secret parameter is called something else.
     internal static bool Secret(string name) => Regex.IsMatch(name, "pass|pwd|secret|credential|token", RegexOptions.IgnoreCase);
+
+    // ConfigMgr (root\SMS..., root\ccm...): the Services desk calls only these methods there, checked by name before anything is
+    // read. A client notification goes to exactly one device, and only as one of CmTypes (ClientActionType: 8 machine policy,
+    // 9 user policy, 10 discovery data, 11 software inventory, 12 hardware inventory). Why it's refused, or null when it isn't.
+    static readonly string[] CmCalls = ["SMS_Collection.RequestRefresh", "SMS_ClientOperation.InitiateClientOperation", "CCM_ClientUtilities.DetermineIfRebootPending", "CCM_ClientUtilities.GetMachinePolicy"];
+    static readonly uint[] CmTypes = [8, 9, 10, 11, 12];
+    internal static string? CmRefusal(string ns, string cls, string method, NameValueCollection q)
+    {
+        if (!Regex.IsMatch(ns, @"^root\\(sms|ccm)(\\|$)", RegexOptions.IgnoreCase)) return null;
+        if (!CmCalls.Contains(cls + "." + method, StringComparer.OrdinalIgnoreCase)) return $"In ConfigMgr the Services desk calls only {string.Join(", ", CmCalls)}.";
+        if (!cls.Equals("SMS_ClientOperation", StringComparison.OrdinalIgnoreCase)) return null;
+        return uint.TryParse(q["in.Type"], NumberStyles.None, CultureInfo.InvariantCulture, out var t) && CmTypes.Contains(t)
+            && uint.TryParse(q["in.TargetResourceIDs"], NumberStyles.None, CultureInfo.InvariantCulture, out _) && !string.IsNullOrEmpty(q["in.TargetCollectionID"]) ? null
+            : $"A client notification goes to one device: in.Type one of {string.Join(", ", CmTypes)}, in.TargetResourceIDs one ResourceID, and in.TargetCollectionID.";
+    }
 
     void Log(JsonObject line)
     {

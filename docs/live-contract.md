@@ -232,7 +232,7 @@ The one way to change the machine: call a CIM method. Three routes, all with the
 ] }
 ```
 
-`static` is the method's `Static` qualifier, `r` its return type, `in` and `out` the parameters with the `In` and `Out` qualifiers (one can be both), `t` the `CimType` name.
+`static` is the method's `Static` qualifier, `r` its return type, `in` and `out` the parameters with the `In` and `Out` qualifiers (one can be both), `t` the `CimType` name. `"call": false` (absent otherwise) marks a method the host won't call from the list (see Configuration Manager below).
 
 **`POST /api/unlock?on=1`** and **`POST /api/unlock?on=0`**: unlock or lock the desk for this session. Answers `{ "unlocked": true }` or `{ "unlocked": false }`. Locking always works. Unlocking asks the user in the app's own Yes/No dialog, outside the page, so a script in the page can't unlock it; a No is 403 `locked`. The state lives in the app's memory only: every start is locked, and nothing about it is written to disk. `/api/namespaces` has `unlocked: true` while it is unlocked (absent otherwise), so a reloaded page shows it.
 
@@ -250,6 +250,14 @@ The one way to change the machine: call a CIM method. Three routes, all with the
 - `ReturnValue` and each `out` value are flattened as in `/api/instance` (64-bit integers as text). A call the provider refuses or fails is a problem with the usual codes (`denied`, `notfound`, `failed`, `timeout`, ...). The call has 30 s; the app gives up 2 s after the class read and the call (37 s).
 - Every call that reaches CIM is one JSON line in `%LOCALAPPDATA%\CimCity\invoke.log`: `time` (UTC), `ns`, `class`, `method`, `key`, `in`, and `ReturnValue` and `out`, or `error` (`code`, `detail`). A parameter or out value whose name contains `pass`, `pwd`, `secret`, `credential` or `token` is written as `(hidden)`. Refusals before the call (locked, a bad name, a bad parameter) aren't logged. If the log can't be opened, the answer is 500 `internal` and nothing is called.
 - The page asks every time before it calls: a dialog that names the class, method and resident (`Win32_Service.StopService on Spooler`) and shows the same call in PowerShell (`Invoke-CimMethod`), with no way to stop asking. That dialog is the page's; the host's guards are the unlock dialog, the checks above and the log.
+
+**Configuration Manager.** In a namespace under `root\SMS` or `root\ccm`, the host calls only these, checked by name before anything is read (anything else is 400 `bad_param`, and `/api/methods` marks every other method there `"call": false`, so the page offers no **Call** for it):
+
+- `SMS_Collection.RequestRefresh` (an instance method: `key.CollectionID`, and `in.includesubcollections` Boolean).
+- `SMS_ClientOperation.InitiateClientOperation` (static), only as a client notification to one device: `in.Type` one of `8` (machine policy retrieval), `9` (user policy retrieval), `10` (discovery data), `11` (software inventory) or `12` (hardware inventory), `in.TargetResourceIDs` one ResourceID, and `in.TargetCollectionID`. The page sends it from a device (`SMS_R_System`) with `TargetCollectionID=SMS00001` (All Systems); it's `"call": false` in `/api/methods`, so `SMS_ClientOperation`'s lobby doesn't offer it. No reboot (`17`), wake-up, script, CMPivot, deployment evaluation or Endpoint Protection type.
+- `CCM_ClientUtilities.DetermineIfRebootPending` and `CCM_ClientUtilities.GetMachinePolicy` (static, in `root\ccm\ClientSDK`). Not `RestartComputer`.
+
+A `UInt32Array` parameter takes one UInt32 (`in.TargetResourceIDs=16777220` is `[16777220]`); the page sends no other array.
 
 In the HTTP form both `POST` routes would take an empty body; the WebView2 bridge has no method, so the desktop app answers the path alone, like the reads.
 

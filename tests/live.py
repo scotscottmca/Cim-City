@@ -436,6 +436,61 @@ def services_desk_case(new, check, until):
           and pg.evaluate("LIVE.unlocked === false && document.querySelector('#interior [data-desk=on]') !== null"))
 
 
+# ConfigMgr at the Services desk (#16): RequestRefresh on a collection, a client notification from a device (safe types only,
+# to that device alone), CCM_ClientUtilities in the ClientSDK town; a method the host marks call: false has no Call.
+def configmgr_desk_case(new, check, until):
+    SITE, SDK = 'root\\SMS\\site_TST', 'root\\ccm\\ClientSDK'
+    P = lambda *ps: [{'n': n.rstrip('!'), 't': t, 'k': n.endswith('!')} for n, t in (x.split(':') for x in ps)]
+    host = lambda ns, classes, sigs: {'namespaces': ok(dict(NAMESPACES, capabilities=['counts', 'invoke'], unlocked=True, namespaces=[{'name': ns}])),
+                                      'classes:' + ns: ok({'name': ns, 'classes': classes}), 'methods': ok({'m': sigs})}
+    m = lambda n, static=False, i=(), o=(), call=True: dict({'n': n, 'static': static, 'r': 'SInt32', 'in': [{'n': a, 't': t} for a, t in i], 'out': [{'n': a, 't': t} for a, t in o]}, **({} if call else {'call': False}))
+    inv = lambda h: [r for r in h.reqs if r['k'] == 'invoke']
+    site = host(SITE, [dict(cls('SMS_Collection', p=P('CollectionID!:String', 'Name:String')), m=['RequestRefresh', 'DeleteAllMembers']),
+                       cls('SMS_R_System', p=P('ResourceId!:UInt32', 'Name:String'))],
+                [m('RequestRefresh', i=[('includesubcollections', 'Boolean')]), m('DeleteAllMembers', call=False)])
+    pg, h = new(overrides=dict(site, **{'SMS_Collection': ok({'c': 1, 'cx': False, 'i': [{'CollectionID': 'LAB00014', 'Name': 'Pilot'}]}),
+                                       'SMS_R_System': ok({'c': 1, 'cx': False, 'i': [{'ResourceId': 16777219, 'Name': 'PC0001'}]}),
+                                       'invoke': ok({'ReturnValue': 0, 'out': {'OperationID': 16777300}})}))
+    until(pg, LIVE_OK, 'cm desk: loaded')
+    pg.evaluate(ENTER, 'SMS_Collection'); until(pg, FLOORS, 'cm desk: a collection', arg=1)
+    pg.click('#interior [data-r="0"]')
+    until(pg, "!!document.querySelector('#interior [data-call=RequestRefresh]')", 'cm desk: a collection offers RequestRefresh')
+    check('cm desk: a method off the host’s list is listed with no Call', pg.evaluate("document.querySelector('#interior').innerText.includes('DeleteAllMembers()') && !document.querySelector('#interior [data-call=DeleteAllMembers]')"))
+    pg.click('#interior [data-call=RequestRefresh]'); pg.select_option('#callParams [data-p="0"]', 'true')
+    check('cm desk: RequestRefresh names the collection, with the PowerShell call', pg.text_content('#callTitle') == 'Call SMS_Collection.RequestRefresh on LAB00014?'
+          and pg.text_content('#callCmd') == "Get-CimInstance -Namespace root/SMS/site_TST -ClassName SMS_Collection -Filter \"CollectionID='LAB00014'\" | Invoke-CimMethod -MethodName RequestRefresh -Arguments @{ includesubcollections = $true }")
+    pg.click('#callYes')
+    until(pg, "document.querySelector('#interior').innerText.includes('ReturnValue 0.')", 'cm desk: the refresh result is shown')
+    check('cm desk: RequestRefresh POSTs the collection’s key', inv(h)[-1]['q'] == {'ns': SITE, 'class': 'SMS_Collection', 'method': 'RequestRefresh', 'key.CollectionID': 'LAB00014', 'in.includesubcollections': 'true'})
+    pg.click('#inBack'); pg.evaluate(ENTER, 'SMS_R_System'); until(pg, FLOORS, 'cm desk: a device', arg=1)
+    pg.click('#interior [data-r="0"]')
+    until(pg, "!!document.querySelector('#interior [data-notify]')", 'cm desk: a device offers a client notification')
+    pg.click('#interior [data-notify]')
+    check('cm desk: the notification names the device, only the safe types', pg.text_content('#callTitle') == 'Call SMS_ClientOperation.InitiateClientOperation on PC0001 (ResourceId 16777219)?'
+          and pg.eval_on_selector_all('#callParams option', 'os => os.map(o => o.value)') == ['8', '9', '10', '11', '12'])
+    pg.select_option('#callParams [data-p="0"]', '12')
+    check('cm desk: the notification’s PowerShell call', pg.text_content('#callCmd') == "Invoke-CimMethod -Namespace root/SMS/site_TST -ClassName SMS_ClientOperation -MethodName InitiateClientOperation -Arguments @{ TargetCollectionID = 'SMS00001'; TargetResourceIDs = [uint32[]]@(16777219); Type = 12 }")
+    pg.keyboard.press('Escape')
+    check('cm desk: Escape sends no notification', len(inv(h)) == 1)
+    pg.click('#interior [data-notify]'); pg.click('#callYes')
+    until(pg, "document.querySelector('#interior').innerText.includes('ReturnValue 0. OperationID = 16777300.')", 'cm desk: the notification result is shown on the device')
+    check('cm desk: the notification POSTs to that device alone, machine policy by default', inv(h)[-1]['q'] == {'ns': SITE, 'class': 'SMS_ClientOperation', 'method': 'InitiateClientOperation',
+          'in.TargetCollectionID': 'SMS00001', 'in.TargetResourceIDs': '16777219', 'in.Type': '8'})
+    pg, h = new(overrides=dict(host(SDK, [dict(cls('CCM_ClientUtilities', p=[]), m=['DetermineIfRebootPending', 'RestartComputer'])],
+                                    [m('DetermineIfRebootPending', static=True, o=[('RebootPending', 'Boolean')]), m('RestartComputer', static=True, call=False)]),
+                               CCM_ClientUtilities=ok({'c': 0, 'cx': False, 'i': []}), invoke=ok({'ReturnValue': 0, 'out': {'RebootPending': False}})))
+    until(pg, LIVE_OK, 'cm desk: ClientSDK loaded')
+    pg.evaluate(ENTER, 'CCM_ClientUtilities')
+    until(pg, "!!document.querySelector('#interior [data-call=DetermineIfRebootPending]')", 'cm desk: the ClientSDK lobby offers DetermineIfRebootPending')
+    check('cm desk: no Call for RestartComputer', pg.evaluate("document.querySelector('#interior').innerText.includes('RestartComputer()') && !document.querySelector('#interior [data-call=RestartComputer]')"))
+    pg.click('#interior [data-call=DetermineIfRebootPending]')
+    check('cm desk: the ClientSDK call names it', pg.text_content('#callTitle') == 'Call CCM_ClientUtilities.DetermineIfRebootPending?'
+          and pg.text_content('#callCmd') == 'Invoke-CimMethod -Namespace root/ccm/ClientSDK -ClassName CCM_ClientUtilities -MethodName DetermineIfRebootPending')
+    pg.click('#callYes')
+    until(pg, "document.querySelector('#interior').innerText.includes('ReturnValue 0. RebootPending = false.')", 'cm desk: the reboot-pending answer is shown')
+    check('cm desk: the ClientSDK call POSTs no key', inv(h)[-1]['q'] == {'ns': SDK, 'class': 'CCM_ClientUtilities', 'method': 'DetermineIfRebootPending'})
+
+
 def watch(br, errs):
     """every page this browser opens from here on reports a Content-Security-Policy violation into errs, two ways:
     the line the browser writes to the console, and the page's own securitypolicyviolation event.
@@ -1588,7 +1643,7 @@ def main():
         pg.wait_for_timeout(1500)
         check('idle: nothing announced while counts land', pg.evaluate('__says') == 0)
         # --- the interior's focus, the ways out, a failed read, and how often the watch speaks ---
-        for case in (interior_focus_case, close_focus_case, failed_read_case, watch_say_case, command_line_case, revealed_value_case, stale_say_case, services_desk_case): case(new, check, until)
+        for case in (interior_focus_case, close_focus_case, failed_read_case, watch_say_case, command_line_case, revealed_value_case, stale_say_case, services_desk_case, configmgr_desk_case): case(new, check, until)
         for c in pages: c.close()
         br.close()
     srv.shutdown()

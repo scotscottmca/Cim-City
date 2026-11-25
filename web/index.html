@@ -2973,7 +2973,7 @@ function openInterior(b, res = -1) {
         : `Couldn’t load every property: ${got.err.code === 'notfound' ? `this resident wasn’t found by its key. It has left, or ${isSite(c.ns.name) ? 'this account’s role doesn’t show it' : 'it can’t be read that way'}.` : problemText(got.err, c.ns) || (got.err.detail || got.err.code || 'failed') + '.'} These are the ones the list returned.`)}</p>` : ''}</div>
       ${rides.length ? `<div class="card"><h2>${esc(TABS[tab].transit)} from this resident</h2><ul class="list rides">${rides.map((r, k) => `<li><button class="linkish mono" data-ride="${k}" data-k="ride|${rk}|${k}">${esc(r.label)}</button> <span class="muted" style="font-size:12px">${LINE_TYPES[r.type]} · ${esc(r.prop)} = ${esc(r.value)}</span></li>`).join('')}</ul></div>` : ''}
       <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h2 style="margin:0">Visit this resident</h2><button class="btn small" data-copy data-k="copy|${rk}">Copy</button></div>
-      <pre class="code">Get-CimInstance -Namespace ${esc(ns)} -ClassName ${esc(c.n)} -Filter "${esc(fkey.prop)}='${esc(filterVal)}'"</pre></div>${liveCap('invoke') && c.m.length ? deskCard(b, insts[res]) : ''}`;
+      <pre class="code">Get-CimInstance -Namespace ${esc(ns)} -ClassName ${esc(c.n)} -Filter "${esc(fkey.prop)}='${esc(filterVal)}'"</pre></div>${liveCap('invoke') && (c.m.length || deviceKey(b)) ? deskCard(b, insts[res]) : ''}`;
   } else {
     info = `${note}<div class="card"><h2>Address</h2><p style="margin:0 0 10px">${esc(streetName(b.s))}, ${esc(b.d.name)} <span class="mono muted">(${esc(b.d.ns.name)})</span></p>
       <span class="kicker">Built on (inheritance)</span><div class="lineage" style="margin-top:6px">${c.external ? `<span class="muted">${esc(c.external)} \u2192</span>` : ''}${c.chain.map((x, k) => { const xb = M.by.get(b.d.ns.name + '|' + x.n); return (k ? '<span aria-hidden="true">\u2192</span>' : '') + (x === c ? `<button class="here" disabled>${esc(x.n)}</button>` : xb ? `<button data-go="${xb.idx}" data-k="go|${xb.idx}">${esc(x.n)}</button>` : `<span>${esc(x.n)}</span>`); }).join('')}</div></div>
@@ -3035,6 +3035,7 @@ inEl.addEventListener('click', e => {
   else if (t.dataset.ride != null) { const x = nowIn()[inRes], got = fullResident(inB, x), inst = got && got.i ? { ...x, ...got.i } : x; ride(ridesOf(inB, inst)[+t.dataset.ride], `${inB.c.n} ${keyOf(inB.c, inst).val}`); }
   else if (t.dataset.cl != null) showCl(t, t.getAttribute('aria-expanded') !== 'true');   // per value: kept across the program's renders of that resident, never remembered
   else if (t.dataset.desk) deskLock(t.dataset.desk === 'on');
+  else if (t.hasAttribute('data-notify')) notifyAsk(inB, nowIn()[inRes]);
   else if (t.dataset.call != null) callAsk(inB, inRes >= 0 ? nowIn()[inRes] : null, t.dataset.call);
 });
 // Escape in a text field belongs to the field (it closes the search suggestions): the selection stays.
@@ -3686,7 +3687,7 @@ function deskSigs(b) {
   if (!c.sig) {
     const s = LIVE.session, e = c.sig = { busy: true };
     api(`/api/methods?ns=${encodeURIComponent(b.d.ns.name)}&class=${encodeURIComponent(c.n)}`)
-      .then(body => { e.m = arr(body && body.m).filter(m => m && m.n).map(m => ({ n: String(m.n), static: m.static === true, r: String(m.r || ''), in: arr(m.in), out: arr(m.out) })); },
+      .then(body => { e.m = arr(body && body.m).filter(m => m && m.n).map(m => ({ n: String(m.n), static: m.static === true, r: String(m.r || ''), in: arr(m.in), out: arr(m.out), call: m.call !== false })); },
         err => { e.err = err; if (err.code === 'gone') hostGone(); })   // the names only, until the next visit to the city
       .finally(() => { e.busy = false; if (LIVE && LIVE.session === s && !inEl.hidden && inB === b) openInterior(b, inRes); });
   }
@@ -3695,18 +3696,26 @@ function deskSigs(b) {
 const sigText = m => `${m.n}(${m.in.map(p => `${p.t} ${p.n}`).join(', ')})${m.r ? ' → ' + m.r : ''}${m.out.length ? `; out ${m.out.map(p => `${p.t} ${p.n}`).join(', ')}` : ''}`;
 // The resident as the host names it: every key property, from the list (a key is never cut there).
 const deskKeys = (c, inst) => { const keys = c.p.filter(p => p.k); return keys.length && keys.every(p => /^(String|Boolean|DateTime|[SU]Int\d+)$/.test(p.t) && propOf(inst, p.n) != null) ? keys : null; };
+// A device in the site city sends a client notification to itself alone: SMS_ClientOperation.InitiateClientOperation with
+// All Systems (SMS00001) as the collection and its ResourceID as the one target, of a safe type only (the host refuses others).
+const NOTIFY = { n: 'InitiateClientOperation', static: true, r: 'SInt32', in: [{ n: 'Type', t: 'UInt32' }], out: [{ n: 'OperationID', t: 'UInt32' }] };
+const NOTIFY_TYPES = [[8, 'Machine policy retrieval'], [9, 'User policy retrieval'], [10, 'Discovery data collection'], [11, 'Software inventory'], [12, 'Hardware inventory']];
+const deviceKey = b => isSite(b.d.ns.name) && b.c.n === 'SMS_R_System' && b.c.p.find(p => p.k && /^ResourceId$/i.test(p.n));
 function deskCard(b, inst) {
-  if (!b.c.m.length) return '<div class="card"><h2>Services desk <span class="muted" style="font-size:13px;font-weight:400">methods</span></h2><p class="muted" style="margin:0">No methods.</p></div>';
-  const c = b.c, on = LIVE.unlocked, s = deskSigs(b), rk = inst ? esc(rkey(c, inst)) : '';
+  const dev = inst && deviceKey(b), id = dev && propOf(inst, dev.n);
+  const notify = id == null ? '' : LIVE.unlocked ? `<p style="margin:0">Client notification to this device. <button class="btn small" data-notify data-k="notify|${esc(rkey(b.c, inst))}">Send a client notification</button></p>`
+    : '<p class="muted" style="margin:0">Unlocked, this device can be sent a client notification.</p>';
+  if (!b.c.m.length && !dev) return '<div class="card"><h2>Services desk <span class="muted" style="font-size:13px;font-weight:400">methods</span></h2><p class="muted" style="margin:0">No methods.</p></div>';
+  const c = b.c, on = LIVE.unlocked, s = c.m.length ? deskSigs(b) : { m: [] }, rk = inst ? esc(rkey(c, inst)) : '';
   const ms = s.m ? s.m.filter(m => m.static === !inst) : [], keys = inst && deskKeys(c, inst);
   const state = on ? `<p style="margin:0"><b>Unlocked for this session.</b> A call changes this machine. <button class="btn small" data-desk="off" data-k="desk">Lock</button></p>`
     : `<p style="margin:0">Locked: read-only. <button class="btn small" data-desk="on" data-k="desk">Unlock for this session</button></p>`;
   const list = s.busy ? '<p class="muted" style="margin:0">Reading the methods…</p>' : !s.m ? `<div class="row">${c.m.map(x => `<span class="chip mono">${esc(x)}()</span>`).join('')}</div>`
-    : ms.length ? `<ul class="list" style="display:flex;flex-direction:column;gap:6px">${ms.map(m => `<li><span class="mono" style="overflow-wrap:anywhere">${esc(sigText(m))}</span>${on && (!inst || keys) ? ` <button class="btn small" data-call="${esc(m.n)}" data-k="call|${rk}|${esc(m.n)}">Call ${esc(m.n)}</button>` : ''}</li>`).join('')}</ul>`
-    : `<p class="muted" style="margin:0">${inst ? 'No methods of a resident: this class has only static ones, in the lobby.' : 'No static methods. Open a resident to call its methods.'}</p>`;
+    : ms.length ? `<ul class="list" style="display:flex;flex-direction:column;gap:6px">${ms.map(m => `<li><span class="mono" style="overflow-wrap:anywhere">${esc(sigText(m))}</span>${on && m.call !== false && (!inst || keys) ? ` <button class="btn small" data-call="${esc(m.n)}" data-k="call|${rk}|${esc(m.n)}">Call ${esc(m.n)}</button>` : ''}</li>`).join('')}</ul>`
+    : !c.m.length ? '' : `<p class="muted" style="margin:0">${inst ? 'No methods of a resident: this class has only static ones, in the lobby.' : 'No static methods. Open a resident to call its methods.'}</p>`;
   const call = c.call ? `<p style="margin:0"${c.call.busy ? ' class="muted"' : ''}><span class="mono">${esc(c.call.label)}</span>: ${esc(c.call.text)}</p>` : '';
   return `<div class="card"><h2>Services desk <span class="muted" style="font-size:13px;font-weight:400">${inst ? 'this resident’s methods' : 'static methods'}</span></h2>
-    <div style="display:flex;flex-direction:column;gap:8px">${state}${list}${inst && !keys && on ? '<p class="muted" style="margin:0">This resident can’t be named by its keys, so its methods can’t be called here.</p>' : ''}${call}</div></div>`;
+    <div style="display:flex;flex-direction:column;gap:8px">${state}${list}${notify}${inst && !keys && on ? '<p class="muted" style="margin:0">This resident can’t be named by its keys, so its methods can’t be called here.</p>' : ''}${call}</div></div>`;
 }
 async function deskLock(on) {
   const b = inB;
@@ -3719,23 +3728,35 @@ const cdlg = $('#callDlg');
 let calling = null;
 function callAsk(b, inst, name) {
   const c = b.c, m = (c.sig && c.sig.m || []).find(x => x.n === name), keys = inst ? deskKeys(c, inst) : [];
-  if (!m || !keys || !LIVE.unlocked) return;
+  if (!m || m.call === false || !keys || !LIVE.unlocked) return;
   const who = inst ? keys.map(p => String(propOf(inst, p.n))).join(' / ') : '';
-  calling = { b, m, keys: keys.map(p => [p.n, String(propOf(inst, p.n))]), label: `${c.n}.${m.n}${inst ? ' on ' + who : ''}` };
+  callOpen({ b, m, keys: keys.map(p => [p.n, String(propOf(inst, p.n))]), label: `${c.n}.${m.n}${inst ? ' on ' + who : ''}` });
+}
+// A client notification from a device: the device named by its Name and ResourceID, the type chosen from NOTIFY_TYPES only.
+function notifyAsk(b, inst) {
+  const dev = deviceKey(b), id = dev && propOf(inst, dev.n);
+  if (id == null || !LIVE.unlocked) return;
+  callOpen({ b, m: NOTIFY, keys: [], cls: 'SMS_ClientOperation', fixed: [[{ n: 'TargetCollectionID', t: 'String' }, 'SMS00001'], [{ n: 'TargetResourceIDs', t: 'UInt32Array' }, String(id)]],
+    label: `SMS_ClientOperation.InitiateClientOperation on ${propOf(inst, 'Name') ?? 'device'} (${dev.n} ${id})` });
+}
+function callOpen(x) {
+  const m = x.m;
+  calling = x;
   $('#callTitle').textContent = `Call ${calling.label}?`;
   const fld = 'border:1px solid var(--edge);background:var(--field);color:var(--text);border-radius:10px;padding:8px 10px;font:inherit';
-  $('#callParams').innerHTML = m.in.length ? m.in.map((p, k) => SENDABLE.test(p.t) ? `<label style="display:flex;flex-direction:column;gap:4px"><span><span class="mono">${esc(p.n)}</span> <span class="muted" style="font-size:12px">${esc(p.t)}, optional</span></span>`
+  $('#callParams').innerHTML = x.fixed ? `<label style="display:flex;flex-direction:column;gap:4px"><span><span class="mono">Type</span> <span class="muted" style="font-size:12px">the notification, to this device only, in All Systems (SMS00001)</span></span><select data-p="0" style="${fld}">${NOTIFY_TYPES.map(([v, t]) => `<option value="${v}">${v}: ${esc(t)}</option>`).join('')}</select></label>`
+    : m.in.length ? m.in.map((p, k) => SENDABLE.test(p.t) ? `<label style="display:flex;flex-direction:column;gap:4px"><span><span class="mono">${esc(p.n)}</span> <span class="muted" style="font-size:12px">${esc(p.t)}, optional</span></span>`
       + (p.t === 'Boolean' ? `<select data-p="${k}" style="${fld}"><option value="">(not sent)</option><option>true</option><option>false</option></select>` : `<input data-p="${k}" class="mono" autocomplete="off" spellcheck="false" style="${fld}"${p.t === 'String' ? '' : ' inputmode="numeric"'}>`) + '</label>'
       : `<p class="muted" style="margin:0"><span class="mono">${esc(p.n)}</span> (${esc(p.t)}) can’t be sent from here, so it isn’t.</p>`).join('') : '<p class="muted" style="margin:0">No parameters.</p>';
   callCmd(); cdlg.showModal(); liveInto(cdlg); $('#callNo').focus();
 }
-const callArgs = () => [...cdlg.querySelectorAll('[data-p]')].filter(n => n.value !== '').map(n => [calling.m.in[+n.dataset.p], n.value]);
+const callArgs = () => [...calling.fixed || [], ...[...cdlg.querySelectorAll('[data-p]')].filter(n => n.value !== '').map(n => [calling.m.in[+n.dataset.p], n.value])];
 // The same call in PowerShell: the resident by the same filter as "Visit this resident", piped to Invoke-CimMethod.
 function callCmd() {
-  const { b, m, keys } = calling, ns = b.d.ns.name.replace(/\\/g, '/'), ps = v => `'${v.replace(/'/g, "''")}'`;
-  const args = callArgs().map(([p, v]) => `${p.n} = ${p.t === 'String' ? ps(v) : p.t === 'Boolean' ? (v === 'true' ? '$true' : '$false') : v}`);
+  const { b, m, keys } = calling, cls = calling.cls || b.c.n, ns = b.d.ns.name.replace(/\\/g, '/'), ps = v => `'${v.replace(/'/g, "''")}'`;
+  const args = callArgs().map(([p, v]) => `${p.n} = ${p.t === 'String' ? ps(v) : p.t === 'Boolean' ? (v === 'true' ? '$true' : '$false') : p.t === 'UInt32Array' ? `[uint32[]]@(${v})` : v}`);
   const filter = keys.map(([k, v]) => `${k}='${v.replace(/\\/g, '\\\\').replace(/'/g, "''")}'`).join(' AND ').replace(/[`$"]/g, '`$&');
-  $('#callCmd').textContent = (keys.length ? `Get-CimInstance -Namespace ${ns} -ClassName ${b.c.n} -Filter "${filter}" | Invoke-CimMethod` : `Invoke-CimMethod -Namespace ${ns} -ClassName ${b.c.n}`)
+  $('#callCmd').textContent = (keys.length ? `Get-CimInstance -Namespace ${ns} -ClassName ${cls} -Filter "${filter}" | Invoke-CimMethod` : `Invoke-CimMethod -Namespace ${ns} -ClassName ${cls}`)
     + ` -MethodName ${m.n}` + (args.length ? ` -Arguments @{ ${args.join('; ')} }` : '');
 }
 $('#callParams').addEventListener('input', callCmd);
@@ -3743,7 +3764,7 @@ $('#callNo').addEventListener('click', () => cdlg.close());
 cdlg.addEventListener('close', () => { if (cdlg.contains($('#liveSay'))) liveBack(); });
 $('#callYes').addEventListener('click', async () => {
   const x = calling, c = x && x.b.c; if (!x) return;
-  const q = `/api/invoke?ns=${encodeURIComponent(x.b.d.ns.name)}&class=${encodeURIComponent(c.n)}&method=${encodeURIComponent(x.m.n)}`
+  const q = `/api/invoke?ns=${encodeURIComponent(x.b.d.ns.name)}&class=${encodeURIComponent(x.cls || c.n)}&method=${encodeURIComponent(x.m.n)}`
     + x.keys.map(([k, v]) => `&key.${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('') + callArgs().map(([p, v]) => `&in.${encodeURIComponent(p.n)}=${encodeURIComponent(v)}`).join('');
   calling = null; cdlg.close(); liveBack();
   const s = LIVE.session, again = () => { if (LIVE && LIVE.session === s && !inEl.hidden && inB === x.b) openInterior(x.b, inRes); };
