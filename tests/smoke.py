@@ -21,7 +21,14 @@ RINGS = '''M.districts.flatMap(d => { const { w: a, e: b, n: c, s: e } = aveC(d)
   return [['north', m, c], ['south', m, e], ['west', a, n], ['east', b, n]].map(([side, i, j]) => [d.name, side, i, j]); })
   .filter(([, , i, j]) => !M.net.cells.has(ckey(Math.floor(i / 2) * 2, Math.floor(j / 2) * 2)))
   .map(([name, side]) => name + ' ' + side)'''
-LAYOUT = "JSON.stringify([M.towns.map(t => [t.ns.name, t.num, t.i0, t.j0, t.i1, t.j1]), M.districts.map(d => [d.name, d.i0, d.j0, d.i1, d.j1]), M.roads.map(r => r.pts), M.blds.map(b => [b.c.n, b.i0, b.j0])])"
+LAYOUT = "JSON.stringify([M.towns.map(t => [t.ns.name, t.num, t.i0, t.j0, t.i1, t.j1]), M.districts.map(d => [d.name, d.i0, d.j0, d.i1, d.j1]), M.roads.map(r => r.pts), M.blds.map(b => [b.c.n, b.i0, b.j0]), M.river && M.river.pts, M.rail && M.rail.pts, M.bridges, M.hills])"
+# terrain: no road (and not the rail) crosses a third town; the bridges are exactly the cells where the river meets a road or the
+# rail, and each is a straight piece; a river and, with two towns or more, a rail line.
+TERRAIN = """(() => { const T = M.towns, hits = (s, t) => s[0] < t.i1 - .5 && s[2] > t.i0 + .5 && s[1] < t.j1 - .5 && s[3] > t.j0 + .5;
+  const third = [...M.roads, ...(M.rail ? [M.rail] : [])].filter(r => r.strips.some(s => T.some(t => t !== r.a && t !== r.b && hits(s, t)))).map(r => r.a.ns.name + ' - ' + r.b.ns.name);
+  const rail = new Set(M.rail ? routeCells(M.rail.pts, []) : []), want = (M.river ? M.river.cells : []).filter(k => M.net.cells.has(k) || rail.has(k)).sort();
+  const got = M.bridges.map(b => ckey(b.i, b.j)).sort(), bent = M.bridges.filter(b => { const c = M.net.cells.get(ckey(b.i, b.j)); return c && c.piece !== 'straight'; }).length;
+  return { third, river: !!M.river, rail: !!M.rail, towns: T.length, bridges: got.length, match: JSON.stringify(want) === JSON.stringify(got), bent }; })()"""
 REGION = """(() => { const T = M.towns, gap = (a, b) => Math.max(a.i0 - b.i1, b.i0 - a.i1, a.j0 - b.j1, b.j0 - a.j1);
   const minGap = Math.min(999, ...T.flatMap((a, x) => T.slice(x + 1).map(b => gap(a, b))));
   const seen = new Set([T[0]]); let grew = true;
@@ -38,6 +45,10 @@ def region(pg, tag, first='root\\cimv2'):
     if r['reach'] != r['towns']: errs.append(f'{tag}: {r["towns"] - r["reach"]} towns not reachable by road from {r["first"]}')
     if r['labelled'] != r['towns']: errs.append(f'{tag}: far view labels {r["labelled"]} of {r["towns"]} towns')
     if first and r['first'] != first: errs.append(f'{tag}: town 1 is {r["first"]}, not {first}')
+    t = pg.evaluate(TERRAIN); print(tag, 'terrain:', t)
+    if t['third']: errs.append(f'{tag}: roads cross a third town: {t["third"]}')
+    if not t['match'] or t['bent']: errs.append(f'{tag}: bridges are not where the river meets a road or the rail, or sit on a bend: {t}')
+    if not t['river'] or (t['towns'] > 1 and not t['rail']): errs.append(f'{tag}: no river, or no rail line between towns: {t}')
     return r
 def big_city():   # shaped like a real machine: root\wmi mostly ETW event classes, plus driver families
     c = lambda n, s='', a=False: {'n': n, 's': s, 'a': a, 'as': False, 'p': [{'n': 'Name', 't': 'String', 'k': True}], 'm': [], 'c': -1, 'i': []}

@@ -1213,10 +1213,11 @@ function placeTowns(towns) {
 }
 // Roads between towns (not the ConfigMgr "highway" transit lines): a minimum spanning tree over the towns plus
 // the two shortest other links, each from gate to gate (side midpoints) along the tile grid. Of the gate pairs and
-// L-shaped routes, the one crossing fewest towns, then the shortest, wins.
+// L-shaped routes, the one crossing fewest towns, then the shortest, wins; when every L crosses a town (or the network), Z-routes
+// with a jog between the gates or just past a town in the way. off: the gates that far along each side (the rail's).
 // net (roads in the network so far, as cells): a route that would put two roads side by side is used only if nothing else joins
 // the two; each chosen route joins net.
-function buildRoads(towns, avoid = towns, net = null) {   // avoid: the towns a route should not cross (all of them, for the yard's road)
+function buildRoads(towns, avoid = towns, net = null, off = 0) {   // avoid: the towns a route should not cross (all of them, for the yard's road)
   const gap = (a, b) => Math.max(0, a.i0 - b.i1, b.i0 - a.i1) + Math.max(0, a.j0 - b.j1, b.j0 - a.j1);
   const links = [], inTree = new Set(towns.slice(0, 1));
   while (inTree.size < towns.length) {
@@ -1232,17 +1233,20 @@ function buildRoads(towns, avoid = towns, net = null) {   // avoid: the towns a 
   if (towns.length >= 4) links.push(...pairs.sort((p, q) => p[2] - q[2]).slice(0, 2));
   // Gates at side midpoints, on the lattice (odd: a road's centre line); each route leaves its gate 4 tiles straight out.
   const odd = v => v % 2 ? v : v + 1;
-  const gates = t => { const mi = odd(Math.floor((t.i0 + t.i1) / 2)), mj = odd(Math.floor((t.j0 + t.j1) / 2));
+  const gates = t => { const mi = odd(Math.floor((t.i0 + t.i1) / 2)) + off, mj = odd(Math.floor((t.j0 + t.j1) / 2)) + off;
     return [[mi, t.j0, 0, -1], [mi, t.j1, 0, 1], [t.i0, mj, -1, 0], [t.i1, mj, 1, 0]]; };
   const strip = (p, q) => [Math.min(p[0], q[0]) - 1, Math.min(p[1], q[1]) - 1, Math.max(p[0], q[0]) + 1, Math.max(p[1], q[1]) + 1];
   const hits = (r, t) => r[0] < t.i1 - .5 && r[2] > t.i0 + .5 && r[1] < t.j1 - .5 && r[3] > t.j0 + .5;
   const span = (a, b) => { const o = []; for (let v = Math.min(a, b) + 2; v < Math.max(a, b); v += 2) o.push(v); return o; };
   return links.map(([a, b], n) => {
     let best = null;
-    // L-routes; when none is clean (the network is checked), Z-routes with a jog at each lattice step between the two gates
-    for (let pass = 0; pass < (net ? 2 : 1) && (!pass || best.dirty); pass++) for (const ga of gates(a)) for (const gb of gates(b)) {
+    // L-routes; when none is clean (the network is checked) or each crosses a town, Z-routes with a jog at each lattice step
+    // between the two gates, or 4 tiles past a side of a town the best L crossed (odd, as a town's edges: on the lattice)
+    for (let pass = 0; pass < 2 && (!pass || best.dirty || best.cross); pass++) {
+      const hit = pass ? avoid.filter(t => best.pts.slice(1).some((p, k) => hits(strip(best.pts[k], p), t))) : [];
+      for (const ga of gates(a)) for (const gb of gates(b)) {
       const oa = [ga[0] + ga[2] * 4, ga[1] + ga[3] * 4], ob = [gb[0] + gb[2] * 4, gb[1] + gb[3] * 4];
-      const bends = pass ? [...span(oa[0], ob[0]).map(x => [[x, oa[1]], [x, ob[1]]]), ...span(oa[1], ob[1]).map(y => [[oa[0], y], [ob[0], y]])] : [[[ob[0], oa[1]]], [[oa[0], ob[1]]]];
+      const bends = pass ? [...[...span(oa[0], ob[0]), ...hit.flatMap(t => [t.i0 - 4, t.i1 + 4])].map(x => [[x, oa[1]], [x, ob[1]]]), ...[...span(oa[1], ob[1]), ...hit.flatMap(t => [t.j0 - 4, t.j1 + 4])].map(y => [[oa[0], y], [ob[0], y]])] : [[[ob[0], oa[1]]], [[oa[0], ob[1]]]];
       for (const mid of bends) {
         const pts = [ga, oa, ...mid, ob, gb].map(p => [p[0], p[1]]).filter((p, k, l) => !k || p[0] !== l[k - 1][0] || p[1] !== l[k - 1][1]);
         let cross = 0, len = 0;
@@ -1252,9 +1256,9 @@ function buildRoads(towns, avoid = towns, net = null) {   // avoid: the towns a 
         }
         const dirty = net && !cleanOn(net, routeCells(pts, [a, b]));
         const score = (dirty ? 1e9 : 0) + cross * 1e5 + len + mid.length;
-        if (!best || score < best.score) best = { a, b, pts, score, dirty };
+        if (!best || score < best.score) best = { a, b, pts, score, dirty, cross };
       }
-    }
+    } }
     best.strips = best.pts.slice(1).map((p, k) => strip(best.pts[k], p));
     // ponytail: a tree link with no clean route keeps its best one (the town stays joined); the tests catch it on any map they
     // build. An extra link with none is left out.
@@ -1407,6 +1411,71 @@ function fillDistrict(m, d) {
     const bs = m.blds.filter(b => b.d === d);
     if (bs.length >= 6) { const c = landmarkOf(bs.map(b => b.c)); bs.find(b => b.c === c).lm = true; }
 }
+// ---------- terrain ----------
+// A rail line between the two biggest towns, a river from the north edge to the sea, a bridge wherever a road or the rail crosses
+// it, and hills on open ground. All of it is laid out after the towns, roads and depots, from the names' seed h, and nothing is
+// placed round it: towns, roads and buildings stand where they would without it.
+function terrain(m, h) {
+  const T = m.towns, depots = [...m.yards, m.rank];
+  // The rail: on the road lattice from gates 4 tiles along from the roads' (buildRoads, avoiding the towns), never in m.net.
+  m.rail = T.length > 1 ? buildRoads([T[0], T[1]], [...T, ...depots], null, 4)[0] : null;
+  const railC = new Set(m.rail ? routeCells(m.rail.pts, []) : []);
+  // Where the river may cross a road or the rail: only a straight cell, straight across (cross: the axis it runs on, 0 along i).
+  const cross = new Map();
+  for (const [k, c] of m.net.cells) cross.set(k, c.piece === 'straight' ? c.rot : -1);
+  for (const k of railC) { const [i, j] = k.split(',').map(Number), { piece, rot } = pieceOf(ARMS.map(([a, b]) => railC.has(ckey(i + a, j + b))));
+    cross.set(k, cross.has(k) || piece !== 'straight' ? -1 : rot); }
+  // The river: the cheapest way over the 2-tile cells from the north edge to the sea, round towns and depots; a seeded noise
+  // makes it wander, and a crossing costs extra, so it crosses few roads. ponytail: Dijkstra on a binary heap over the whole
+  // region, once per city; a few hundred thousand cells at 500 towns.
+  const NI = Math.ceil(m.wi / 2), NJ = Math.ceil((m.wj + 12) / 2), wall = new Uint8Array(NI * NJ);
+  const block = (i0, j0, i1, j1) => { for (let x = Math.max(0, Math.floor(i0 / 2)); x < Math.min(NI, Math.ceil(i1 / 2)); x++) for (let y = Math.max(0, Math.floor(j0 / 2)); y < Math.min(NJ, Math.ceil(j1 / 2)); y++) wall[y * NI + x] = 1; };
+  for (const t of T) block(t.i0 - 3, t.j0 - 3, t.i1 + 3, t.j1 + 3);
+  for (const y of depots) block(y.i0 - 2, y.j0 - 2, y.i1 + 2, y.j1 + 2);
+  let s = hsh(h + '|terrain') || 1;
+  const rnd = () => (s = (s * 1103515245 + 12345) >>> 0) / 4294967296, ph = [rnd() * 6, rnd() * 6, rnd() * 6];
+  const noise = (x, y) => (Math.sin(x * .21 + ph[0]) + Math.sin(y * .17 + ph[1]) + Math.sin((x + y) * .11 + ph[2]) + 3) / 6;
+  const sea = k => 2 * (k / NI | 0) + 1 > m.coast(2 * (k % NI) + 1) + 1;
+  const dist = new Float64Array(NI * NJ).fill(Infinity), prev = new Int32Array(NI * NJ).fill(-1), heap = [];
+  const push = (d, k) => { heap.push([d, k]); for (let c = heap.length - 1, p; c && heap[p = (c - 1) >> 1][0] > d; c = p) [heap[p], heap[c]] = [heap[c], heap[p]]; };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last;
+    for (let c = 0; ;) { const l = 2 * c + 1, r = l + 1; let n = c; if (l < heap.length && heap[l][0] < heap[n][0]) n = l; if (r < heap.length && heap[r][0] < heap[n][0]) n = r; if (n === c) break; [heap[n], heap[c]] = [heap[c], heap[n]]; c = n; } }
+    return top; };
+  const tx = ((T[0].i0 + T[0].i1) / 2 + (rnd() - .5) * m.wi * .5) / 2;   // where it would like to rise: about over Downtown
+  for (let x = 0; x < NI; x++) if (!wall[x] && !cross.has(ckey(2 * x, 0))) { dist[x] = Math.abs(x - tx) * 1.5; push(dist[x], x); }
+  let end = -1;
+  while (heap.length) {
+    const [d, k] = pop(); if (d > dist[k]) continue;
+    if (sea(k)) { end = k; break; }
+    const x = k % NI, y = k / NI | 0, ck = cross.get(ckey(2 * x, 2 * y));
+    for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+      const nx = x + dx, ny = y + dy, n = ny * NI + nx, ax = dx ? 0 : 1; if (nx < 0 || ny < 0 || nx >= NI || ny >= NJ || wall[n]) continue;
+      const cn = cross.get(ckey(2 * nx, 2 * ny));
+      if (ck === ax || cn === ax || cn === -1) continue;   // never along a road or the rail, never through a junction or a bend
+      const nd = d + 1 + 2 * noise(nx, ny) + (cn !== undefined ? 6 : 0);
+      if (nd < dist[n]) { dist[n] = nd; prev[n] = k; push(nd, n); }
+    }
+  }
+  m.river = null; m.bridges = [];
+  const wet = m.wet = new Set(railC);
+  if (end >= 0) {
+    const cells = []; for (let k = end; k >= 0; k = prev[k]) cells.unshift([2 * (k % NI), 2 * (k / NI | 0)]);
+    let pts = [[cells[0][0] + 1, -24], ...cells.map(([i, j]) => [i + 1, j + 1]), [cells[cells.length - 1][0] + 1, m.coast(cells[cells.length - 1][0] + 1) + 10]];
+    for (let q = 0; q < 2; q++) pts = [pts[0], ...pts.slice(1).flatMap((p, k) => [[.75 * pts[k][0] + .25 * p[0], .75 * pts[k][1] + .25 * p[1]], [.25 * pts[k][0] + .75 * p[0], .25 * pts[k][1] + .75 * p[1]]]), pts[pts.length - 1]];   // Chaikin: rounded bends
+    m.river = { pts, cells: cells.map(([i, j]) => ckey(i, j)) };
+    for (let j = -24; j < 0; j += 2) wet.add(ckey(cells[0][0], j));   // where it comes in from the north: no woods there
+    for (const k of m.river.cells) { wet.add(k); if (cross.has(k)) { const [i, j] = k.split(',').map(Number); m.bridges.push({ i, j, axis: cross.get(k), rail: railC.has(k) }); } }
+  }
+  // Hills: seeded mounds on open ground, clear of towns, depots, roads, the rail, the river and the beach.
+  m.hills = [];
+  const want = Math.max(3, Math.min(30, Math.round(m.wi * m.wj / 3000))), over = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+  const strips = [...m.roads, ...depots.map(y => y.road), ...(m.rail ? [m.rail] : [])].flatMap(r => r.strips), wetB = [...wet].map(k => { const [i, j] = k.split(',').map(Number); return [i, j, i + 2, j + 2]; });
+  for (let k = 0; k < want * 20 && m.hills.length < want; k++) {
+    const r = 5 + rnd() * 7, i = rnd() * m.wi, j = rnd() * m.wj, box = [i - r - 2, j - r - 2, i + r + 2, j + r + 2];
+    if (j + r > m.coast(i) - 3 || [...T, ...depots].some(t => over(box, [t.i0, t.j0, t.i1, t.j1])) || strips.some(st => over(box, st)) || wetB.some(b => over(box, b)) || m.hills.some(o => Math.hypot(o.i - i, o.j - j) < o.r + r + 2)) continue;
+    m.hills.push({ i, j, r, s: Math.floor(rnd() * 1e6) });
+  }
+}
 function buildModel(data) {
   const m = { districts: [], blds: [], by: new Map(), rows: [], lines: [], trees: [], labels: [], cross: [], yards: [], squares: [] };
   const towns = data.namespaces.map(makeTown).filter(t => t.estates.length);
@@ -1431,6 +1500,7 @@ function buildModel(data) {
   // The coast: a gently wavy line south (+j) of the last town.
   const h = hsh(towns.map(t => t.ns.name).join('|'));
   m.coast = i => m.wj + 3 + 2.5 * Math.sin(i * .045 + h % 7) + 1.4 * Math.sin(i * .13 + (h >>> 4) % 5);
+  terrain(m, h);
   // Woods: seeded, clumped by a smooth noise, kept off towns, roads and the beach.
   let seed = h || 12345;
   const rnd = () => (seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296;
@@ -1439,7 +1509,7 @@ function buildModel(data) {
   for (let t = 0; t < n; t++) {
     const i = -18 + rnd() * (m.wi + 36), j = -18 + rnd() * (m.wj + 18);
     if (Math.sin(i * .09 + ph[0]) + Math.sin(j * .11 + ph[1]) + Math.sin((i + j) * .05 + ph[2]) < .6) continue;
-    if (j > m.coast(i) - 2 || [...towns, m.yard, m.rank].some(T => near(i, j, [T.i0, T.j0, T.i1, T.j1], 1.2)) || [...m.roads, m.yardRoad, m.rank.road].some(r => r.strips.some(s => near(i, j, s, .6)))) continue;
+    if (j > m.coast(i) - 2 || [[-.6, -.6], [.6, -.6], [-.6, .6], [.6, .6]].some(([a, b]) => m.wet.has(ckey(Math.floor((i + a) / 2) * 2, Math.floor((j + b) / 2) * 2))) || [...towns, m.yard, m.rank].some(T => near(i, j, [T.i0, T.j0, T.i1, T.j1], 1.2)) || [...m.roads, m.yardRoad, m.rank.road].some(r => r.strips.some(s => near(i, j, s, .6)))) continue;
     m.trees.push({ i, j, s: t, wild: true });
   }
   // Town parks: the plate left over between the ring road and the streets round its estates.
@@ -1620,6 +1690,32 @@ function renderWorld() {
   const dp = (i0, j0, i1, j1) => [P(i0, j0), P(i1, j0), P(i1, j1), P(i0, j1)];
   const coast = off => { const a = []; for (let i = -90; i <= M.wi + 90; i += 3) a.push(P(i, M.coast(i) + off)); return a.concat([P(M.wi + 90, M.wj + 400), P(-90, M.wj + 400)]); };
   const fl = M.land = [{ p: coast(-1.4), f: TM.beach }, { p: coast(0), f: TM.water }];
+  // Terrain (terrain()): the river as two strokes w map units wide (its banks, its water: about a road cell), each hill three
+  // wobbly rings, the top one lighter and up the slope. No new colours: the beach, the water and the grass, shaded.
+  if (M.river) { const rv = M.river.pts.map(p => P(p[0], p[1])); fl.push({ p: rv, f: TM.beach, w: 42 }, { p: rv, f: TM.water, w: 32 }); }
+  for (const hl of M.hills) [[.12, .9], [0, 1.05], [-.18, 1.14]].forEach(([o, f], k) => { const rr = hl.r * (1 - k * .3);
+    fl.push({ p: Array.from({ length: 18 }, (_, q) => { const a = q / 18 * 6.283, d = rr * (1 + .12 * Math.sin(a * 3 + hl.s % 7) + .07 * Math.sin(a * 5 + hl.s % 5)); return P(hl.i + o * hl.r + d * Math.cos(a), hl.j + o * hl.r + d * Math.sin(a)); }), f: shade(TM.grass, f) }); });
+  // The rail (ballast, sleepers, two rails, a platform and a hut at each end) and the bridges' parapets, as points once.
+  M.railPaint = null; M.bridgePaint = [];
+  if (M.rail) {
+    const pts = M.rail.pts.map(p => [...p]), end = (p, q) => { p[0] += Math.sign(q[0] - p[0]); p[1] += Math.sign(q[1] - p[1]); };   // stopped a tile short of each town's rim
+    end(pts[0], pts[1]); end(pts[pts.length - 1], pts[pts.length - 2]);
+    const R = M.railPaint = { line: pts.map(p => P(p[0], p[1])), ties: [], rails: [], deck: [], boxes: [] };
+    pts.slice(1).forEach((q, k) => { const p = pts[k], al = p[1] === q[1], len = Math.abs(q[0] - p[0]) + Math.abs(q[1] - p[1]), sg = Math.sign(q[0] - p[0] + q[1] - p[1]);
+      const at = (u, v) => al ? P(p[0] + sg * u, p[1] + v) : P(p[0] + v, p[1] + sg * u);
+      for (let u = .35; u < len; u += .7) R.ties.push([at(u, -.6), at(u, .6)]);
+      for (const v of [-.3, .3]) R.rails.push([at(-.3, v), at(len + .3, v)]); });
+    for (const [p, q] of [[pts[0], pts[1]], [pts[pts.length - 1], pts[pts.length - 2]]]) {   // along the stub out of each town's gate
+      const al = p[1] === q[1], sg = Math.sign(q[0] - p[0] + q[1] - p[1]), box = (u0, u1, v0, v1, z, col) => { const a = al ? [p[0] + sg * u0, p[0] + sg * u1] : [p[0] + v0, p[0] + v1], b = al ? [p[1] + v0, p[1] + v1] : [p[1] + sg * u0, p[1] + sg * u1];
+        R.boxes.push(...boxFaces(Math.min(...a), Math.max(...a), Math.min(...b), Math.max(...b), 0, z, col)); };
+      box(.5, 3.6, .8, 1.7, 2, '#B7A98F'); box(2.4, 3.4, 1, 1.6, 8, '#C9B79C');
+    }
+  }
+  for (const b of M.bridges) {   // a parapet on each side of the deck; a rail bridge's deck under its ballast
+    const { i, j } = b, sides = b.axis ? [[i + .02, i + .24, j, j + 2], [i + 1.76, i + 1.98, j, j + 2]] : [[i, i + 2, j + .02, j + .24], [i, i + 2, j + 1.76, j + 1.98]];
+    for (const r of sides) M.bridgePaint.push(...boxFaces(...r, 0, 3, '#C9C4B8'));
+    if (b.rail && M.railPaint) M.railPaint.deck.push(dp(i, j, i + 2, j + 2));
+  }
   for (const t of M.towns)   // a town is a plate: its rim, a sidewalk edge, park; its roads are the network's (roadPaint)
     fl.push({ p: [P(t.i0, t.j1), P(t.i1, t.j1), P(t.i1, t.j1, -7), P(t.i0, t.j1, -7)], f: shade(TM.walk, .6) },
       { p: [P(t.i1, t.j0), P(t.i1, t.j1), P(t.i1, t.j1, -7), P(t.i1, t.j0, -7)], f: shade(TM.walk, .45) },
@@ -2148,7 +2244,7 @@ function draw(c, sc, tx, ty, px, lite, band) {
   ctx.setTransform(sc, 0, 0, sc, tx, ty);
   ctx.globalAlpha = under ? .35 : 1;
   if (under) { ctx.fillStyle = TM.grass; ctx.fillRect(x0, y0, x1 - x0, y1 - y0); }
-  for (const o of M.land) fill(o.p, zoning && o.z ? o.z : o.f);
+  ctx.lineJoin = 'round'; for (const o of M.land) if (o.w) line([o.p], o.f, o.w, []); else fill(o.p, zoning && o.z ? o.z : o.f); ctx.lineJoin = 'miter';   // w: the river, a stroke
   if (M.roadPaint) {   // the roads: Kenney's pieces (roadPaint); far out, asphalt only
     const rp = M.roadPaint.filter(on), hot = o => traffic && o.c.row && o.c.row.hot;
     const pth = l => { const q = new Path2D(); for (const p of l) { q.moveTo(p[0][0], p[0][1]); for (let k = 1; k < p.length; k++) q.lineTo(p[k][0], p[k][1]); q.closePath(); } return q; };
@@ -2161,6 +2257,12 @@ function draw(c, sc, tx, ty, px, lite, band) {
       if (!under) { ctx.fillStyle = TM.dash; ctx.fill(pth(rp.filter(o => o.dash).map(o => o.dash))); }
     }
   }
+  if (M.railPaint) {   // the rail: far out one line; nearer, a rail bridge's deck, ballast, sleepers and rails, and the stations
+    const R = M.railPaint;
+    if (lite) line([R.line], shade(TM.yard, .55), Math.max(4, 1.5 / px), []);
+    else { for (const p of R.deck) fill(p, shade('#8A8580', TM.face)); line([R.line], TM.yard, 26, []); line(R.ties, shade(TM.yard, .6), 3, []); line(R.rails, shade(TM.dash, .8), 1.4, []); for (const [p, col] of R.boxes) fill(p, col); }
+  }
+  if (!lite) for (const [p, col] of M.bridgePaint || []) fill(p, col);   // the bridges' parapets
   const vis = M.lc.filter(on);
   const bare = o => o.row && !(o.row.d.rowN && o.row.d.rowN[o.row.j]);   // a street with no buildings yet is park
   for (const o of vis) fill(o.cv, o.park || o.strip || bare(o) ? TM.park : o.yard ? TM.yard : traffic && o.row?.hot ? HOT_STREET : TM.asphalt);
