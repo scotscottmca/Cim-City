@@ -340,6 +340,7 @@ with sync_playwright() as p:
     check('weather: a busy CPU is smog over the map, in words in the legend (%s)' % say, pg.evaluate("$('#weather').className") == 'smog' and 'CPU 82%, memory 71% used (22.7 of 32.0 GB)' in say)
     check('weather: the layer is aria-hidden and takes no clicks', pg.get_attribute('#weather', 'aria-hidden') == 'true' and pg.evaluate("getComputedStyle($('#weather')).pointerEvents") == 'none')
     check('weather: a reading says nothing aloud', 'CPU' not in pg.text_content('#liveSay'))
+    check('weather: the side panel says the same words as the legend (%s)' % pg.text_content('#wxSide'), pg.text_content('#wxSide') == say)
     pg.evaluate("demo.load(95, 93)")
     check('weather: one reading at 90%+ is not a storm yet', pg.evaluate("$('#weather').className") == 'smog')
     pg.evaluate("demo.load(96, 93)")
@@ -355,6 +356,13 @@ with sync_playwright() as p:
     check('weather: and on again', pg.is_visible('#weather'))
     pg.click('#tTraffic')
     check('weather: Traffic off clears the sky', not pg.is_visible('#weather'))
+    pg.close()
+    # --- weather from an export: the exporter's memory bytes, in the side panel ---
+    pg = page(br)
+    pg.evaluate("raw => { DATA.windows = normalize(raw); showTab('windows'); }", {'format': 'cimcity/1', 'machine': 'X', 'namespaces': [{'name': 'root\\cimv2', 'classes': [{'n': 'Win32_Processor', 'c': 1, 'p': []}]}],
+                'perf': {'Win32_Processor': {'metric': 'CPU %', 'load': 30, 'top': []}, 'Win32_PhysicalMemory': {'metric': 'Memory used %', 'load': 50, 'top': [], 'used': 8589934592, 'total': 17179869184}}})
+    say = pg.text_content('#wxSide')
+    check('weather: an export\'s memory bytes are in the side panel (%s)' % say, say == 'Cloudy: CPU 30%, memory 50% used (8.0 of 16.0 GB)')
     pg.close()
     br.close()
 print(f'{passed[0]} passed, {len(fails)} failed')
