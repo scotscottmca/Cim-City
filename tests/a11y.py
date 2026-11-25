@@ -25,6 +25,8 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 BASE = f'http://localhost:{srv.server_address[1]}'   # live mode only runs on localhost, like the host
 
 BIG = "(() => { const b = M.blds.find(b => b.c.n === 'Win32_Process'); b.c.i = Array.from({ length: 200 }, (_, k) => ({ Handle: String(k), Name: k %% 9 ? 'process' + k + '.exe' : 'a-very-long-process-name-' + k + '-with-a-long-tail.exe', ProcessId: k })); b.c.c = 5000; b.perf = { metric: 'CPU %%', load: 40, top: [{ name: 'x', pid: 3, value: 42.5 }, { name: 'y', pid: 4, value: 6 }] }; %s })()"
+# City services with every list filled: 80 more buildings, all but the last read in error (one in 20 denied, the rest timed out: past LIST_PAGE), the last boarded up
+SVC = "(() => { for (let k = 0; k < 80; k++) demo.create(D.namespaces[0].name, 'Win32_Fill' + k, 'Win32_Service'); M.blds.slice(0, -1).forEach((b, k) => { b.c.c = -1; b.c.err = { code: k %% 20 ? 'timeout' : 'denied', detail: '' }; }); M.blds.at(-1).boarded = 1; showServices(); %s })()"
 STATES = [
     ('landing desktop', '/', 'desktop', None),
     ('landing phone', '/', 'phone', None),
@@ -98,6 +100,10 @@ STATES = [
     ('interior resident at 320x256, light', '/learn/', 'short', "setTheme(false, false); openInterior(M.blds.find(b => b.c.n === 'Win32_Process'), 0)"),
     # the directions and transit line panels start with a heading that takes focus
     ('directions, heading focused', '/learn/', 'desktop', "selectBuilding(M.blds.find(b => b.c.n === 'Win32_Process')); document.querySelector('#side [data-act=route]').click()"),
+    # City services with entries in every list, and long enough lists for Show more (once pressed in the light one)
+    ('city services', '/learn/', 'desktop', SVC % ''),
+    ('city services, Show more, light', '/learn/', 'desktop', "setTheme(false, false); " + SVC % "document.querySelector('#side [data-act=more]').click()"),
+    ('city services, phone', '/learn/', 'phone', SVC % ''),
 ]
 # Live mode: (name, path, size, setup, Host kwargs). Setups may be async; axe runs after they settle.
 LIVE = '/learn/#k=a11y'
@@ -208,6 +214,8 @@ with sync_playwright() as p:
             found.setdefault(('state', name), {'impact': 'serious', 'help': 'The 320x256 state is not what it is named for', 'html': '', 'why': [], 'states': []})['states'].append(name)
         if 'heading focused' in name and not pg.evaluate("document.activeElement.matches('#side h3.bh')"):
             found.setdefault(('state', name), {'impact': 'serious', 'help': 'The directions heading is not focused', 'html': '', 'why': [], 'states': []})['states'].append(name)
+        if 'city services' in name and not pg.evaluate("(!!document.querySelector('#side .lvl [data-act=more]') || [...document.querySelectorAll('#side .lvl ul')].some(u => u.children.length > LIST_PAGE)) && !!document.querySelector('#side .lvl [data-l]')"):
+            found.setdefault(('state', name), {'impact': 'serious', 'help': 'The City services state did not list its lines and a list past LIST_PAGE', 'html': '', 'why': [], 'states': []})['states'].append(name)
         if 'big tower' in name and not pg.evaluate("document.querySelectorAll('#interior .floor.stack .apt').length >= 100"):   # the state must show what it is named for
             found.setdefault(('state', name), {'impact': 'serious', 'help': 'The big tower state did not render its apartments', 'html': '', 'why': [], 'states': []})['states'].append(name)
         pg.evaluate(AXE + ';0')   # not a script tag: the page's Content-Security-Policy would block it
