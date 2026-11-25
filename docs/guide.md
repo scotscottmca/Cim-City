@@ -69,7 +69,7 @@ powershell -ExecutionPolicy Bypass -File .\Export-CimCity.ps1
 ### Exporter parameters <a href="#exporter-parameters" id="exporter-parameters"></a>
 
 - `-Path`: where to write the file. The default is `.\cimcity-<COMPUTERNAME>.json`.
-- `-Namespace`: the namespaces to export. The default is `root\cimv2`, `root\StandardCimv2`, `root\wmi`, `root\Microsoft\Windows\Storage`, `root\ccm\ClientSDK`, and `root\dcim\sysman`. The exporter skips namespaces that don't exist and shows a warning.
+- `-Namespace`: the namespaces to export. The default is `root\cimv2`, `root\StandardCimv2`, `root\wmi`, `root\Microsoft\Windows\Storage`, `root\ccm\ClientSDK`, `root\ccm\Policy\Machine\ActualConfig`, `root\ccm\InvAgt`, and `root\dcim\sysman`. The exporter skips namespaces that don't exist and shows a warning.
 - `-MaxInstances`: how many sample residents to save per class, from `0` to `50`. The default is `3`.
 - `-NoInstances`: export the schema only, with no counts and no sample residents. The performance snapshot is still included.
 - `-CountCap`: stop counting a class at this many instances, so huge classes don't take too long. The default is `5000`. A capped count shows as 5,000+.
@@ -142,6 +142,8 @@ The app reads only the machine it runs on, read-only, through the Microsoft Mana
 Start as a standard user. Buildings that need more rights say "Access denied", and running the app as administrator fills them in.
 
 On a Configuration Manager site server or SMS Provider machine, the app finds the local site through `SMS_ProviderLocation` and shows it on the **ConfigMgr** tab, with nothing to turn on. You see what your account's role, its security scopes, and its collections allow; an account with no role sees a site where most buildings are empty, and CimCity says so. If there's no SMS Provider for a local site, or your account can't read `root\SMS`, that tab keeps its sample.
+
+On a Configuration Manager client, the client's own namespaces are part of the **Windows CIM** city, because they live on this machine and not on the site: `root\ccm\ClientSDK` (The Port: applications, updates, programs), `root\ccm\Policy\Machine\ActualConfig` (Policy Wharf: the policy the client is using), and `root\ccm\InvAgt` (Inventory Docks: the inventory agent). Policy needs the app to run as administrator; for a standard user it isn't shown. A building you can't read says "Access denied". When the site is loaded too (a client that is also the site server or SMS Provider machine), a resident of `CCM_Application` or `CCM_SoftwareUpdate` offers a ride under **Transit from this resident**, `CI_UniqueID to SMS_Application in the site` (or `SMS_SoftwareUpdate`), which opens the **ConfigMgr** tab on its site object. An application matches by its `Id` and `Revision` (`ScopeId_x/Application_y/3`), and an update by its `UpdateID`. The site object shows only if your role, security scopes, and collections allow it. With no client, nothing changes.
 
 In a live site you can also do the following:
 
@@ -249,7 +251,7 @@ Get-CimInstance -Namespace root/SMS/site_PS1 -ClassName SMS_FullCollectionMember
 ## Troubleshooting <a href="#troubleshooting" id="troubleshooting"></a>
 
 - **"Access denied", or a building with an unknown count**: that provider needs an administrator. Open PowerShell with **Run as administrator**, and run the script again. In the desktop app, run it as administrator.
-- **"Skipping *namespace*", or a missing namespace**: not every machine has every namespace. `root\ccm\ClientSDK` exists only on Configuration Manager clients, and `root\dcim\sysman` only with Dell's provider. To choose your own list, use `-Namespace`.
+- **"Skipping *namespace*", or a missing namespace**: not every machine has every namespace. The `root\ccm` namespaces exist only on Configuration Manager clients (and policy needs an administrator), and `root\dcim\sysman` only with Dell's provider. To choose your own list, use `-Namespace`.
 - **Slow providers and timeouts**: raise `-TimeoutSec`, for example to `-TimeoutSec 15`.
 - **Large Configuration Manager sites**: counts stop at `-CountCap` (default `5000`), and the exporter saves only `-MaxInstances` residents per class. For the smallest file, use `-NoInstances`.
 - **The script doesn't run**: use the `-ExecutionPolicy Bypass` command shown earlier. Constrained Language Mode and an `AllSigned` policy set by Group Policy block the exporter, so export from another computer where scripts can run.

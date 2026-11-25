@@ -31,7 +31,8 @@
 param(
     [string]$Path = (Join-Path (Get-Location) "cimcity-$env:COMPUTERNAME.json"),
     [string[]]$Namespace = @('root\cimv2', 'root\StandardCimv2', 'root\wmi',
-                             'root\Microsoft\Windows\Storage', 'root\ccm\ClientSDK', 'root\dcim\sysman'),
+                             'root\Microsoft\Windows\Storage', 'root\ccm\ClientSDK', 'root\ccm\Policy\Machine\ActualConfig', 'root\ccm\InvAgt',
+                             'root\dcim\sysman'),
     [ValidateRange(0, 50)][int]$MaxInstances = 3,
     [switch]$NoInstances,
     [ValidateRange(1, 120)][int]$TimeoutSec = 5,
