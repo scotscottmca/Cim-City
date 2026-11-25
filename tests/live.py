@@ -364,7 +364,7 @@ def revealed_value_case(new, check, until):
 # interior is closed, or the tab is hidden.
 def stale_say_case(new, check, until):
     pg, h = new(overrides={'namespaces': ok(dict(NAMESPACES, capabilities=['counts', 'instance'])), 'instance:Win32_Service': 'abort'}); until(pg, LIVE_OK, 'stale line: loaded')
-    pg.evaluate('SAY_GAP = 600')
+    pg.evaluate('SAY_GAP = 3000')   # long enough that Back always lands before the waiting line is due, on a slow runner too
     two = "watchSay(WATCH, { came: 1, went: 0 }); watchSay(WATCH, { came: 2, went: 1 }); window.__t = performance.now(); window.__w = WATCH"
     waited = "performance.now() > __t + SAY_GAP + 300"
     def open_and_say():
