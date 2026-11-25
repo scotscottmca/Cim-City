@@ -150,7 +150,28 @@ In a live site you can also do the following:
 
 Turn on **Traffic** to see live load: CPU, processes, disks, network, and memory, read about every 2 seconds. Busy buildings and their streets glow, and inside `Win32_Process` each process shows its CPU %. To stop reading, select **Pause** in the legend. Reading also stops while **Traffic** is off or the window is hidden.
 
-The app only reads. The page can call allowlisted routes and can't send its own queries. To follow an ID, the page sends a property name and a value, and the app builds the filter. For the routes and their error codes, see the [CimCity live contract](live-contract.md).
+The app only reads, unless you unlock the Services desk (below). The page can call allowlisted routes and can't send its own queries. To follow an ID, the page sends a property name and a value, and the app builds the filter. For the routes and their error codes, see the [CimCity live contract](live-contract.md).
+
+### Call a method at the Services desk <a href="#services-desk" id="services-desk"></a>
+
+Every building's lobby and every resident has a **Services desk** card that lists the class's methods with their parameters, read from the class definition. The lobby lists the static methods, and a resident lists its own, such as `StopService` on a `Win32_Service` resident.
+
+The desk starts locked, so CimCity is read-only. To call a method:
+
+1. Select **Unlock for this session**, and then select **Yes** in the CimCity dialog that asks. While it's unlocked, the interior shows **Services desk unlocked**. Closing the app locks it again; it's never saved.
+2. Select **Call** next to the method, for example **Call StopService** on the `Spooler` resident.
+3. Check the dialog. It names the class, method, and resident (`Win32_Service.StopService on Spooler`) and shows the same call in PowerShell (`Invoke-CimMethod`). Fill in any parameters you want to send, and then select **Call**. It asks every time.
+
+The result, `ReturnValue` and any out parameters or the error, shows on the desk card. To make CimCity read-only again, select **Lock**.
+
+{% hint style="warning" %}
+A call changes your machine, and it may not be undone. CimCity runs as you, so a call can do what your account can do.
+{% endhint %}
+
+- Only String, integer, and Boolean parameters can be sent. A parameter of another type, such as a date or an object, is left out.
+- A resident is named by its key properties, never by a query, so a resident with a key that isn't text, a number, or a date can't be called.
+- Every call is logged as one line in `%LOCALAPPDATA%\CimCity\invoke.log`: the time, namespace, class, method, the resident's keys, the parameters, and the result or error. A parameter whose name looks like a password or credential is logged as `(hidden)`.
+- Classes on the skip list, such as `Win32_Product`, aren't called.
 
 ### Live mode limits <a href="#live-mode-limits" id="live-mode-limits"></a>
 

@@ -1,5 +1,5 @@
 ---
-description: "The read-only API between the CimCity page and a live host: routes, error codes, and the threat model."
+description: "The API between the CimCity page and a live host: routes, error codes, and the threat model."
 ---
 
 # CimCity live contract (contract 1)
@@ -8,7 +8,7 @@ The request/response contract between the CimCity page and a live host. The desk
 
 In the desktop app the API calls go over WebView2 messages instead of HTTP: the page posts `{id, path}` (path as below, e.g. `/api/classes?ns=root%5Ccimv2`) and gets back `{id, status, body}`, where `body` is what a 200 or problem+json response would carry. There is no token, Host or method check (the request never leaves the process, and only the app's own origin is answered), so `bad_token`, `bad_host` and `method_not_allowed` don't occur. `/api/namespaces` has `host: "CimCity.Desktop"` and no `psVersion`. The app has no switches: at startup it probes its default namespaces and, when `root\SMS:SMS_ProviderLocation` names a provider for the local site (`ProviderForLocalSite = TRUE`), adds `root\SMS` and `root\SMS\site_<code>` to the allowlist. With no SMS Provider on the machine, or no access to `root\SMS`, the allowlist is the default one.
 
-It is small on purpose: GET only, a few allowlisted calls, no WQL passthrough, read-only. Every 200 body is cimcity/1 data, the same format the exporter writes.
+It is small on purpose: a few allowlisted calls, no WQL passthrough, read-only except for the [Services desk](#services-desk), which calls one method at a time only after the user unlocks it in the app. Every 200 body of a read is cimcity/1 data, the same format the exporter writes.
 
 ## Starting a session
 
@@ -32,6 +32,9 @@ Each route, whether it needs the token, and what it answers:
 - `GET /api/events?ns=<namespace>&class=<class>&since=<cursor>&modified=1` (token): residents created, deleted or (with `modified=1`) changed since `cursor` (capability `events`)
 - `GET /api/activity?watch=<ns>|<class>,...&schema=<ns>,...&spaces=1` (token): how many residents arrived, left or changed in up to 6 classes, which classes were created or deleted in up to 2 namespaces, and which namespaces were created or deleted under `root`, since the last answer (capability `activity`)
 - `GET /api/traffic` (token): live performance snapshot for the Traffic overlay (capability `traffic`)
+- `GET /api/methods?ns=<namespace>&class=<class>` (token): a class's methods and their parameters (capability `invoke`)
+- `POST /api/unlock?on=1|0` (token): unlock the Services desk for this session, after the user confirms in the app, or lock it (capability `invoke`)
+- `POST /api/invoke?ns=<namespace>&class=<class>&method=<method>&key.<name>=<value>&in.<name>=<value>` (token): call one method, only while unlocked (capability `invoke`)
 - Anything else (no token): 404 `not_found` (including `/brand/*` and `/favicon.ico`)
 
 The token goes in the `X-CimCity-Key` header, never in the URL. Namespace names contain `\`, which you encode as `%5C` in the query string (`ns=root%5Ccimv2`). Lookups are case-insensitive. The query string is percent-encoded UTF-8 in both hosts, so a non-ASCII value is `%C3%A9`, not `%E9`.
@@ -64,6 +67,7 @@ The token goes in the `X-CimCity-Key` header, never in the URL. Namespace names 
 - `paging`: `/api/instances` takes `skip`. The page offers **Show more residents** in a building with more residents than it shows. Without it the page shows the first `maxInstances` only.
 - `filter`: `/api/instances` takes `prop` and `value`. The page offers rides from a resident to the residents that hold one of its IDs (a collection to its `SMS_FullCollectionMembership` residents, a deployment's `TargetCollectionID` to its `SMS_Collection`). Without it the page offers none. A page must not send `skip`, `prop` or `value` to a host that doesn't list the capability: such a host ignores them and answers with the first page of the whole class.
 - `traffic`: `GET /api/traffic` exists. Without it the page keeps the **Traffic** toggle unavailable in live mode. A host offers it when the session serves `root\cimv2` or a Configuration Manager site namespace (`root\SMS\site_<code>`), and the answer has sections only for the namespaces the session serves. When it isn't offered, `GET /api/traffic` answers 404 `not_found`.
+- `invoke`: the [Services desk](#services-desk) exists: `GET /api/methods`, `POST /api/unlock` and `POST /api/invoke`. Without it the page lists method names, read-only. `unlocked: true` is present while the desk is unlocked.
 - `namespaces` is the session **allowlist**: the namespaces that answered a probe at startup, with canonical names, and namespaces the host saw created while it ran (see `/api/activity`: only from the host's own WMI event, never from a request). Any other `ns` gets 400 `ns_not_allowed`.
 - The names also choose the city, the same way an import does: `root\SMS` and everything under it (the site namespace `root\SMS\site_<code>`) is the **ConfigMgr** city, and every other namespace is the **Windows CIM** city. A host that lists both kinds fills both cities in one session; a city with no namespaces keeps its sample or import. Nothing else in the contract is specific to Configuration Manager: classes, counts, residents, events, and errors work the same in a site namespace.
 - `timeoutSec` and `maxInstances` echo the host's read timeout and resident limit, so the page can word its messages.
@@ -214,6 +218,41 @@ The export's `perf` snapshot, read now: one read each of `Win32_PerfFormattedDat
 ```
 - The page asks only while **Traffic** is on: every 2 s, one request at a time, and never while the tab is hidden or **Pause** in the legend is pressed. It repaints only buildings whose tint changed, and the open building's residents in place.
 
+### The Services desk (capability `invoke`) <a href="#services-desk" id="services-desk"></a>
+
+The one way to change the machine: call a CIM method. Three routes, all with the same validation as the reads (`missing_param`, `bad_class`, `ns_not_allowed`, a parameter sent twice is `bad_param`). The desktop app offers them; a page shows methods read-only without the capability.
+
+**`GET /api/methods?ns=&class=`**: every method of the class with its parameters, from the class definition (`CimClass.CimClassMethods`, inherited ones included). Read-only, no unlock needed.
+
+```json
+{ "m": [
+  { "n": "StopService", "static": false, "r": "UInt32", "in": [], "out": [] },
+  { "n": "GetOwner", "static": false, "r": "UInt32", "in": [], "out": [{ "n": "Domain", "t": "String" }, { "n": "User", "t": "String" }] },
+  { "n": "Create", "static": true, "r": "UInt32", "in": [{ "n": "CommandLine", "t": "String" }, { "n": "CurrentDirectory", "t": "String" }, { "n": "ProcessStartupInformation", "t": "Instance" }], "out": [{ "n": "ProcessId", "t": "UInt32" }] }
+] }
+```
+
+`static` is the method's `Static` qualifier, `r` its return type, `in` and `out` the parameters with the `In` and `Out` qualifiers (one can be both), `t` the `CimType` name.
+
+**`POST /api/unlock?on=1`** and **`POST /api/unlock?on=0`**: unlock or lock the desk for this session. Answers `{ "unlocked": true }` or `{ "unlocked": false }`. Locking always works. Unlocking asks the user in the app's own Yes/No dialog, outside the page, so a script in the page can't unlock it; a No is 403 `locked`. The state lives in the app's memory only: every start is locked, and nothing about it is written to disk. `/api/namespaces` has `unlocked: true` while it is unlocked (absent otherwise), so a reloaded page shows it.
+
+**`POST /api/invoke?ns=&class=&method=&key.<name>=<value>&in.<name>=<value>`**: call one method, only while unlocked; locked, it is 403 `locked` before anything else is checked.
+
+```json
+{ "ReturnValue": 0, "out": { "Domain": "MYPC", "User": "scott" } }
+```
+
+- `class` and `method` must each match `^[A-Za-z_][A-Za-z0-9_]*$` (at most 256 characters), else 400 `bad_class`. A method the class doesn't have is 400 `bad_param`.
+- An instance method names its resident by every key property, `key.<name>=<value>`, exactly as `/api/instance` takes them (the same types and rules). The host builds the instance from the keys and calls the method on it (`CimSession.InvokeMethod`); no query is built from anything the page sends. A static method takes no keys and is called on the class.
+- `in.<name>=<value>` sends one parameter. Only parameters the method declares `In` are accepted, and only String, integer and Boolean ones, typed as declared with the same rules as a filter `value` (at most 1,000 characters, no control character; integers strict). A parameter not sent is left to the method's default.
+- Anything else in the query (a key the class doesn't have, an `Out`-only or undeclared parameter, any other name) is 400 `bad_param`, and nothing is called.
+- A class on the skip list by name or by provider, or never read by key, is 422 `skipped` and is never called.
+- `ReturnValue` and each `out` value are flattened as in `/api/instance` (64-bit integers as text). A call the provider refuses or fails is a problem with the usual codes (`denied`, `notfound`, `failed`, `timeout`, ...). The call has 30 s; the app gives up 2 s after the class read and the call (37 s).
+- Every call that reaches CIM is one JSON line in `%LOCALAPPDATA%\CimCity\invoke.log`: `time` (UTC), `ns`, `class`, `method`, `key`, `in`, and `ReturnValue` and `out`, or `error` (`code`, `detail`). A parameter or out value whose name contains `pass`, `pwd`, `secret`, `credential` or `token` is written as `(hidden)`. Refusals before the call (locked, a bad name, a bad parameter) aren't logged.
+- The page asks every time before it calls: a dialog that names the class, method and resident (`Win32_Service.StopService on Spooler`) and shows the same call in PowerShell (`Invoke-CimMethod`), with no way to stop asking. That dialog is the page's; the host's guards are the unlock dialog, the checks above and the log.
+
+In the HTTP form both `POST` routes would take an empty body; the WebView2 bridge has no method, so the desktop app answers the path alone, like the reads.
+
 ## Errors
 
 Every error is `application/problem+json`:
@@ -249,8 +288,15 @@ Each code, its status, and when it happens:
 - [failed](#failed), 502: any other CIM failure
 - [timeout](#timeout), 504: the CIM operation timed out
 - [internal](#internal), 500: an unexpected exception in the host
+- [locked](#locked), 403: `/api/invoke` while the Services desk is locked, or an unlock the user didn't confirm
 
 CIM errors are mapped from `CimException.NativeErrorCode` (AccessDenied, InvalidNamespace, InvalidClass, NotFound) and the HRESULT in its `ErrorData` (`error_Code`), never from localized message text. An access-denied HRESULT, `0x80041003` (WBEM_E_ACCESS_DENIED) or `0x80070005` (E_ACCESSDENIED), is `denied` whatever the result says, so a provider that wraps its refusal in a generic failure still answers `denied`. A timeout is the code in the error (`0x80338029`, `0x800705B4`, or `0x00040004` WBEM_S_TIMEDOUT, the status a call returns when it reaches its limit with no answer) or a read that ran its full limit; both hosts answer `timeout` for it. `0x00040004` is what the SMS Provider crash looked like (see [skipped](#skipped), never read by key), and also what a 2 s background count of a big site class answers (`SMS_OSDeploymentKitWinPEOptionalComponent` on a ConfigMgr lab site), so the code alone doesn't mean a crash.
+
+### locked <a href="#locked" id="locked"></a>
+
+**403.** `/api/invoke` while the Services desk is locked, or `/api/unlock?on=1` when the user said No in the app's dialog. Nothing was called.
+
+What to do: unlock the desk for this session (see [The Services desk](#services-desk)).
 
 ### missing_param <a href="#missing_param" id="missing_param"></a>
 
@@ -319,7 +365,7 @@ What to do: use one of the routes above. The page lives at `/learn/`.
 
 ### method_not_allowed <a href="#method_not_allowed" id="method_not_allowed"></a>
 
-**405.** The request wasn't a GET. The response has `Allow: GET`. The contract is read-only until the planned Services desk exists.
+**405.** The request wasn't a GET (or, for `/api/unlock` and `/api/invoke`, a POST). The response has `Allow: GET`. The desktop app has no methods to check (see the top of this document).
 
 What to do: use GET.
 
@@ -391,6 +437,7 @@ No response carries `Access-Control-Allow-*` headers, so other origins can't rea
 The app runs as you, often elevated, and CIM data is sensitive: process command lines, local accounts, serial numbers, ConfigMgr objects. What protects it:
 
 - **No listener.** The app opens no port; the page and the app talk over WebView2 messages inside one process.
+- **One write path, locked by default.** `/api/invoke` answers only after the user unlocks the Services desk in the app's own dialog (not the page's), for that run of the app only. It calls one method the class declares, on a resident named by its keys, with only declared `In` parameters of declared types, and logs every call to `%LOCALAPPDATA%\CimCity\invoke.log`. What the host can't enforce: that the user read the page's confirmation. A script in the page could call a method without asking once the desk is unlocked, so lock it when you're done.
 - **Read-only and allowlisted.** Read-only calls, namespaces limited to the startup allowlist (which grows only with a namespace the host itself sees created under `root`, plain names only, at most 20, never from a request), class names validated, no WQL from the client. The one filter (`prop`, `value`) is built by the app from a property the class has and a typed, escaped value.
 - **Command lines hidden.** The page shows `CommandLine` values as "Hidden (may contain secrets)" until you click Show.
 

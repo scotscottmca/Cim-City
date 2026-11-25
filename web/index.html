@@ -393,6 +393,15 @@ try { if (localStorage.getItem('cimcity-theme') === 'light') { document.body.cla
     <div class="row"><button class="btn small" id="animSystem" type="button" hidden>Use the Windows setting for animation</button></div>
   </div>
 </dialog>
+<dialog id="callDlg" aria-labelledby="callTitle" aria-describedby="callWarn">
+  <div class="dlg">
+    <h2 id="callTitle" class="mono" style="font-size:20px;overflow-wrap:anywhere"></h2>
+    <p id="callWarn" style="margin:0">This calls the method on this machine now. It can change it, and it may not be undone.</p>
+    <div id="callParams" style="display:flex;flex-direction:column;gap:8px"></div>
+    <div><span class="kicker">The same in PowerShell</span><pre class="code" id="callCmd" style="margin-top:6px"></pre></div>
+    <div class="row"><button class="btn" id="callNo" type="button">Cancel</button><button class="btn primary" id="callYes" type="button">Call</button></div>
+  </div>
+</dialog>
 <dialog id="dataDlg" aria-labelledby="dataTitle">
   <div class="dlg">
     <div class="row" style="justify-content:space-between">
@@ -2906,7 +2915,7 @@ function openInterior(b, res = -1) {
   if (inEl.hidden) lastFocus = document.activeElement;
   const fa = !inEl.hidden && inEl.contains(document.activeElement) ? document.activeElement : null, same = inB === b;
   if (RIDE && RIDE.b !== b) RIDE = null;
-  if (inB !== b || inEl.hidden) b.c.full = null;   // each visit asks for a resident's full properties again
+  if (inB !== b || inEl.hidden) b.c.full = b.c.call = null;   // each visit asks for a resident's full properties again, and shows no old call
   inB = b; inRes = res;
   // After a ride the building shows only the residents the ride led to (RIDE.rows), not its first page.
   const ride = RIDE, c = b.c, [wall, wallDk, glass] = WALL[b.z], insts = ride ? ride.rows : c.i;
@@ -2964,18 +2973,18 @@ function openInterior(b, res = -1) {
         : `Couldn’t load every property: ${got.err.code === 'notfound' ? `this resident wasn’t found by its key. It has left, or ${isSite(c.ns.name) ? 'this account’s role doesn’t show it' : 'it can’t be read that way'}.` : problemText(got.err, c.ns) || (got.err.detail || got.err.code || 'failed') + '.'} These are the ones the list returned.`)}</p>` : ''}</div>
       ${rides.length ? `<div class="card"><h2>${esc(TABS[tab].transit)} from this resident</h2><ul class="list rides">${rides.map((r, k) => `<li><button class="linkish mono" data-ride="${k}" data-k="ride|${rk}|${k}">${esc(r.label)}</button> <span class="muted" style="font-size:12px">${LINE_TYPES[r.type]} · ${esc(r.prop)} = ${esc(r.value)}</span></li>`).join('')}</ul></div>` : ''}
       <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h2 style="margin:0">Visit this resident</h2><button class="btn small" data-copy data-k="copy|${rk}">Copy</button></div>
-      <pre class="code">Get-CimInstance -Namespace ${esc(ns)} -ClassName ${esc(c.n)} -Filter "${esc(fkey.prop)}='${esc(filterVal)}'"</pre></div>`;
+      <pre class="code">Get-CimInstance -Namespace ${esc(ns)} -ClassName ${esc(c.n)} -Filter "${esc(fkey.prop)}='${esc(filterVal)}'"</pre></div>${liveCap('invoke') && c.m.length ? deskCard(b, insts[res]) : ''}`;
   } else {
     info = `${note}<div class="card"><h2>Address</h2><p style="margin:0 0 10px">${esc(streetName(b.s))}, ${esc(b.d.name)} <span class="mono muted">(${esc(b.d.ns.name)})</span></p>
       <span class="kicker">Built on (inheritance)</span><div class="lineage" style="margin-top:6px">${c.external ? `<span class="muted">${esc(c.external)} \u2192</span>` : ''}${c.chain.map((x, k) => { const xb = M.by.get(b.d.ns.name + '|' + x.n); return (k ? '<span aria-hidden="true">\u2192</span>' : '') + (x === c ? `<button class="here" disabled>${esc(x.n)}</button>` : xb ? `<button data-go="${xb.idx}" data-k="go|${xb.idx}">${esc(x.n)}</button>` : `<span>${esc(x.n)}</span>`); }).join('')}</div></div>
       <div class="card"><h2>Zoning permit</h2><div class="row" style="margin-bottom:8px">${zoneBadge(b.z)}<span class="chip">${esc(residentsText(c))}</span></div><p style="margin:0;font-size:13px;line-height:1.5">${esc(ZONES[b.z].about)}</p></div>
       ${b.perf ? `<div class="card"><h2>Traffic report</h2><div class="row" style="justify-content:space-between"><span>${esc(b.perf.metric)}</span><b>${r1(b.heat)}</b></div>${meter(b.heat)}${b.perf.top.length ? `<table class="dirtab" style="margin-top:8px"><tbody>${b.perf.top.map(t => `<tr><td class="mono w">${esc(t.name)}</td><td class="v" style="text-align:right">${r1(t.value)}</td></tr>`).join('')}</tbody></table>` : ''}<p class="muted" style="margin:6px 0 0;font-size:12px">${D.sample ? 'Sample snapshot.' : D.live ? 'Live when you entered.' : 'Snapshot taken at export time.'}</p></div>` : ''}
       <div class="card"><h2>Building directory <span class="muted" style="font-size:13px;font-weight:400">${c.p.length} properties</span></h2><table class="dirtab"><thead><tr><th>Property</th><th>Type</th><th>Built by</th></tr></thead><tbody>${c.p.map(p => `<tr><td class="mono w">${p.k ? '<span class="key" title="Key property">\u26BF </span>' : ''}${esc(p.n)}</td><td class="mono muted w">${esc(p.r ? 'ref \u2192 ' + p.r : p.t)}</td><td class="mono muted w">${p.from ? esc(p.from) : 'this class'}</td></tr>`).join('') || `<tr><td colspan="3" class="muted">No properties in ${src}.</td></tr>`}</tbody></table><p class="muted" style="margin:8px 0 0;font-size:12px">\u26BF marks a key property: the value that tells residents apart.</p></div>
-      <div class="card"><h2>Services desk <span class="muted" style="font-size:13px;font-weight:400">methods</span></h2>${c.m.length ? `<div class="row">${c.m.map(x => `<span class="chip mono">${esc(x)}()</span>`).join('')}</div><p class="muted" style="margin:8px 0 0;font-size:12px">${D.live ? 'Read-only in live mode for now.' : 'Read-only in learn mode. The desktop app can call methods after you confirm.'}</p>` : '<p class="muted" style="margin:0">No methods.</p>'}</div>
+      ${liveCap('invoke') ? deskCard(b, null) : `<div class="card"><h2>Services desk <span class="muted" style="font-size:13px;font-weight:400">methods</span></h2>${c.m.length ? `<div class="row">${c.m.map(x => `<span class="chip mono">${esc(x)}()</span>`).join('')}</div><p class="muted" style="margin:8px 0 0;font-size:12px">${D.live ? 'Read-only in live mode for now.' : 'Read-only in learn mode. The desktop app can call methods after you confirm.'}</p>` : '<p class="muted" style="margin:0">No methods.</p>'}</div>`}
       ${c.kids.length ? `<div class="card"><h2>Built from this blueprint</h2><div class="lineage">${c.kids.map(k => { const kb = M.by.get(b.d.ns.name + '|' + k.n); return kb ? `<button data-go="${kb.idx}" data-k="kid|${kb.idx}">${esc(k.n)}</button>` : `<span>${esc(k.n)}</span>`; }).join('')}</div></div>` : ''}
       <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h2 style="margin:0">Knock on every door</h2><button class="btn small" data-copy data-k="copy">Copy</button></div><pre class="code">Get-CimInstance -Namespace ${esc(ns)} -ClassName ${esc(c.n)}</pre></div>`;
   }
-  const html = `<div class="in-top"><button class="btn" id="inBack">\u2190 Back to the street</button><nav class="addr" aria-label="Address"><span>${esc(b.d.name)}</span><span aria-hidden="true">\u203A</span><span>${esc(streetName(b.s))}</span><span aria-hidden="true">\u203A</span><b>${esc(c.n)}</b></nav>${n >= TOWER_FLOORS ? '<button class="btn small" id="inTop">Top floor</button><button class="btn small" id="inLobby">Lobby</button>' : ''}<button class="btn primary" id="inRoute" style="margin-left:auto">Directions here</button></div>
+  const html = `<div class="in-top"><button class="btn" id="inBack">\u2190 Back to the street</button><nav class="addr" aria-label="Address"><span>${esc(b.d.name)}</span><span aria-hidden="true">\u203A</span><span>${esc(streetName(b.s))}</span><span aria-hidden="true">\u203A</span><b>${esc(c.n)}</b></nav>${n >= TOWER_FLOORS ? '<button class="btn small" id="inTop">Top floor</button><button class="btn small" id="inLobby">Lobby</button>' : ''}${liveCap('invoke') && LIVE.unlocked ? '<span class="chip desk-on"><b>Services desk unlocked</b></span>' : ''}<button class="btn primary" id="inRoute" style="margin-left:auto">Directions here</button></div>
     <div class="in-body">${tower}<div class="in-info">${info}</div></div>`;
   const wasHidden = inEl.hidden; inEl.hidden = false; setBehindInert(true);
   // nothing to see changed (a poll, a reading, a reply that says the same): nothing is rendered, so focus, scroll and
@@ -3025,9 +3034,11 @@ inEl.addEventListener('click', e => {
   else if (t.hasAttribute('data-allres')) { RIDE = null; openInterior(inB); }
   else if (t.dataset.ride != null) { const x = nowIn()[inRes], got = fullResident(inB, x), inst = got && got.i ? { ...x, ...got.i } : x; ride(ridesOf(inB, inst)[+t.dataset.ride], `${inB.c.n} ${keyOf(inB.c, inst).val}`); }
   else if (t.dataset.cl != null) showCl(t, t.getAttribute('aria-expanded') !== 'true');   // per value: kept across the program's renders of that resident, never remembered
+  else if (t.dataset.desk) deskLock(t.dataset.desk === 'on');
+  else if (t.dataset.call != null) callAsk(inB, inRes >= 0 ? nowIn()[inRes] : null, t.dataset.call);
 });
 // Escape in a text field belongs to the field (it closes the search suggestions): the selection stays.
-addEventListener('keydown', e => { if (e.key !== 'Escape' || e.target.closest?.('input')) return; if (!inEl.hidden) closeInterior();
+addEventListener('keydown', e => { if (e.key !== 'Escape' || e.target.closest?.('input, dialog')) return; if (!inEl.hidden) closeInterior();
   // The open phone menu is the top-most thing then: Escape closes it and nothing else, and focus goes to its button.
   else if ($('#toggles').classList.contains('open') && $('#menuBtn').getClientRects().length) { closeMenu(); $('#menuBtn').focus(); }
   // Back at the towns list: focus that was in the panel goes to its first town, never to the top of the page.
@@ -3248,13 +3259,13 @@ const LOST = 'Lost connection to CimCity. Restart the desktop app.';
 const wv = window.chrome && window.chrome.webview, wvWait = new Map();
 let wvId = 0;
 if (wv) wv.addEventListener('message', e => { const m = e.data, f = m && wvWait.get(m.id); if (f) { wvWait.delete(m.id); f(m); } });
-async function api(path) {
+async function api(path, post = false) {   // post: the Services desk's /api/unlock and /api/invoke (the query carries everything)
   let r;
   if (wv) {
     const m = await new Promise(res => { const id = ++wvId; wvWait.set(id, res); wv.postMessage({ id, path }); });
     const type = m.status < 300 ? 'application/json' : 'application/problem+json';
     r = { ok: m.status < 300, status: m.status, json: async () => m.body, headers: { get: () => type } };
-  } else try { r = await fetch(path, { headers: { 'X-CimCity-Key': LIVE.token }, cache: 'no-store' }); }
+  } else try { r = await fetch(path, { method: post ? 'POST' : 'GET', headers: { 'X-CimCity-Key': LIVE.token }, cache: 'no-store' }); }
   catch (e) { throw { code: 'gone', detail: '' }; }
   if (r.ok) { try { return await r.json(); } catch (e) { throw { code: '', detail: 'HTTP ' + r.status }; } }
   if (/application\/problem\+json/i.test(r.headers.get('content-type') || '')) {
@@ -3286,6 +3297,7 @@ async function liveStart() {
   LIVE.max = info.maxInstances > 0 ? +info.maxInstances : 0;
   LIVE.lanes = Math.min(Math.max(Math.floor(+info.countLanes) || 1, 1), COUNT_WV);   // background counts at once (the host says: countLanes)
   LIVE.siteRole = info.siteRole !== false;
+  LIVE.unlocked = info.unlocked === true;   // the Services desk, unlocked earlier in this run of the app
   LIVE.ns = arr(info.namespaces).filter(n => n && n.name).map(n => ({ name: String(n.name), st: '' }));
   LIVE.tabs = [...new Set(LIVE.ns.map(n => tabOf(n.name)))];
   if (!LIVE.tabs.length) LIVE.tabs = ['windows'];
@@ -3663,6 +3675,93 @@ function fullResident(b, inst) {
   }
   return c.full.get(k);
 }
+// ---------- the Services desk: call a method (capability invoke) ----------
+// Locked (read-only) until unlocked for this run of the app: the host asks in its own dialog, keeps it in memory only, and
+// refuses /api/invoke while locked. Every call asks first here, naming the class, method and resident, with the same call in
+// PowerShell. Signatures come from the class definition (/api/methods), once per building. Static methods are called from the
+// lobby, a resident's own methods from its floor. Only String, integer and Boolean parameters can be sent, as the host takes.
+const SENDABLE = /^(String|Boolean|[SU]Int\d+)$/;
+function deskSigs(b) {
+  const c = b.c;
+  if (!c.sig) {
+    const s = LIVE.session, e = c.sig = { busy: true };
+    api(`/api/methods?ns=${encodeURIComponent(b.d.ns.name)}&class=${encodeURIComponent(c.n)}`)
+      .then(body => { e.m = arr(body && body.m).filter(m => m && m.n).map(m => ({ n: String(m.n), static: m.static === true, r: String(m.r || ''), in: arr(m.in), out: arr(m.out) })); },
+        err => { e.err = err; if (err.code === 'gone') hostGone(); })   // the names only, until the next visit to the city
+      .finally(() => { e.busy = false; if (LIVE && LIVE.session === s && !inEl.hidden && inB === b) openInterior(b, inRes); });
+  }
+  return c.sig || { busy: true };
+}
+const sigText = m => `${m.n}(${m.in.map(p => `${p.t} ${p.n}`).join(', ')})${m.r ? ' → ' + m.r : ''}${m.out.length ? `; out ${m.out.map(p => `${p.t} ${p.n}`).join(', ')}` : ''}`;
+// The resident as the host names it: every key property, from the list (a key is never cut there).
+const deskKeys = (c, inst) => { const keys = c.p.filter(p => p.k); return keys.length && keys.every(p => /^(String|Boolean|DateTime|[SU]Int\d+)$/.test(p.t) && propOf(inst, p.n) != null) ? keys : null; };
+function deskCard(b, inst) {
+  if (!b.c.m.length) return '<div class="card"><h2>Services desk <span class="muted" style="font-size:13px;font-weight:400">methods</span></h2><p class="muted" style="margin:0">No methods.</p></div>';
+  const c = b.c, on = LIVE.unlocked, s = deskSigs(b), rk = inst ? esc(rkey(c, inst)) : '';
+  const ms = s.m ? s.m.filter(m => m.static === !inst) : [], keys = inst && deskKeys(c, inst);
+  const state = on ? `<p style="margin:0"><b>Unlocked for this session.</b> A call changes this machine. <button class="btn small" data-desk="off" data-k="desk">Lock</button></p>`
+    : `<p style="margin:0">Locked: read-only. <button class="btn small" data-desk="on" data-k="desk">Unlock for this session</button></p>`;
+  const list = s.busy ? '<p class="muted" style="margin:0">Reading the methods…</p>' : !s.m ? `<div class="row">${c.m.map(x => `<span class="chip mono">${esc(x)}()</span>`).join('')}</div>`
+    : ms.length ? `<ul class="list" style="display:flex;flex-direction:column;gap:6px">${ms.map(m => `<li><span class="mono" style="overflow-wrap:anywhere">${esc(sigText(m))}</span>${on && (!inst || keys) ? ` <button class="btn small" data-call="${esc(m.n)}" data-k="call|${rk}|${esc(m.n)}">Call ${esc(m.n)}</button>` : ''}</li>`).join('')}</ul>`
+    : `<p class="muted" style="margin:0">${inst ? 'No methods of a resident: this class has only static ones, in the lobby.' : 'No static methods. Open a resident to call its methods.'}</p>`;
+  const call = c.call ? `<p style="margin:0"${c.call.busy ? ' class="muted"' : ''}><span class="mono">${esc(c.call.label)}</span>: ${esc(c.call.text)}</p>` : '';
+  return `<div class="card"><h2>Services desk <span class="muted" style="font-size:13px;font-weight:400">${inst ? 'this resident’s methods' : 'static methods'}</span></h2>
+    <div style="display:flex;flex-direction:column;gap:8px">${state}${list}${inst && !keys && on ? '<p class="muted" style="margin:0">This resident can’t be named by its keys, so its methods can’t be called here.</p>' : ''}${call}</div></div>`;
+}
+async function deskLock(on) {
+  const b = inB;
+  try { LIVE.unlocked = (await api('/api/unlock?on=' + (on ? 1 : 0), true)).unlocked === true; }
+  catch (e) { if (e.code === 'gone') return hostGone(); if (e.code !== 'locked') return toast(`Couldn’t ${on ? 'unlock' : 'lock'} the Services desk: ${e.detail || e.code || 'failed'}`); LIVE.unlocked = false; }
+  if (!inEl.hidden && inB === b) openInterior(b, inRes);
+  say(LIVE.unlocked ? 'Services desk unlocked for this session. A call changes this machine.' : on ? 'Services desk still locked.' : 'Services desk locked: read-only.');
+}
+const cdlg = $('#callDlg');
+let calling = null;
+function callAsk(b, inst, name) {
+  const c = b.c, m = (c.sig && c.sig.m || []).find(x => x.n === name), keys = inst ? deskKeys(c, inst) : [];
+  if (!m || !keys || !LIVE.unlocked) return;
+  const who = inst ? keys.map(p => String(propOf(inst, p.n))).join(' / ') : '';
+  calling = { b, m, keys: keys.map(p => [p.n, String(propOf(inst, p.n))]), label: `${c.n}.${m.n}${inst ? ' on ' + who : ''}` };
+  $('#callTitle').textContent = `Call ${calling.label}?`;
+  const fld = 'border:1px solid var(--edge);background:var(--field);color:var(--text);border-radius:10px;padding:8px 10px;font:inherit';
+  $('#callParams').innerHTML = m.in.length ? m.in.map((p, k) => SENDABLE.test(p.t) ? `<label style="display:flex;flex-direction:column;gap:4px"><span><span class="mono">${esc(p.n)}</span> <span class="muted" style="font-size:12px">${esc(p.t)}, optional</span></span>`
+      + (p.t === 'Boolean' ? `<select data-p="${k}" style="${fld}"><option value="">(not sent)</option><option>true</option><option>false</option></select>` : `<input data-p="${k}" class="mono" autocomplete="off" spellcheck="false" style="${fld}"${p.t === 'String' ? '' : ' inputmode="numeric"'}>`) + '</label>'
+      : `<p class="muted" style="margin:0"><span class="mono">${esc(p.n)}</span> (${esc(p.t)}) can’t be sent from here, so it isn’t.</p>`).join('') : '<p class="muted" style="margin:0">No parameters.</p>';
+  callCmd(); cdlg.showModal(); liveInto(cdlg); $('#callNo').focus();
+}
+const callArgs = () => [...cdlg.querySelectorAll('[data-p]')].filter(n => n.value !== '').map(n => [calling.m.in[+n.dataset.p], n.value]);
+// The same call in PowerShell: the resident by the same filter as "Visit this resident", piped to Invoke-CimMethod.
+function callCmd() {
+  const { b, m, keys } = calling, ns = b.d.ns.name.replace(/\\/g, '/'), ps = v => `'${v.replace(/'/g, "''")}'`;
+  const args = callArgs().map(([p, v]) => `${p.n} = ${p.t === 'String' ? ps(v) : p.t === 'Boolean' ? (v === 'true' ? '$true' : '$false') : v}`);
+  const filter = keys.map(([k, v]) => `${k}='${v.replace(/\\/g, '\\\\').replace(/'/g, "''")}'`).join(' AND ').replace(/[`$"]/g, '`$&');
+  $('#callCmd').textContent = (keys.length ? `Get-CimInstance -Namespace ${ns} -ClassName ${b.c.n} -Filter "${filter}" | Invoke-CimMethod` : `Invoke-CimMethod -Namespace ${ns} -ClassName ${b.c.n}`)
+    + ` -MethodName ${m.n}` + (args.length ? ` -Arguments @{ ${args.join('; ')} }` : '');
+}
+$('#callParams').addEventListener('input', callCmd);
+$('#callNo').addEventListener('click', () => cdlg.close());
+cdlg.addEventListener('close', () => { if (cdlg.contains($('#liveSay'))) liveBack(); });
+$('#callYes').addEventListener('click', async () => {
+  const x = calling, c = x && x.b.c; if (!x) return;
+  const q = `/api/invoke?ns=${encodeURIComponent(x.b.d.ns.name)}&class=${encodeURIComponent(c.n)}&method=${encodeURIComponent(x.m.n)}`
+    + x.keys.map(([k, v]) => `&key.${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('') + callArgs().map(([p, v]) => `&in.${encodeURIComponent(p.n)}=${encodeURIComponent(v)}`).join('');
+  calling = null; cdlg.close(); liveBack();
+  const s = LIVE.session, again = () => { if (LIVE && LIVE.session === s && !inEl.hidden && inB === x.b) openInterior(x.b, inRes); };
+  c.call = { label: x.label, busy: true, text: 'calling…' }; again();
+  let text;
+  try {
+    const r = await api(q, true), out = Object.entries(r && r.out || {});
+    text = `ReturnValue ${r && r.ReturnValue != null ? r.ReturnValue : 'none'}${out.length ? '. ' + out.map(([k, v]) => `${k} = ${v}`).join(', ') : ''}.`;
+  } catch (e) {
+    if (e.code === 'gone') return hostGone();
+    if (e.code === 'locked') LIVE.unlocked = false;
+    const why = problemText(e, c.ns) || e.detail || e.code || 'failed';
+    text = `Couldn’t call it: ${why}${/[.!?]$/.test(why) ? '' : '.'}`;
+  }
+  if (!LIVE || LIVE.session !== s) return;
+  c.call = { label: x.label, text }; again();
+  say(`${x.label}: ${text}`);
+});
 // Show more residents: the next page of the open building, or of the ride that led here.
 async function moreResidents() {
   const b = inB, c = b.c, rd = RIDE, list = rd || c, s = LIVE && LIVE.session;
