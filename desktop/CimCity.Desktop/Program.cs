@@ -68,7 +68,8 @@ static class Program
             ("/api/instances?ns=root%5Ccimv2&class=sms_osdeploymentkitsupportedplatforms&prop=Name&value=x", 422, b => (string?)b["code"] == "skipped"),
             ("/api/instances?ns=root%5Ccimv2&class=SMS_SupportedPlatformsOfflineServicing", 404, b => (string?)b["code"] == "notfound"),
             ("/api/traffic", 200, b => b["perf"]?["Win32_Process"]?["top"] is JsonArray && b["perf"]?["Win32_Processor"]?["load"] is JsonValue
-                                       && b["perf"]?["Win32_LogicalDisk"]?["top"] is JsonArray && b["perf"]?["Win32_PhysicalMemory"]?["load"] is JsonValue),
+                                       && b["perf"]?["Win32_LogicalDisk"]?["top"] is JsonArray && b["perf"]?["Win32_PhysicalMemory"]?["load"] is JsonValue
+                                       && (double?)b["perf"]?["Win32_PhysicalMemory"]?["used"] is > 0 and var used && used <= (double?)b["perf"]?["Win32_PhysicalMemory"]?["total"]),
             ("/api/classes?ns=root%5Ccimv2", 200, b => b["classes"]!.AsArray().Any(c => (string?)c!["n"] == "Win32_OperatingSystem" && c["p"]!.AsArray().Count > 0)
                                                       && b["classes"]!.AsArray().Any(c => (string?)c!["n"] == "Win32_Process" && (int)c["c"]! > 0)),
             ("/api/classes?ns=ROOT%5CCIMV2", 200, b => (string?)b["name"] == @"root\cimv2"),   // case-insensitive, canonical name, cached
@@ -1611,7 +1612,10 @@ sealed class LiveHost
         try
         {
             var os = Q("SELECT FreePhysicalMemory, TotalVisibleMemorySize FROM Win32_OperatingSystem")[0];
-            perf["Win32_PhysicalMemory"] = Entry("Memory used %", 100 - 100 * N(os["FreePhysicalMemory"]) / N(os["TotalVisibleMemorySize"]), []);
+            double free = 1024 * N(os["FreePhysicalMemory"]), total = 1024 * N(os["TotalVisibleMemorySize"]);   // KB in WMI, bytes here
+            var mem = Entry("Memory used %", 100 - 100 * free / total, []);
+            mem["used"] = total - free; mem["total"] = total;
+            perf["Win32_PhysicalMemory"] = mem;
         }
         catch (Exception) when (!ct.IsCancellationRequested) { }
     }
