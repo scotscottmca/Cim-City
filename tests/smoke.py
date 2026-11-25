@@ -29,6 +29,27 @@ TERRAIN = """(() => { const T = M.towns, hits = (s, t) => s[0] < t.i1 - .5 && s[
   const rail = new Set(M.rail ? routeCells(M.rail.pts, []) : []), want = (M.river ? M.river.cells : []).filter(k => M.net.cells.has(k) || rail.has(k)).sort();
   const got = M.bridges.map(b => ckey(b.i, b.j)).sort(), bent = M.bridges.filter(b => { const c = M.net.cells.get(ckey(b.i, b.j)); return c && c.piece !== 'straight'; }).length;
   return { third, river: !!M.river, rail: !!M.rail, towns: T.length, bridges: got.length, match: JSON.stringify(want) === JSON.stringify(got), bent }; })()"""
+# towns added live (demo.town): none on the river or the rail, none moving a town or bridge that stood; TERRAIN after it covers
+# their roads (a bridge wherever one meets the river, on a straight piece).
+LIVE_TOWNS = """async n => { const at = () => JSON.stringify([M.towns.map(t => [t.ns.name, t.i0, t.j0, t.i1, t.j1]), M.bridges]), before = JSON.parse(at()), t0 = M.towns.length;
+  for (let k = 0; k < n; k++) { demo.town('root\\\\Riverside' + k, 4 + 3 * k); await new Promise(r => setTimeout(r, 400)); }
+  const now = JSON.parse(at()), wet = [...M.wet].map(k => k.split(',').map(Number));
+  const onRiver = M.towns.slice(t0).filter(t => wet.some(([i, j]) => i < t.i1 && i + 2 > t.i0 && j < t.j1 && j + 2 > t.j0)).map(t => t.ns.name);
+  return { added: M.towns.length - t0, moved: JSON.stringify([now[0].slice(0, t0), now[1].slice(0, before[1].length)]) !== JSON.stringify(before), onRiver, bridges: now[1].length - before[1].length }; }"""
+# at night, zoomed far out (draw's lite), the river's colour against a road's: the middle of river and road cells away from each
+# other, each painted alone into one pixel; the most common colour of each. Light mode is left as it was.
+NIGHT_RIVER = """() => { const dark = document.body.classList.contains('dark'); setTheme(true, false);
+  const near = new Set(), rail = new Set(M.rail ? routeCells(M.rail.pts, []) : []), cell = k => k.split(',').map(Number);
+  for (const k of [...M.net.cells.keys(), ...rail]) { const [i, j] = cell(k); for (let a = -4; a <= 4; a += 2) for (let b = -4; b <= 4; b += 2) near.add(ckey(i + a, j + b)); }
+  const c = document.createElement('canvas'); c.width = c.height = 1; const g = c.getContext('2d', { alpha: false, willReadFrequently: true }), sc = .1;
+  const at = ([i, j]) => { const [x, y] = P(i + 1, j + 1); draw(c, sc, .5 - x * sc, .5 - y * sc, sc, true); return [...g.getImageData(0, 0, 1, 1).data.slice(0, 3)]; };
+  const mode = l => { const n = new Map(); for (const p of l) n.set(p.join(), (n.get(p.join()) || 0) + 1); return [...n].sort((a, b) => b[1] - a[1])[0][0].split(',').map(Number); };
+  const lum = rgb => rgb.map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((s, v, k) => s + v * [.2126, .7152, .0722][k], 0);
+  const river = mode(M.river.cells.filter(k => !near.has(k)).map(cell).map(at));
+  const road = mode([...new Set(M.roads.flatMap(r => [...routeCells(r.pts, [r.a, r.b])]))].map(cell)
+    .filter(([i, j]) => !M.river.cells.includes(ckey(i, j)) && M.towns.every(t => i + 2 <= t.i0 || i >= t.i1 || j + 2 <= t.j0 || j >= t.j1)).map(at));
+  const [a, b] = [lum(river), lum(road)].sort((x, y) => y - x); setTheme(dark, false);
+  return { river, road, contrast: +((a + .05) / (b + .05)).toFixed(2) }; }"""
 REGION = """(() => { const T = M.towns, gap = (a, b) => Math.max(a.i0 - b.i1, b.i0 - a.i1, a.j0 - b.j1, b.j0 - a.j1);
   const minGap = Math.min(999, ...T.flatMap((a, x) => T.slice(x + 1).map(b => gap(a, b))));
   const seen = new Set([T[0]]); let grew = true;
@@ -213,6 +234,8 @@ with sync_playwright() as p:
     pg.evaluate("showTab('windows')"); pg.wait_for_timeout(300)
     pg.screenshot(path=str(OUT / '1-overview.png'))
     region(pg, 'sample'); pg.screenshot(path=str(OUT / '0-region.png'))
+    nr = pg.evaluate(NIGHT_RIVER); print('river at night, far out:', nr)
+    if nr['contrast'] < 3: errs.append(f'night, far out: the river is too like a road (contrast {nr["contrast"]}:1, under 3:1): {nr}')
     pg.reload(); pg.wait_for_timeout(800)
     n = pg.evaluate('M.painted'); print('buildings painted', n)
     # a selected building gets the outline class and a beacon; both survive a pan redraw and clear on deselect.
@@ -291,6 +314,10 @@ with sync_playwright() as p:
     pg.mouse.click(t[1], t[2]); pg.wait_for_timeout(900)
     if not pg.evaluate(f"(() => {{ const t = M.towns[{t[0] - 1}], [x, y] = P((t.i0 + t.i1) / 2, (t.j0 + t.j1) / 2); return vb.w < 3000 && x > vb.x && x < vb.x + vb.w && y > vb.y && y < vb.y + vb.h; }})()"):
         errs.append('big: clicking a far-away town did not zoom to it')
+    # Towns added live keep off the river and the rail, move nothing, and their roads cross the river on bridges as at load.
+    lt = pg.evaluate(LIVE_TOWNS, 8); print('big: live towns:', lt)
+    if lt['added'] != 8 or lt['moved'] or lt['onRiver']: errs.append(f'big: towns added live: {lt}')
+    region(pg, 'big + live towns', first=None)
     br.close()
 
 # Served site: /privacy/, /terms/, /docs/ and /contact/ load, every page footer links all three, the site menu works by keyboard,
