@@ -779,6 +779,11 @@ with sync_playwright() as p:
     if first != 200 or len(got) != bigd[2] or bigd[2] <= 200: errs.append(f'big: {bigd[3]} shows {first} first and {len(got)} of {bigd[2]} in all')
     got = kb.evaluate(WALK); print('big: all towns [buttons, distinct, model]:', got)
     if len(set(got)) != 1: errs.append(f'big: the panel lists {got[0]} buildings ({got[1]} distinct), the model has {got[2]}')
+    # City services' lists come 200 at a time too: every building timed out, so Healthcare has a Show more, by keyboard.
+    ILL = "[...[...document.querySelectorAll('#side .card')].find(c => c.querySelector('h3').textContent === 'Healthcare').querySelectorAll('[data-b]')].map(n => n.dataset.b)"
+    kb.evaluate("M.blds.forEach(b => { b.c.c = -1; b.c.err = { code: 'timeout', detail: '' }; }); showServices()")
+    n = len(kb.evaluate(ILL)); tab_to(kb, 'services show more', lambda a: a['act'] == 'more'); a = press(kb, 'services show more', 'Enter'); ill = kb.evaluate(ILL)
+    if n != 200 or len(ill) <= n or a['b'] != ill[n] or 'timed out' not in a['text']: errs.append(f'services: Healthcare shows {n} first, {len(ill)} after Show more, focus {a}')
     # A town whose classes are all associations has no buildings: its level says so, in the panel and in the announcement.
     assoc = lambda n: {'n': n, 's': '', 'a': False, 'as': True, 'p': [], 'm': [], 'c': -1, 'i': []}
     kb.evaluate("raw => { const d = normalize(raw); DATA.windows = d; showTab('windows'); }", {'format': 'cimcity/1', 'machine': 'X', 'namespaces': [{'name': 'root\\cimv2', 'classes': [dict(assoc('Win32_Thing'), **{'as': False})]}, {'name': 'root\\empty', 'classes': [assoc('Only_Link')]}]})

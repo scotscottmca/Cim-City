@@ -269,7 +269,7 @@ def failed_read_case(new, check, until):
     until(pg, FLOORS, 'failed read: residents shown', arg=2)
     check('failed read: the retry’s answer once, the chip follows, focus in the building', pg.evaluate(f"[__lines.map(l => l[1]), {chip}, document.activeElement.dataset.r]") == [['Win32_Failed: 2 residents.'], '2 residents', '-1'])
     pg.click('#inBack')
-    for n, words in (('Win32_Slow', 'couldn’t be read'), ('Win32_Denied', 'access denied'), ('Win32_Skip', 'not read live')):
+    for n, words in (('Win32_Slow', 'timed out'), ('Win32_Denied', 'access denied'), ('Win32_Skip', 'not read live')):
         pg.evaluate(ENTER, n); until(pg, f"{chip} === '{words}' && {SAID} === '{n}: {words}.'", f'failed read: {n} says "{words}"'); pg.click('#inBack')
     check('say: a line ending in … is a sentence', pg.evaluate("(() => { say('Loading residents…'); say('Next'); return document.querySelector('#liveSay').textContent; })()") == 'Loading residents… Next')
 
@@ -750,7 +750,7 @@ def main():
         pg, h = new(overrides={'namespaces': ok(COUNTED), 'count:Win32_Service': ok({'c': 40, 'cx': False}),
                                'count:Dell_Thing': problem('failed', 502, 'Not supported '), 'count:Win32_Empty': ok({'c': 0, 'cx': False}),
                                'count:Win32_Denied': problem('denied', 403, 'Access denied'), 'count:Win32_Skip': problem('skipped', 422, 'On the skip list'),
-                               'count:Win32_Failed': problem('unsupported', 502, 'Nicht unterst\u00fctzt')})
+                               'count:Win32_Failed': problem('unsupported', 502, 'Nicht unterst\u00fctzt'), 'count:Win32_Slow': problem('timeout', 504, 'Timed out')})
         until(pg, live_ok, 'counts: loaded')
         layout = "JSON.stringify([M.towns.map(t => [t.ns.name, t.i0, t.j0, t.i1, t.j1]), M.roads.map(r => r.pts), M.blds.map(b => [b.c.n, b.i0, b.j0])])"
         before = pg.evaluate(layout)
@@ -768,11 +768,16 @@ def main():
         until(pg, "() => residentsText(M.blds.find(b => b.c.n === 'Win32_Denied').c) === 'access denied'", 'counts: a denied count marks the building as denied')
         until(pg, "() => residentsText(M.blds.find(b => b.c.n === 'Win32_Skip').c) === 'not read live'", 'counts: a skipped count marks the building as not read live')
         until(pg, "() => residentsText(M.blds.find(b => b.c.n === 'Win32_Failed').c) === 'not supported here'", 'counts: an unsupported count says so without entering, by its code, not its text')
+        until(pg, "() => residentsText(M.blds.find(b => b.c.n === 'Win32_Slow').c) === 'timed out'", 'counts: a timed-out count marks the building as timed out')
         pg.evaluate('showServices()')
         got = pg.evaluate("[[...document.querySelectorAll('#side [data-b]')].map(x => x.textContent), document.querySelector('#liveSay').textContent]")
         check('services: police lists the denied building; skipped and unsupported are no service (%s)' % got, any(t.startswith('Win32_Denied') for t in got[0])
-              and not any(t.startswith(('Win32_Skip', 'Win32_Failed')) for t in got[0]) and 'City services: 1 building denied access, 0 couldn' in got[1])
+              and not any(t.startswith(('Win32_Skip', 'Win32_Failed')) for t in got[0]) and 'City services: 1 building denied access, 1 couldn' in got[1])
+        check('services: a count that timed out is healthcare, labelled timed out (%s)' % got[0], 'Win32_Slow timed out' in got[0])
         pg.evaluate('home()')
+        enter(pg, 'Win32_Slow'); pg.wait_for_timeout(600)
+        check('counts: entering a building whose count timed out reads it all the same, once', h.count('Win32_Slow') == 1 and 'didn’t answer' in text(pg, '#interior'))
+        pg.click('#inBack')
         enter(pg, 'Win32_Skip'); pg.wait_for_timeout(300)
         check('counts: entering a skipped building explains without asking again', 'This building isn’t read live' in text(pg, '#interior') and h.count('Win32_Skip') == 0)
         pg.click('#inBack')
