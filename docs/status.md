@@ -4,49 +4,52 @@ description: "Where CimCity stands as of November 25, 2026: what's shipped, what
 
 # Project status
 
-**November 25, 2026.** This repository started fresh on November 24 from the archive repository's main. The archive keeps the full history, the old issue numbers (#1 to #184) and the long status notes with every measurement. Open issues were filed again here with new numbers; the table below maps them.
+**November 25, 2026.** This repository started fresh on November 24 from the archive repository's main. The archive keeps the full history, the old issue numbers (#1 to #184) and the long status notes with every measurement.
 
-Nothing waits on the owner.
+**The owner's rule for now:** no performance or device testing until feature work is done. Functional suites (smoke, live, zoom, a11y, story) still run on every PR.
 
-## Shipped since the move
+## Shipped
 
-- **#21:** clicks pass through faded buildings, one center line on shared roads, a cab you can see.
-- **#23:** Kenney roads: one 2-tile road width, only Kenney's pieces, drawn in City Kit Roads' look.
-- **#22:** security hardening before going public: an elevated run drops `WEBVIEW2_*` variables, CI signs only on `v*` tags, every action pinned to a SHA, the art bake checks each kit's SHA-256, `SECURITY.md`.
-- Dependabot: #1, #2, #3, #20.
+November 25:
+- **#27** (issue #14): day and night can follow the clock, 07:00 to 19:00, beside fixed Day and Night. Night stays the default.
+- **#28** (issue #7): city services. Police = access denied, healthcare = failed reads, public transport = transit lines, garbage = deleted classes. A panel lists them; with Life on, vehicles drive out.
+- **#29** (issue #19): CPU as the sky (clear, cloud, smog, storm) and memory as a water tower in the Traffic legend. `/api/traffic` gains memory `used` and `total`.
+- **#30** (issue #13): hills, a river, bridges, a rail line and roads around towns in the way, all seeded from names.
+- **#32** (issue #15): the client's `root\ccm` namespaces as towns in the Windows CIM tab, with rides to their site objects when the ConfigMgr city is loaded.
+- **#33** (issues #5 and #16, with #34): the Services desk. A session unlock and a native Yes/No box before every call, enforced by the host and logged to `invoke.log`. In ConfigMgr namespaces only four methods can be called: `RequestRefresh`, a one-device client notification (types 8 to 12), and two `CCM_ClientUtilities` methods.
+- **#26:** a PR that changes only Markdown runs no tests. **#31, #35:** smoke runs on Windows; the stale-line check no longer races.
 
-Last done in the archive before the move: one construction yard for the region (old #157), crowded towns show their name zoomed out (old #108), Kenney kits for buildings, vehicles and people (old #105), towns of quarters, fresh landing images (old #152), and PixiJS investigated and not adopted (old #158).
+November 24: #21, #22 (security hardening), #23 (Kenney roads), and Dependabot (#1, #2, #3, #20).
+
+The machine this is developed on is a ConfigMgr site server with the client installed, so #15 and #16 can be checked on real data there.
 
 ## Recommended next steps
 
-1. **#9, WMI host growth.** A watcher on the lab site server wrote a CSV until November 22. Read it, then close or narrow the issue. This unblocks #10.
-2. **#6, signing.** Releases and zips work; signing needs the `WINDOWS_CERT_PFX` and `WINDOWS_CERT_PASSWORD` secrets. Also decide whether the .NET runtime and WebView2 SDK license texts ship in the zip.
-3. **A device round on current main.** Nothing since November 12 has run on a lab device with measurements, including #21, #22 and #23.
-4. **#10, live city from events.** Built and verified on the lab site server. Left: the CPU and memory budget of `WmiPrvSE` with activity on (after #9), the SMS Provider crash-log count once its folder is known, and an event rate as a Traffic section of its own.
-5. **#8, map speed.** Settle is 200 ms; long animation frames of 54 to 62 ms remain in about half of slow Ctrl+wheel bursts (the canvas flush).
-
-Not tested anywhere: a real screen reader, a real phone, the Content-Security-Policy on the PowerShell host on a real machine, app memory before and after the CIM disposal fixes, closing the window while a provider hangs.
+1. **The owner's real-site checks for #16:** RequestRefresh on a test collection, a machine-policy notification to a test device, `DetermineIfRebootPending` locally, a No, and a refused type 17. The list is on the issue.
+2. **A real ride for #15:** deploy one application or update to the lab client and follow it to the site.
+3. **Feature gaps, still feature work:** #19's text in the side panel and in the exporter; #7's panel in `tests/a11y.py` and **Show more**; #13's live-added town and its bridge, and the dark river zoomed out.
+4. **Next features:** #4 (remote machines), #17 (the win-arm64 zip).
+5. **Then the performance phase:** #8, #9, #10, and the performance boxes left on #13, #14 and #19.
 
 ## Open issues
 
-| # | Old # | Priority | Issue | Notes |
-|---|---|---|---|---|
-| #6 | #7 | P3 | Desktop: packaging and signing for Windows 11 | Needs the signing secrets. |
-| #8 | #42 | P3 | Map: rendering is still slow with hundreds of buildings | See step 5. |
-| #9 | #62 | P3 | WMI provider host grows to 1 GiB over days | Read the watcher's CSV. |
-| #10 | #72 | P3 | Live city: traffic and changes from WMI events | See step 4. |
-| #4 | #5 | P4 | Desktop: connect to remote machines (CimSession) | Not started. |
-| #5 | #6 | P4 | Desktop: Services desk, CIM methods with confirmation | Not started. |
-| #7 | #38 | P4 | Map: city services | Not started. |
-| #11 | #99 | P4 | ConfigMgr: neighborhood grouping reviewed by a product expert | Needs an expert. |
-| #12 | #100 | P4 | ConfigMgr live: large site, more Site Traffic, non-ASCII data, remote SMS Provider | Needs a larger lab. |
-| #13 | #106 | P4 | Region: hills, rivers, bridges, a rail line, better roads | Not started. |
-| #14 | #107 | P4 | Map: day/night cycle | Not started. |
-| #15 | #109 | P4 | ConfigMgr phase 2: client side (`root\ccm`) | Not started. |
-| #16 | #110 | P4 | ConfigMgr phase 3: actions behind the Services desk | After #5. |
-| #17 | #139 | P4 | Desktop: publish the win-arm64 zip again, tested | Not started. |
-| #18 | #141 | P4 | Investigate OpenStreetMap data for the city layout | Investigation only. |
-| #19 | #155 | P4 | Show the machine's CPU and memory in the city | Not started. |
-| #24 | #54 | P4 | Housekeeping after the test rounds | Lab logs, archive branches, Mac worktree. |
+| # | Priority | Issue | Left |
+|---|---|---|---|
+| #6 | P3 | Desktop: packaging and signing | The signing secrets. |
+| #8 | P3 | Map: rendering slow with hundreds of buildings | Performance phase. |
+| #9 | P3 | WMI provider host grows to 1 GiB | Performance phase: read the watcher's CSV. |
+| #10 | P3 | Live city from WMI events | Performance phase: the `WmiPrvSE` budget. |
+| #5 | P4 | Services desk | The owner's call on a test instance. |
+| #7 | P4 | City services | Timed-out counts, **Show more**, a11y states. |
+| #13 | P4 | Region terrain | A live-added town and the river; dark river zoomed out; performance. |
+| #14 | P4 | Day/night cycle | Performance only. |
+| #15 | P4 | ConfigMgr phase 2: client side | A real ride; policy as administrator. |
+| #16 | P4 | ConfigMgr phase 3: actions | The owner's real-site checks. |
+| #19 | P4 | CPU and memory in the city | Side-panel text, exporter fields, performance. |
+| #4 | P4 | Desktop: remote machines | Not started. |
+| #11 | P4 | ConfigMgr grouping reviewed by an expert | Needs an expert. |
+| #12 | P4 | ConfigMgr live on a large site | Needs a larger lab. |
+| #17 | P4 | Desktop: win-arm64 zip | Not started. |
+| #24 | P4 | Housekeeping after the test rounds | Lab logs, archive branches, Mac worktree. |
 
-17 open.
+16 open. Closed since the move: #18 (OpenStreetMap investigation, not planned).
