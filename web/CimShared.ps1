@@ -231,7 +231,8 @@ function Get-CimCityTraffic([int]$TimeoutSec = 5) {
     } catch { }
     try {
         $os = Get-CimInstance -ClassName Win32_OperatingSystem -OperationTimeoutSec $TimeoutSec -ErrorAction Stop
-        $perf.Win32_PhysicalMemory = [ordered]@{ metric = 'Memory used %'; load = [int](100 - 100 * $os.FreePhysicalMemory / $os.TotalVisibleMemorySize); top = @() }
+        $free = 1024 * [double]$os.FreePhysicalMemory; $total = 1024 * [double]$os.TotalVisibleMemorySize   # KB in WMI, bytes here
+        $perf.Win32_PhysicalMemory = [ordered]@{ metric = 'Memory used %'; load = [int](100 - 100 * $free / $total); top = @(); used = $total - $free; total = $total }
     } catch { }
     $perf
 }
