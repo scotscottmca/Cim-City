@@ -726,7 +726,7 @@ sealed class LiveHost
     const int SiteTrafficSec = 30;
     // A method call gets longer than a read: a service's stop request, a client action.
     const int InvokeSec = 30;
-    static readonly string[] Namespaces = [@"root\cimv2", @"root\StandardCimv2", @"root\wmi", @"root\Microsoft\Windows\Storage", @"root\ccm\ClientSDK", @"root\dcim\sysman"];
+    static readonly string[] Namespaces = [@"root\cimv2", @"root\StandardCimv2", @"root\wmi", @"root\Microsoft\Windows\Storage", @"root\ccm\ClientSDK", @"root\ccm\Policy\Machine\ActualConfig", @"root\ccm\InvAgt", @"root\dcim\sysman"];
     // hostVersion in /api/namespaces: <Version> in the csproj (the tag on a release build), then "+" and the first 7
     // characters of the commit when the build knows it: 1.0.0+abc1234.
     static readonly string HostVersion = Regex.Replace(
