@@ -453,6 +453,8 @@ static class Program
                 most = Math.Max(most, live.ActOpen);
             }
             live.StopEvents();
+            // A subscription still opening when StopEvents runs closes a moment later: wait for it, up to 5 s, rather than race it.
+            for (var w = 0; w < 50 && (live.ActOpen != 0 || live.OpenSubscriptions != 0); w++) await Task.Delay(100);
             var okAct = seen > 0 && most <= 8 && live.ActOpen == 0 && live.OpenSubscriptions == 0;
             Console.WriteLine($"{(okAct ? "ok  " : "FAIL")} activity: a changed variable counted ({seen}), at most {most} subscriptions (8), {live.ActOpen} after stopping");
             if (!okAct) fail++;
