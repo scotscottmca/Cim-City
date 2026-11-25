@@ -49,6 +49,7 @@ Every part of the city is a real piece of CIM:
 - **Zoning**: where a class comes from, such as the `CIM_` standard, `Win32_`, `MSFT_`, or a vendor. In Configuration Manager, zoning separates `SMS_` provider classes from the `SMS_G_` classes that hardware inventory generates.
 - **Traffic**: a performance snapshot of CPU, processes, disks, network, and memory. In Configuration Manager, it shows deployment and software update status. Busy buildings and their streets glow red.
 - **Directions**: the route to a class drives through its namespace and visits every base class it inherits from, in order. It also shows the same lookup in PowerShell. Select **Call a cab** to watch a CIMTaxi drive it: it leaves the taxi rank, picks you up at the class's ultimate parent, and stops at each base class on the way. The view follows it; close the directions to end the ride.
+- **City services**: select **City services** in the side panel to see what needs attention. **Police** lists the buildings that refused your account (access denied). **Healthcare** lists the buildings that couldn't be read, such as a timeout or a provider failure. **Public transport** lists the transit lines. **Garbage collection** lists the classes deleted while you watched. In a live city with **Life** on, a police car, an ambulance, or a garbage truck drives from the construction yard to each of those buildings and back. A sample city has no failed reads, so its police and healthcare lists are empty.
 
 ## Export your machine <a href="#export-your-machine" id="export-your-machine"></a>
 
