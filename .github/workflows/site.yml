@@ -89,6 +89,9 @@ jobs:
           if ($os.c -ne 1) { throw "Win32_OperatingSystem c = $($os.c), expected 1" }
           if (@($os.p).Count -eq 0) { throw 'Win32_OperatingSystem p is empty' }
           "ok: c = $($os.c), $(@($os.p).Count) properties"
+          $mem = $j.perf.Win32_PhysicalMemory
+          if (-not ($mem.used -gt 0 -and $mem.used -le $mem.total)) { throw "Win32_PhysicalMemory used = $($mem.used), total = $($mem.total): expected bytes, 0 < used <= total" }
+          "ok: memory $($mem.used) of $($mem.total) bytes"
           # 74: the exporter reads each class shallow, so a parent class can't reach a skip-list subclass. Stand-ins for the
           # CIM cmdlets record how the one class is read; nothing real is read.
           $reads = [Collections.ArrayList]@()
