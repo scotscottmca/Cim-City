@@ -287,7 +287,7 @@ with sync_playwright() as p:
 import functools, http.server, threading
 class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
-srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(url[7:].rsplit('/learn/', 1)[0])))
+srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(pathlib.Path(__file__).parent.parent / 'web' / 'dist')))
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 base = f'http://127.0.0.1:{srv.server_address[1]}'
 with sync_playwright() as p:
@@ -710,13 +710,26 @@ with sync_playwright() as p:
         kb.context.close()
     # the first paint is in the theme setTheme will choose. The page cut off before its main script is night, and day for a visitor who chose day.
     cut = pathlib.Path(url[7:]).read_text(encoding='utf-8'); cut = cut[:cut.index("<script>\n'use strict'")]
-    for stored, want in ((None, ['dark', 'rgb(38, 56, 42)', '#141B25', 'undefined']), ('light', ['', 'rgb(127, 174, 82)', '#1E2A3A', 'undefined'])):
+    # Auto follows the clock (faked here): day from 07:00 to 19:00, night the rest.
+    NIGHT, DAY = ['dark', 'rgb(38, 56, 42)', '#141B25', 'undefined'], ['', 'rgb(127, 174, 82)', '#1E2A3A', 'undefined']
+    for stored, want in ((None, NIGHT), ('light', DAY), ('auto 12', DAY), ('auto 6', NIGHT), ('auto 19', NIGHT)):
         ctx = br.new_context(); fp = ctx.new_page(); fp.route('**/learn/cim/', lambda r: r.fulfill(body=cut, content_type='text/html; charset=utf-8'))
-        if stored: ctx.add_init_script("try { localStorage.setItem('cimcity-theme', 'light') } catch (e) {}")
+        if stored: ctx.add_init_script("try { localStorage.setItem('cimcity-theme', '%s') } catch (e) {} %s" % (stored.split()[0], f'Date.prototype.getHours = () => {stored.split()[1]};' if ' ' in stored else ''))
         fp.goto(base + '/learn/cim/')
         got = fp.evaluate("[document.body.className, getComputedStyle(document.body).backgroundColor, document.querySelector('meta[name=theme-color]').content, typeof setTheme]")
         if got != want: errs.append(f'first paint, stored theme {stored}: {got}')
         ctx.close()
+    # Auto on the whole page: the boundary changes the theme, a fixed choice (Dark mode) wins over the clock, the Settings
+    # switch goes back to the clock, and none of it is said.
+    ctx = br.new_context(); ctx.add_init_script("try { localStorage.setItem('cimcity-theme', 'auto') } catch (e) {} window.__h = 12; Date.prototype.getHours = () => __h;")
+    ck = ctx.new_page(); ck.goto(base + '/learn/cim/'); ck.wait_for_function("typeof M === 'object' && M && document.querySelector('#side [data-t]')")
+    ck.evaluate("(() => { window.__says = 0; new MutationObserver(() => __says++).observe(document.querySelector('#liveSay'), { childList: true, characterData: true, subtree: true }); })()")
+    DARK = "document.body.classList.contains('dark')"
+    got = [ck.evaluate(DARK), ck.evaluate(f"(() => {{ __h = 19; followClock(); return {DARK}; }})()"),
+           ck.evaluate(f"(() => {{ document.querySelector('#tTheme').click(); __h = 22; followClock(); return [{DARK}, localStorage.getItem('cimcity-theme')]; }})()"),
+           ck.evaluate(f"(() => {{ document.querySelector('#swClock').click(); return [{DARK}, localStorage.getItem('cimcity-theme')]; }})()"), ck.evaluate('__says')]
+    if got != [False, True, [False, 'light'], [True, 'auto'], 0]: errs.append(f'auto theme [noon, 19:00, Dark mode then 22:00, clock switch, lines said]: {got}')
+    ctx.close()
     # A long list comes 200 at a time: "Show more" by keyboard reaches the rest, and the list above keeps its place.
     kb = br.new_context(viewport={'width': 1280, 'height': 800}).new_page(); kb.goto(base + '/learn/cim/'); kb.wait_for_function("typeof M === 'object' && M && document.querySelector('#side [data-t]')")
     kb.evaluate("raw => { const d = normalize(raw); DATA.windows = d; showTab('windows'); }", big_city())
