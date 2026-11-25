@@ -22,6 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      contents: read        # a job's permissions replace the workflow's: without this the PR's files are a 403 and everything runs
       pull-requests: read
     outputs:
       test: ${{ steps.files.outputs.test }}
@@ -32,7 +33,7 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           if [ -z "$PR" ]; then echo test=true >> "$GITHUB_OUTPUT"; exit 0; fi
-          files=$(gh pr diff "$PR" --name-only --repo "$GITHUB_REPOSITORY") || { echo test=true >> "$GITHUB_OUTPUT"; exit 0; }
+          files=$(gh pr diff "$PR" --name-only --repo "$GITHUB_REPOSITORY") || { echo "::warning::could not list the PR's files, so every test runs"; echo test=true >> "$GITHUB_OUTPUT"; exit 0; }
           echo "$files"
           if echo "$files" | grep -qvE '\.md$' || echo "$files" | grep -qE '^(web|tests|desktop)/|^docs/(guide|privacy|terms|live-contract)\.md$'
           then echo test=true >> "$GITHUB_OUTPUT"
