@@ -383,9 +383,10 @@ def stale_say_case(new, check, until):
     if not check('stale line: none after the host is gone, and its watch has stopped', pg.evaluate("[__lines.map(l => l[1]), WATCH === __w, !!WATCH]") == [['Win32_Service: 1 arrived, 0 left, 2 residents.', LOST], False, False]): said()
 
 
-# The Services desk (capability invoke): locked offers no call and sends none; an unlock the app refuses stays locked;
-# unlocked, a call asks first, naming the class, method and resident with the same call in PowerShell; Cancel sends nothing;
-# Call POSTs the resident's keys, and the result is shown in the interior and said once.
+# The Services desk (capability invoke): locked offers no call and sends none; an unlock the app refuses stays locked.
+# Unlocked, the page has no dialog of its own: the host asks in its own Yes/No. Choosing a method shows its parameters and
+# the same call in PowerShell; Call POSTs the resident's keys at once, the page says it is waiting for the app's dialog,
+# then shows the result, or the No (declined), and says it once.
 def services_desk_case(new, check, until):
     svc = dict(cls('Win32_Service', 'CIM_LogicalElement'), m=['StopService', 'Create'])
     sigs = {'m': [{'n': 'StopService', 'static': False, 'r': 'UInt32', 'in': [], 'out': []},
@@ -393,51 +394,55 @@ def services_desk_case(new, check, until):
     pg, h = new(overrides={'namespaces': ok(dict(NAMESPACES, capabilities=['counts', 'invoke'])),
                            'classes:root\\cimv2': ok(dict(CIMV2, classes=[svc if c['n'] == 'Win32_Service' else c for c in CIMV2['classes']])),
                            'methods': ok(sigs), 'unlock': problem('locked', 403, 'Not confirmed in the app.'),
-                           'invoke': ok({'ReturnValue': 0, 'out': {'Note': XSS}})})
+                           'invoke': ok({'ReturnValue': 0, 'out': {'Note': XSS}})}, hold={'invoke'})
     until(pg, LIVE_OK, 'desk: loaded')
     pg.evaluate(ENTER, 'Win32_Service'); until(pg, FLOORS, 'desk: two residents', arg=2)
     pg.click('#interior [data-r="0"]')
     until(pg, "document.querySelector('#interior').innerText.includes('StopService() → UInt32')", 'desk: a resident’s method signature from /api/methods')
-    check('desk: locked offers no call and says so', pg.evaluate("!document.querySelector('#interior [data-call]') && document.querySelector('#interior').innerText.includes('Locked: read-only.')"))
+    pg.click('#interior [data-pick=StopService]')
+    cmd = "Get-CimInstance -Namespace root/cimv2 -ClassName Win32_Service -Filter \"Name='Spooler'\" | Invoke-CimMethod -MethodName StopService"
+    check('desk: locked shows the PowerShell call but offers no call', pg.evaluate("!document.querySelector('#interior [data-call]') && document.querySelector('#interior').innerText.includes('Locked: read-only.')")
+          and pg.text_content('#interior .desk pre') == cmd)
     said = "document.querySelector('#liveSay').textContent.trim()"
     pg.click('#interior [data-desk="on"]')
     until(pg, said + " === 'Services desk still locked.'", 'desk: an unlock the app refuses stays locked')
     check('desk: unlock is a POST', [r['method'] for r in h.reqs if r['k'] == 'unlock'] == ['POST'])
     h.r['unlock'] = ok({'unlocked': True}); pg.click('#interior [data-desk="on"]')
-    until(pg, "!!document.querySelector('#interior [data-call=StopService]')", 'desk: unlocked offers the resident’s method, not the static one')
-    check('desk: unlocked says so plainly, focus kept', pg.evaluate("document.querySelector('#interior .in-top').innerText.includes('Services desk unlocked') && !document.querySelector('#interior [data-call=Create]') && document.activeElement.dataset.k === 'desk'"))
-    pg.click('#interior [data-call=StopService]')
-    dlg = "document.querySelector('#callDlg')"
-    check('desk: the confirmation names the class, method and resident, and the PowerShell call', pg.evaluate(dlg + ".open")
-          and pg.text_content('#callTitle') == 'Call Win32_Service.StopService on Spooler?'
-          and pg.text_content('#callCmd') == "Get-CimInstance -Namespace root/cimv2 -ClassName Win32_Service -Filter \"Name='Spooler'\" | Invoke-CimMethod -MethodName StopService"
-          and pg.evaluate("document.activeElement.id") == 'callNo')
-    pg.keyboard.press('Escape')
-    check('desk: Escape cancels, nothing is sent, the interior stays', pg.evaluate("!" + dlg + ".open && !document.querySelector('#interior').hidden") and h.count('invoke') == 0)
-    pg.click('#interior [data-call=StopService]'); pg.click('#callNo')
-    check('desk: Cancel sends nothing', h.count('invoke') == 0)
+    until(pg, "!!document.querySelector('#interior [data-call=StopService]')", 'desk: unlocked offers the chosen method')
+    check('desk: unlocked says so plainly, focus kept, no static method on a resident', pg.evaluate("document.querySelector('#interior .in-top').innerText.includes('Services desk unlocked') && !document.querySelector('#interior [data-pick=Create]') && document.activeElement.dataset.k === 'desk'"))
+    check('desk: the page has no confirmation dialog of its own', pg.evaluate("!document.querySelector('dialog#callDlg') && [...document.querySelectorAll('dialog')].every(d => !d.open)"))
     pg.evaluate("window.__lines = []; new MutationObserver(() => { const t = document.querySelector('#liveSay').textContent.trim(); if (t) __lines.push(t); }).observe(document.querySelector('#liveSay'), { childList: true, characterData: true, subtree: true })")
-    pg.click('#interior [data-call=StopService]'); pg.click('#callYes')
-    until(pg, "document.querySelector('#interior').innerText.includes('ReturnValue 0.')", 'desk: the result is shown in the interior')
+    pg.click('#interior [data-call=StopService]')
+    until(pg, "document.querySelector('#interior .desk').innerText.includes('Win32_Service.StopService on Spooler: Waiting for your answer in CimCity…')", 'desk: waiting for the app’s dialog is shown')
     inv = [r for r in h.reqs if r['k'] == 'invoke']
-    check('desk: Call POSTs the class, method and the resident’s keys', len(inv) == 1 and inv[0]['method'] == 'POST'
-          and inv[0]['q'] == {'ns': 'root\\cimv2', 'class': 'Win32_Service', 'method': 'StopService', 'key.Name': 'Spooler'})
+    check('desk: Call POSTs the class, method and the resident’s keys at once, nothing said yet', len(inv) == 1 and inv[0]['method'] == 'POST'
+          and inv[0]['q'] == {'ns': 'root\\cimv2', 'class': 'Win32_Service', 'method': 'StopService', 'key.Name': 'Spooler'} and pg.evaluate('__lines') == [])
+    pg.evaluate("document.querySelector('#interior [data-call=StopService]').click()")   # aria-disabled while it waits
+    check('desk: a second Call while waiting sends nothing', h.count('invoke') == 1)
+    h.release('invoke')
+    until(pg, "document.querySelector('#interior').innerText.includes('ReturnValue 0.')", 'desk: the result is shown in the interior')
     pg.wait_for_timeout(300)
     check('desk: the result is said once', pg.evaluate('__lines') == [f'Win32_Service.StopService on Spooler: ReturnValue 0. Note = {XSS}.'])
     check('desk: an out value is text, not markup', pg.evaluate('!window.__xss'))
-    pg.click('#interior [data-r="-1"]')
+    h.r['invoke'] = problem('declined', 403, 'You said No in CimCity’s dialog, so the method wasn’t called.')
+    pg.evaluate('__lines.length = 0'); pg.click('#interior [data-call=StopService]')
+    until(pg, "document.querySelector('#interior').innerText.includes('Win32_Service.StopService on Spooler: Not called: you said No in CimCity.')", 'desk: a No in the app’s dialog is shown')
+    pg.wait_for_timeout(300)
+    check('desk: the No is said once', pg.evaluate('__lines') == ['Win32_Service.StopService on Spooler: Not called: you said No in CimCity.'])
+    pg.click('#interior [data-r="-1"]'); pg.click('#interior [data-pick=Create]')
     until(pg, "!!document.querySelector('#interior [data-call=Create]')", 'desk: the lobby offers the static method')
-    pg.click('#interior [data-call=Create]'); pg.fill('#callParams [data-p="0"]', "it's")
-    check('desk: a static call’s PowerShell has its parameters', pg.text_content('#callCmd') == "Invoke-CimMethod -Namespace root/cimv2 -ClassName Win32_Service -MethodName Create -Arguments @{ Name = 'it''s' }")
+    pg.fill('#interior [data-arg="0"]', "it's")
+    check('desk: a static call’s PowerShell follows its parameters', pg.text_content('#interior .desk pre') == "Invoke-CimMethod -Namespace root/cimv2 -ClassName Win32_Service -MethodName Create -Arguments @{ Name = 'it''s' }")
     h.r['invoke'] = problem('locked', 403, 'The Services desk is locked. Unlock it for this session first.')
-    pg.click('#callYes')
+    pg.click('#interior [data-call=Create]')
     until(pg, "document.querySelector('#interior').innerText.includes('Couldn’t call it: The Services desk is locked.')", 'desk: a refused call is shown')
     check('desk: a refused call sent the parameter, and the page is locked again', [r['q'].get('in.Name') for r in h.reqs if r['k'] == 'invoke'][-1] == "it's"
           and pg.evaluate("LIVE.unlocked === false && document.querySelector('#interior [data-desk=on]') !== null"))
 
 
 # ConfigMgr at the Services desk (#16): RequestRefresh on a collection, a client notification from a device (safe types only,
-# to that device alone), CCM_ClientUtilities in the ClientSDK town; a method the host marks call: false has no Call.
+# chosen on its card, to that device alone), CCM_ClientUtilities in the ClientSDK town; a method the host marks call: false has
+# no Call. The page only sends the request: the host asks in its own dialog, and a No comes back as declined.
 def configmgr_desk_case(new, check, until):
     SITE, SDK = 'root\\SMS\\site_TST', 'root\\ccm\\ClientSDK'
     P = lambda *ps: [{'n': n.rstrip('!'), 't': t, 'k': n.endswith('!')} for n, t in (x.split(':') for x in ps)]
@@ -445,6 +450,7 @@ def configmgr_desk_case(new, check, until):
                                       'classes:' + ns: ok({'name': ns, 'classes': classes}), 'methods': ok({'m': sigs})}
     m = lambda n, static=False, i=(), o=(), call=True: dict({'n': n, 'static': static, 'r': 'SInt32', 'in': [{'n': a, 't': t} for a, t in i], 'out': [{'n': a, 't': t} for a, t in o]}, **({} if call else {'call': False}))
     inv = lambda h: [r for r in h.reqs if r['k'] == 'invoke']
+    has = lambda t: f"document.querySelector('#interior').innerText.includes({t!r})"
     site = host(SITE, [dict(cls('SMS_Collection', p=P('CollectionID!:String', 'Name:String')), m=['RequestRefresh', 'DeleteAllMembers']),
                        cls('SMS_R_System', p=P('ResourceId!:UInt32', 'Name:String'))],
                 [m('RequestRefresh', i=[('includesubcollections', 'Boolean')]), m('DeleteAllMembers', call=False)])
@@ -454,40 +460,39 @@ def configmgr_desk_case(new, check, until):
     until(pg, LIVE_OK, 'cm desk: loaded')
     pg.evaluate(ENTER, 'SMS_Collection'); until(pg, FLOORS, 'cm desk: a collection', arg=1)
     pg.click('#interior [data-r="0"]')
-    until(pg, "!!document.querySelector('#interior [data-call=RequestRefresh]')", 'cm desk: a collection offers RequestRefresh')
-    check('cm desk: a method off the host’s list is listed with no Call', pg.evaluate("document.querySelector('#interior').innerText.includes('DeleteAllMembers()') && !document.querySelector('#interior [data-call=DeleteAllMembers]')"))
-    pg.click('#interior [data-call=RequestRefresh]'); pg.select_option('#callParams [data-p="0"]', 'true')
-    check('cm desk: RequestRefresh names the collection, with the PowerShell call', pg.text_content('#callTitle') == 'Call SMS_Collection.RequestRefresh on LAB00014?'
-          and pg.text_content('#callCmd') == "Get-CimInstance -Namespace root/SMS/site_TST -ClassName SMS_Collection -Filter \"CollectionID='LAB00014'\" | Invoke-CimMethod -MethodName RequestRefresh -Arguments @{ includesubcollections = $true }")
-    pg.click('#callYes')
-    until(pg, "document.querySelector('#interior').innerText.includes('ReturnValue 0.')", 'cm desk: the refresh result is shown')
+    until(pg, "!!document.querySelector('#interior [data-pick=DeleteAllMembers]')", 'cm desk: a collection lists its methods')
+    pg.click('#interior [data-pick=DeleteAllMembers]')
+    check('cm desk: a method off the host’s list has no Call, and says why', pg.evaluate("!document.querySelector('#interior [data-call]')") and pg.evaluate(has('CimCity doesn’t call this method in Configuration Manager.')))
+    pg.click('#interior [data-pick=RequestRefresh]'); pg.select_option('#interior [data-arg="0"]', 'true')
+    check('cm desk: RequestRefresh shows its PowerShell call', pg.text_content('#interior .desk pre') == "Get-CimInstance -Namespace root/SMS/site_TST -ClassName SMS_Collection -Filter \"CollectionID='LAB00014'\" | Invoke-CimMethod -MethodName RequestRefresh -Arguments @{ includesubcollections = $true }")
+    pg.click('#interior [data-call=RequestRefresh]')
+    until(pg, has('SMS_Collection.RequestRefresh on LAB00014: ReturnValue 0.'), 'cm desk: the refresh result is shown')
     check('cm desk: RequestRefresh POSTs the collection’s key', inv(h)[-1]['q'] == {'ns': SITE, 'class': 'SMS_Collection', 'method': 'RequestRefresh', 'key.CollectionID': 'LAB00014', 'in.includesubcollections': 'true'})
     pg.click('#inBack'); pg.evaluate(ENTER, 'SMS_R_System'); until(pg, FLOORS, 'cm desk: a device', arg=1)
     pg.click('#interior [data-r="0"]')
     until(pg, "!!document.querySelector('#interior [data-notify]')", 'cm desk: a device offers a client notification')
+    check('cm desk: only the safe types, machine policy first', pg.eval_on_selector_all('#interior [data-ntype] option', 'os => os.map(o => o.value)') == ['8', '9', '10', '11', '12']
+          and pg.input_value('#interior [data-ntype]') == '8' and pg.evaluate(has('sent to ResourceID 16777219 only')))
     pg.click('#interior [data-notify]')
-    check('cm desk: the notification names the device, only the safe types', pg.text_content('#callTitle') == 'Call SMS_ClientOperation.InitiateClientOperation on PC0001 (ResourceId 16777219)?'
-          and pg.eval_on_selector_all('#callParams option', 'os => os.map(o => o.value)') == ['8', '9', '10', '11', '12'])
-    pg.select_option('#callParams [data-p="0"]', '12')
-    check('cm desk: the notification’s PowerShell call', pg.text_content('#callCmd') == "Invoke-CimMethod -Namespace root/SMS/site_TST -ClassName SMS_ClientOperation -MethodName InitiateClientOperation -Arguments @{ TargetCollectionID = 'SMS00001'; TargetResourceIDs = [uint32[]]@(16777219); Type = 12 }")
-    pg.keyboard.press('Escape')
-    check('cm desk: Escape sends no notification', len(inv(h)) == 1)
-    pg.click('#interior [data-notify]'); pg.click('#callYes')
-    until(pg, "document.querySelector('#interior').innerText.includes('ReturnValue 0. OperationID = 16777300.')", 'cm desk: the notification result is shown on the device')
+    until(pg, has('SMS_ClientOperation.InitiateClientOperation on PC0001 (ResourceId 16777219): ReturnValue 0. OperationID = 16777300.'), 'cm desk: the notification result is shown on the device')
     check('cm desk: the notification POSTs to that device alone, machine policy by default', inv(h)[-1]['q'] == {'ns': SITE, 'class': 'SMS_ClientOperation', 'method': 'InitiateClientOperation',
           'in.TargetCollectionID': 'SMS00001', 'in.TargetResourceIDs': '16777219', 'in.Type': '8'})
+    h.r['invoke'] = problem('declined', 403, 'You said No in CimCity’s dialog, so the method wasn’t called.')
+    pg.select_option('#interior [data-ntype]', '12'); pg.click('#interior [data-notify]')
+    until(pg, has('(ResourceId 16777219): Not called: you said No in CimCity.'), 'cm desk: a No in the app’s dialog is shown')
+    check('cm desk: the chosen type is sent', inv(h)[-1]['q']['in.Type'] == '12' and len(inv(h)) == 3)
     pg, h = new(overrides=dict(host(SDK, [dict(cls('CCM_ClientUtilities', p=[]), m=['DetermineIfRebootPending', 'RestartComputer'])],
                                     [m('DetermineIfRebootPending', static=True, o=[('RebootPending', 'Boolean')]), m('RestartComputer', static=True, call=False)]),
                                CCM_ClientUtilities=ok({'c': 0, 'cx': False, 'i': []}), invoke=ok({'ReturnValue': 0, 'out': {'RebootPending': False}})))
     until(pg, LIVE_OK, 'cm desk: ClientSDK loaded')
     pg.evaluate(ENTER, 'CCM_ClientUtilities')
-    until(pg, "!!document.querySelector('#interior [data-call=DetermineIfRebootPending]')", 'cm desk: the ClientSDK lobby offers DetermineIfRebootPending')
-    check('cm desk: no Call for RestartComputer', pg.evaluate("document.querySelector('#interior').innerText.includes('RestartComputer()') && !document.querySelector('#interior [data-call=RestartComputer]')"))
+    until(pg, "!!document.querySelector('#interior [data-pick=RestartComputer]')", 'cm desk: the ClientSDK lobby lists its methods')
+    pg.click('#interior [data-pick=RestartComputer]')
+    check('cm desk: no Call for RestartComputer', pg.evaluate("!document.querySelector('#interior [data-call]')"))
+    pg.click('#interior [data-pick=DetermineIfRebootPending]')
+    check('cm desk: DetermineIfRebootPending shows its PowerShell call', pg.text_content('#interior .desk pre') == 'Invoke-CimMethod -Namespace root/ccm/ClientSDK -ClassName CCM_ClientUtilities -MethodName DetermineIfRebootPending')
     pg.click('#interior [data-call=DetermineIfRebootPending]')
-    check('cm desk: the ClientSDK call names it', pg.text_content('#callTitle') == 'Call CCM_ClientUtilities.DetermineIfRebootPending?'
-          and pg.text_content('#callCmd') == 'Invoke-CimMethod -Namespace root/ccm/ClientSDK -ClassName CCM_ClientUtilities -MethodName DetermineIfRebootPending')
-    pg.click('#callYes')
-    until(pg, "document.querySelector('#interior').innerText.includes('ReturnValue 0. RebootPending = false.')", 'cm desk: the reboot-pending answer is shown')
+    until(pg, has('ReturnValue 0. RebootPending = false.'), 'cm desk: the reboot-pending answer is shown')
     check('cm desk: the ClientSDK call POSTs no key', inv(h)[-1]['q'] == {'ns': SDK, 'class': 'CCM_ClientUtilities', 'method': 'DetermineIfRebootPending'})
 
 

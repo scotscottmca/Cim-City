@@ -393,15 +393,6 @@ try { if (localStorage.getItem('cimcity-theme') === 'light') { document.body.cla
     <div class="row"><button class="btn small" id="animSystem" type="button" hidden>Use the Windows setting for animation</button></div>
   </div>
 </dialog>
-<dialog id="callDlg" aria-labelledby="callTitle" aria-describedby="callWarn">
-  <div class="dlg">
-    <h2 id="callTitle" class="mono" style="font-size:20px;overflow-wrap:anywhere"></h2>
-    <p id="callWarn" style="margin:0">This calls the method on this machine now. It can change it, and it may not be undone.</p>
-    <div id="callParams" style="display:flex;flex-direction:column;gap:8px"></div>
-    <div><span class="kicker">The same in PowerShell</span><pre class="code" id="callCmd" style="margin-top:6px"></pre></div>
-    <div class="row"><button class="btn" id="callNo" type="button">Cancel</button><button class="btn primary" id="callYes" type="button">Call</button></div>
-  </div>
-</dialog>
 <dialog id="dataDlg" aria-labelledby="dataTitle">
   <div class="dlg">
     <div class="row" style="justify-content:space-between">
@@ -3035,11 +3026,12 @@ inEl.addEventListener('click', e => {
   else if (t.dataset.ride != null) { const x = nowIn()[inRes], got = fullResident(inB, x), inst = got && got.i ? { ...x, ...got.i } : x; ride(ridesOf(inB, inst)[+t.dataset.ride], `${inB.c.n} ${keyOf(inB.c, inst).val}`); }
   else if (t.dataset.cl != null) showCl(t, t.getAttribute('aria-expanded') !== 'true');   // per value: kept across the program's renders of that resident, never remembered
   else if (t.dataset.desk) deskLock(t.dataset.desk === 'on');
-  else if (t.hasAttribute('data-notify')) notifyAsk(inB, nowIn()[inRes]);
-  else if (t.dataset.call != null) callAsk(inB, inRes >= 0 ? nowIn()[inRes] : null, t.dataset.call);
+  else if (t.dataset.pick != null) { inB.c.pick = inB.c.pick === t.dataset.pick ? null : t.dataset.pick; openInterior(inB, inRes); }
+  else if (t.hasAttribute('data-notify')) deskNotify(inB, nowIn()[inRes]);
+  else if (t.dataset.call != null) deskCall(inB, inRes >= 0 ? nowIn()[inRes] : null, t.dataset.call);
 });
 // Escape in a text field belongs to the field (it closes the search suggestions): the selection stays.
-addEventListener('keydown', e => { if (e.key !== 'Escape' || e.target.closest?.('input, dialog')) return; if (!inEl.hidden) closeInterior();
+addEventListener('keydown', e => { if (e.key !== 'Escape' || e.target.closest?.('input')) return; if (!inEl.hidden) closeInterior();
   // The open phone menu is the top-most thing then: Escape closes it and nothing else, and focus goes to its button.
   else if ($('#toggles').classList.contains('open') && $('#menuBtn').getClientRects().length) { closeMenu(); $('#menuBtn').focus(); }
   // Back at the towns list: focus that was in the panel goes to its first town, never to the top of the page.
@@ -3678,9 +3670,10 @@ function fullResident(b, inst) {
 }
 // ---------- the Services desk: call a method (capability invoke) ----------
 // Locked (read-only) until unlocked for this run of the app: the host asks in its own dialog, keeps it in memory only, and
-// refuses /api/invoke while locked. Every call asks first here, naming the class, method and resident, with the same call in
-// PowerShell. Signatures come from the class definition (/api/methods), once per building. Static methods are called from the
-// lobby, a resident's own methods from its floor. Only String, integer and Boolean parameters can be sent, as the host takes.
+// refuses /api/invoke while locked. Every call is asked again by the host, in its own Yes/No naming the namespace, class, method,
+// resident and parameters: the page only sends the request and waits. Signatures come from the class definition (/api/methods),
+// once per building. Static methods are called from the lobby, a resident's own methods from its floor. Choose a method to see
+// its parameters and the same call in PowerShell. Only String, integer and Boolean parameters can be sent, as the host takes.
 const SENDABLE = /^(String|Boolean|[SU]Int\d+)$/;
 function deskSigs(b) {
   const c = b.c;
@@ -3696,26 +3689,43 @@ function deskSigs(b) {
 const sigText = m => `${m.n}(${m.in.map(p => `${p.t} ${p.n}`).join(', ')})${m.r ? ' → ' + m.r : ''}${m.out.length ? `; out ${m.out.map(p => `${p.t} ${p.n}`).join(', ')}` : ''}`;
 // The resident as the host names it: every key property, from the list (a key is never cut there).
 const deskKeys = (c, inst) => { const keys = c.p.filter(p => p.k); return keys.length && keys.every(p => /^(String|Boolean|DateTime|[SU]Int\d+)$/.test(p.t) && propOf(inst, p.n) != null) ? keys : null; };
+// The parameters typed for a method (c.args, kept across renders): [declaration, text], only the ones filled in.
+const deskArgs = (c, m) => m.in.map((p, k) => [p, (c.args || {})[m.n + '|' + k] ?? '']).filter(([p, v]) => v !== '' && SENDABLE.test(p.t));
+// The same call in PowerShell: the resident by its keys, piped to Invoke-CimMethod. For reading; the host shows its own.
+function deskCmd(b, inst, m) {
+  const c = b.c, ns = b.d.ns.name.replace(/\\/g, '/'), ps = v => `'${v.replace(/'/g, "''")}'`, keys = inst ? deskKeys(c, inst) || [] : [];
+  const args = deskArgs(c, m).map(([p, v]) => `${p.n} = ${p.t === 'String' ? ps(v) : p.t === 'Boolean' ? (v === 'true' ? '$true' : '$false') : v}`);
+  const filter = keys.map(p => `${p.n}='${String(propOf(inst, p.n)).replace(/\\/g, '\\\\').replace(/'/g, "''")}'`).join(' AND ').replace(/[`$"]/g, '`$&');
+  return (keys.length ? `Get-CimInstance -Namespace ${ns} -ClassName ${c.n} -Filter "${filter}" | Invoke-CimMethod` : `Invoke-CimMethod -Namespace ${ns} -ClassName ${c.n}`)
+    + ` -MethodName ${m.n}` + (args.length ? ` -Arguments @{ ${args.join('; ')} }` : '');
+}
 // A device in the site city sends a client notification to itself alone: SMS_ClientOperation.InitiateClientOperation with
 // All Systems (SMS00001) as the collection and its ResourceID as the one target, of a safe type only (the host refuses others).
-const NOTIFY = { n: 'InitiateClientOperation', static: true, r: 'SInt32', in: [{ n: 'Type', t: 'UInt32' }], out: [{ n: 'OperationID', t: 'UInt32' }] };
 const NOTIFY_TYPES = [[8, 'Machine policy retrieval'], [9, 'User policy retrieval'], [10, 'Discovery data collection'], [11, 'Software inventory'], [12, 'Hardware inventory']];
 const deviceKey = b => isSite(b.d.ns.name) && b.c.n === 'SMS_R_System' && b.c.p.find(p => p.k && /^ResourceId$/i.test(p.n));
 function deskCard(b, inst) {
-  const dev = inst && deviceKey(b), id = dev && propOf(inst, dev.n);
-  const notify = id == null ? '' : LIVE.unlocked ? `<p style="margin:0">Client notification to this device. <button class="btn small" data-notify data-k="notify|${esc(rkey(b.c, inst))}">Send a client notification</button></p>`
-    : '<p class="muted" style="margin:0">Unlocked, this device can be sent a client notification.</p>';
+  const dev = inst && deviceKey(b), id = dev && propOf(inst, dev.n), fld = 'border:1px solid var(--edge);background:var(--field);color:var(--text);border-radius:10px;padding:8px 10px;font:inherit';
+  const notify = id == null ? '' : `<div style="display:flex;flex-direction:column;gap:8px"><span class="kicker">Client notification to this device</span><label style="display:flex;flex-direction:column;gap:4px"><span class="muted" style="font-size:12px">Type: sent to ResourceID ${esc(id)} only, through All Systems (SMS00001)</span><select data-ntype data-k="ntype|${esc(rkey(b.c, inst))}" style="${fld}">${NOTIFY_TYPES.map(([v, t]) => `<option value="${v}"${(b.c.ntype || 8) === v ? ' selected' : ''}>${v}: ${esc(t)}</option>`).join('')}</select></label>`
+    + (LIVE.unlocked ? `<div class="row"><button class="btn primary" data-notify data-k="notify|${esc(rkey(b.c, inst))}"${b.c.call && b.c.call.busy ? ' aria-disabled="true"' : ''}>Send a client notification</button></div>` : '') + '</div>';
   if (!b.c.m.length && !dev) return '<div class="card"><h2>Services desk <span class="muted" style="font-size:13px;font-weight:400">methods</span></h2><p class="muted" style="margin:0">No methods.</p></div>';
   const c = b.c, on = LIVE.unlocked, s = c.m.length ? deskSigs(b) : { m: [] }, rk = inst ? esc(rkey(c, inst)) : '';
-  const ms = s.m ? s.m.filter(m => m.static === !inst) : [], keys = inst && deskKeys(c, inst);
-  const state = on ? `<p style="margin:0"><b>Unlocked for this session.</b> A call changes this machine. <button class="btn small" data-desk="off" data-k="desk">Lock</button></p>`
+  const ms = s.m ? s.m.filter(m => m.static === !inst) : [], keys = inst && deskKeys(c, inst), pick = ms.find(m => m.n === c.pick);
+  const state = on ? `<p style="margin:0"><b>Unlocked for this session.</b> A call changes this machine; CimCity asks you first, every time. <button class="btn small" data-desk="off" data-k="desk">Lock</button></p>`
     : `<p style="margin:0">Locked: read-only. <button class="btn small" data-desk="on" data-k="desk">Unlock for this session</button></p>`;
   const list = s.busy ? '<p class="muted" style="margin:0">Reading the methods…</p>' : !s.m ? `<div class="row">${c.m.map(x => `<span class="chip mono">${esc(x)}()</span>`).join('')}</div>`
-    : ms.length ? `<ul class="list" style="display:flex;flex-direction:column;gap:6px">${ms.map(m => `<li><span class="mono" style="overflow-wrap:anywhere">${esc(sigText(m))}</span>${on && m.call !== false && (!inst || keys) ? ` <button class="btn small" data-call="${esc(m.n)}" data-k="call|${rk}|${esc(m.n)}">Call ${esc(m.n)}</button>` : ''}</li>`).join('')}</ul>`
+    : ms.length ? `<ul class="list" style="display:flex;flex-direction:column;gap:6px">${ms.map(m => `<li><button class="linkish mono" style="overflow-wrap:anywhere;text-align:left" data-pick="${esc(m.n)}" data-k="pick|${rk}|${esc(m.n)}" aria-expanded="${m === pick}">${esc(sigText(m))}</button></li>`).join('')}</ul>`
     : !c.m.length ? '' : `<p class="muted" style="margin:0">${inst ? 'No methods of a resident: this class has only static ones, in the lobby.' : 'No static methods. Open a resident to call its methods.'}</p>`;
+  const val = k => esc((c.args || {})[pick.n + '|' + k] ?? '');
+  const form = !pick ? '' : `<div style="display:flex;flex-direction:column;gap:8px"><span class="kicker">${esc(pick.n)}</span>${pick.in.map((p, k) => SENDABLE.test(p.t)
+      ? `<label style="display:flex;flex-direction:column;gap:4px"><span><span class="mono">${esc(p.n)}</span> <span class="muted" style="font-size:12px">${esc(p.t)}, optional</span></span>`
+        + (p.t === 'Boolean' ? `<select data-arg="${k}" data-k="arg|${rk}|${esc(pick.n)}|${k}" style="${fld}">${['', 'true', 'false'].map(o => `<option value="${o}"${val(k) === o ? ' selected' : ''}>${o || '(not sent)'}</option>`).join('')}</select>`
+          : `<input data-arg="${k}" data-k="arg|${rk}|${esc(pick.n)}|${k}" value="${val(k)}" class="mono" autocomplete="off" spellcheck="false" style="${fld}"${p.t === 'String' ? '' : ' inputmode="numeric"'}>`) + '</label>'
+      : `<p class="muted" style="margin:0"><span class="mono">${esc(p.n)}</span> (${esc(p.t)}) can’t be sent from here, so it isn’t.</p>`).join('')}
+    <div><span class="kicker">The same in PowerShell</span><pre class="code" style="margin-top:6px">${esc(deskCmd(b, inst, pick))}</pre></div>
+    ${pick.call === false ? '<p class="muted" style="margin:0">CimCity doesn’t call this method in Configuration Manager.</p>' : ''}${on && pick.call !== false && (!inst || keys) ? `<div class="row"><button class="btn primary" data-call="${esc(pick.n)}" data-k="call|${rk}|${esc(pick.n)}"${c.call && c.call.busy ? ' aria-disabled="true"' : ''}>Call ${esc(pick.n)}</button></div>` : ''}</div>`;
   const call = c.call ? `<p style="margin:0"${c.call.busy ? ' class="muted"' : ''}><span class="mono">${esc(c.call.label)}</span>: ${esc(c.call.text)}</p>` : '';
-  return `<div class="card"><h2>Services desk <span class="muted" style="font-size:13px;font-weight:400">${inst ? 'this resident’s methods' : 'static methods'}</span></h2>
-    <div style="display:flex;flex-direction:column;gap:8px">${state}${list}${notify}${inst && !keys && on ? '<p class="muted" style="margin:0">This resident can’t be named by its keys, so its methods can’t be called here.</p>' : ''}${call}</div></div>`;
+  return `<div class="card desk"><h2>Services desk <span class="muted" style="font-size:13px;font-weight:400">${inst ? 'this resident’s methods' : 'static methods'}</span></h2>
+    <div style="display:flex;flex-direction:column;gap:8px">${state}${list}${notify}${inst && !keys && on ? '<p class="muted" style="margin:0">This resident can’t be named by its keys, so its methods can’t be called here.</p>' : ''}${form}${call}</div></div>`;
 }
 async function deskLock(on) {
   const b = inB;
@@ -3724,51 +3734,33 @@ async function deskLock(on) {
   if (!inEl.hidden && inB === b) openInterior(b, inRes);
   say(LIVE.unlocked ? 'Services desk unlocked for this session. A call changes this machine.' : on ? 'Services desk still locked.' : 'Services desk locked: read-only.');
 }
-const cdlg = $('#callDlg');
-let calling = null;
-function callAsk(b, inst, name) {
+// A parameter typed: kept for the method, and the PowerShell line follows it in place (no render while typing).
+inEl.addEventListener('input', e => {
+  const t = e.target; if (t.dataset.arg == null || !inB || !inB.c.pick) return;
+  const c = inB.c, m = (c.sig && c.sig.m || []).find(x => x.n === c.pick); if (!m) return;
+  (c.args = c.args || {})[m.n + '|' + t.dataset.arg] = t.value;
+  const pre = t.closest('.desk')?.querySelector('pre'); if (pre) pre.textContent = deskCmd(inB, inRes >= 0 ? nowIn()[inRes] : null, m);
+});
+// Call: the request goes, and the host asks the user in its own dialog. The page waits, then shows and says the answer once.
+async function deskCall(b, inst, name) {
   const c = b.c, m = (c.sig && c.sig.m || []).find(x => x.n === name), keys = inst ? deskKeys(c, inst) : [];
-  if (!m || m.call === false || !keys || !LIVE.unlocked) return;
-  const who = inst ? keys.map(p => String(propOf(inst, p.n))).join(' / ') : '';
-  callOpen({ b, m, keys: keys.map(p => [p.n, String(propOf(inst, p.n))]), label: `${c.n}.${m.n}${inst ? ' on ' + who : ''}` });
+  if (!m || m.call === false || !keys || !LIVE.unlocked || (c.call && c.call.busy)) return;
+  const label = `${c.n}.${m.n}${inst ? ' on ' + keys.map(p => String(propOf(inst, p.n))).join(' / ') : ''}`;
+  const q = `/api/invoke?ns=${encodeURIComponent(b.d.ns.name)}&class=${encodeURIComponent(c.n)}&method=${encodeURIComponent(m.n)}`
+    + keys.map(p => `&key.${encodeURIComponent(p.n)}=${encodeURIComponent(propOf(inst, p.n))}`).join('') + deskArgs(c, m).map(([p, v]) => `&in.${encodeURIComponent(p.n)}=${encodeURIComponent(v)}`).join('');
+  deskSend(b, label, q);
 }
-// A client notification from a device: the device named by its Name and ResourceID, the type chosen from NOTIFY_TYPES only.
-function notifyAsk(b, inst) {
-  const dev = deviceKey(b), id = dev && propOf(inst, dev.n);
-  if (id == null || !LIVE.unlocked) return;
-  callOpen({ b, m: NOTIFY, keys: [], cls: 'SMS_ClientOperation', fixed: [[{ n: 'TargetCollectionID', t: 'String' }, 'SMS00001'], [{ n: 'TargetResourceIDs', t: 'UInt32Array' }, String(id)]],
-    label: `SMS_ClientOperation.InitiateClientOperation on ${propOf(inst, 'Name') ?? 'device'} (${dev.n} ${id})` });
+// A client notification from a device: the type chosen on its card (c.ntype, machine policy by default), that device alone.
+function deskNotify(b, inst) {
+  const c = b.c, dev = deviceKey(b), id = dev && propOf(inst, dev.n);
+  if (id == null || !LIVE.unlocked || (c.call && c.call.busy)) return;
+  deskSend(b, `SMS_ClientOperation.InitiateClientOperation on ${propOf(inst, 'Name') ?? 'device'} (${dev.n} ${id})`, `/api/invoke?ns=${encodeURIComponent(b.d.ns.name)}&class=SMS_ClientOperation&method=InitiateClientOperation`
+    + `&in.TargetCollectionID=SMS00001&in.TargetResourceIDs=${encodeURIComponent(id)}&in.Type=${c.ntype || 8}`);
 }
-function callOpen(x) {
-  const m = x.m;
-  calling = x;
-  $('#callTitle').textContent = `Call ${calling.label}?`;
-  const fld = 'border:1px solid var(--edge);background:var(--field);color:var(--text);border-radius:10px;padding:8px 10px;font:inherit';
-  $('#callParams').innerHTML = x.fixed ? `<label style="display:flex;flex-direction:column;gap:4px"><span><span class="mono">Type</span> <span class="muted" style="font-size:12px">the notification, to this device only, in All Systems (SMS00001)</span></span><select data-p="0" style="${fld}">${NOTIFY_TYPES.map(([v, t]) => `<option value="${v}">${v}: ${esc(t)}</option>`).join('')}</select></label>`
-    : m.in.length ? m.in.map((p, k) => SENDABLE.test(p.t) ? `<label style="display:flex;flex-direction:column;gap:4px"><span><span class="mono">${esc(p.n)}</span> <span class="muted" style="font-size:12px">${esc(p.t)}, optional</span></span>`
-      + (p.t === 'Boolean' ? `<select data-p="${k}" style="${fld}"><option value="">(not sent)</option><option>true</option><option>false</option></select>` : `<input data-p="${k}" class="mono" autocomplete="off" spellcheck="false" style="${fld}"${p.t === 'String' ? '' : ' inputmode="numeric"'}>`) + '</label>'
-      : `<p class="muted" style="margin:0"><span class="mono">${esc(p.n)}</span> (${esc(p.t)}) can’t be sent from here, so it isn’t.</p>`).join('') : '<p class="muted" style="margin:0">No parameters.</p>';
-  callCmd(); cdlg.showModal(); liveInto(cdlg); $('#callNo').focus();
-}
-const callArgs = () => [...calling.fixed || [], ...[...cdlg.querySelectorAll('[data-p]')].filter(n => n.value !== '').map(n => [calling.m.in[+n.dataset.p], n.value])];
-// The same call in PowerShell: the resident by the same filter as "Visit this resident", piped to Invoke-CimMethod.
-function callCmd() {
-  const { b, m, keys } = calling, cls = calling.cls || b.c.n, ns = b.d.ns.name.replace(/\\/g, '/'), ps = v => `'${v.replace(/'/g, "''")}'`;
-  const args = callArgs().map(([p, v]) => `${p.n} = ${p.t === 'String' ? ps(v) : p.t === 'Boolean' ? (v === 'true' ? '$true' : '$false') : p.t === 'UInt32Array' ? `[uint32[]]@(${v})` : v}`);
-  const filter = keys.map(([k, v]) => `${k}='${v.replace(/\\/g, '\\\\').replace(/'/g, "''")}'`).join(' AND ').replace(/[`$"]/g, '`$&');
-  $('#callCmd').textContent = (keys.length ? `Get-CimInstance -Namespace ${ns} -ClassName ${cls} -Filter "${filter}" | Invoke-CimMethod` : `Invoke-CimMethod -Namespace ${ns} -ClassName ${cls}`)
-    + ` -MethodName ${m.n}` + (args.length ? ` -Arguments @{ ${args.join('; ')} }` : '');
-}
-$('#callParams').addEventListener('input', callCmd);
-$('#callNo').addEventListener('click', () => cdlg.close());
-cdlg.addEventListener('close', () => { if (cdlg.contains($('#liveSay'))) liveBack(); });
-$('#callYes').addEventListener('click', async () => {
-  const x = calling, c = x && x.b.c; if (!x) return;
-  const q = `/api/invoke?ns=${encodeURIComponent(x.b.d.ns.name)}&class=${encodeURIComponent(x.cls || c.n)}&method=${encodeURIComponent(x.m.n)}`
-    + x.keys.map(([k, v]) => `&key.${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('') + callArgs().map(([p, v]) => `&in.${encodeURIComponent(p.n)}=${encodeURIComponent(v)}`).join('');
-  calling = null; cdlg.close(); liveBack();
-  const s = LIVE.session, again = () => { if (LIVE && LIVE.session === s && !inEl.hidden && inB === x.b) openInterior(x.b, inRes); };
-  c.call = { label: x.label, busy: true, text: 'calling…' }; again();
+inEl.addEventListener('input', e => { if (e.target.dataset.ntype != null && inB) inB.c.ntype = +e.target.value; });
+async function deskSend(b, label, q) {
+  const c = b.c, s = LIVE.session, again = () => { if (LIVE && LIVE.session === s && !inEl.hidden && inB === b) openInterior(b, inRes); };
+  c.call = { label, busy: true, text: 'Waiting for your answer in CimCity…' }; again();
   let text;
   try {
     const r = await api(q, true), out = Object.entries(r && r.out || {});
@@ -3777,12 +3769,12 @@ $('#callYes').addEventListener('click', async () => {
     if (e.code === 'gone') return hostGone();
     if (e.code === 'locked') LIVE.unlocked = false;
     const why = problemText(e, c.ns) || e.detail || e.code || 'failed';
-    text = `Couldn’t call it: ${why}${/[.!?]$/.test(why) ? '' : '.'}`;
+    text = e.code === 'declined' ? 'Not called: you said No in CimCity.' : `Couldn’t call it: ${why}${/[.!?]$/.test(why) ? '' : '.'}`;
   }
   if (!LIVE || LIVE.session !== s) return;
-  c.call = { label: x.label, text }; again();
-  say(`${x.label}: ${text}`);
-});
+  c.call = { label, text }; again();
+  say(`${label}: ${text}`);
+}
 // Show more residents: the next page of the open building, or of the ride that led here.
 async function moreResidents() {
   const b = inB, c = b.c, rd = RIDE, list = rd || c, s = LIVE && LIVE.session;
