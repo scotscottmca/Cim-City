@@ -481,6 +481,7 @@ const LINE_COLORS = [RED, '#2FA897', '#E8A33D', '#6F9BE0', '#B07AE0', '#D9608F',
 const DISTRICTS = {
   'root\\cimv2': 'Downtown', 'root\\standardcimv2': 'Financial District', 'root\\wmi': 'Industrial Zone',
   'root\\microsoft\\windows\\storage': 'Storage Suburbs', 'root\\ccm\\clientsdk': 'The Port', 'root\\ccm': 'The Port',
+  'root\\ccm\\policy\\machine\\actualconfig': 'Policy Wharf', 'root\\ccm\\invagt': 'Inventory Docks',
   'root\\dcim\\sysman': 'Vendor Heights', 'root\\hp\\instrumentedbios': 'Vendor Heights (HP)', 'root\\securitycenter2': 'Security Quarter',
   'root\\cimv2\\security\\microsofttpm': 'TPM Vault', 'root\\sms': 'Provider Gate', 'root\\microsoft\\windows\\defender': 'Defender Barracks'
 };
@@ -3690,9 +3691,20 @@ function builtFrom(b) {
   while (q.length) { const c = q.shift(), x = M.by.get(b.d.ns.name + '|' + c.n); if (x && readable(c)) out.push(x); q.push(...c.kids); }
   return out;
 }
+// A ConfigMgr client object to its site object, in the live ConfigMgr city: the site's CI_UniqueID is an application's
+// Id and Revision (ScopeId_x/Application_y/3), an update's UpdateID. The building is found when the ride sets off.
+const SITE_TWIN = { CCM_Application: ['SMS_Application', i => propOf(i, 'Id') && propOf(i, 'Revision') != null ? propOf(i, 'Id') + '/' + propOf(i, 'Revision') : null],
+  CCM_SoftwareUpdate: ['SMS_SoftwareUpdate', i => propOf(i, 'UpdateID')] };
+function siteTwin(b, inst) {
+  const tw = Object.hasOwn(SITE_TWIN, b.c.n) && /^root\\ccm\\/i.test(b.d.ns.name) && DATA.configmgr && DATA.configmgr.live && SITE_TWIN[b.c.n], v = tw && tw[1](inst);
+  const ns = v && DATA.configmgr.namespaces.find(n => isSite(n.name) && n.classes.some(c => c.n === tw[0]));
+  return ns ? [{ type: 'highway', label: `CI_UniqueID to ${tw[0]} in the site`, to: [], tab: 'configmgr', key: ns.name + '|' + tw[0], prop: 'CI_UniqueID', value: String(v) }] : [];
+}
 function ridesOf(b, inst) {
   const owners = M.owners.get(b.d.ns.name), out = [];
-  if (!owners || !liveCap('filter')) return out;
+  if (!liveCap('filter')) return out;
+  out.push(...siteTwin(b, inst));
+  if (!owners) return out;
   const keys = b.c.p.filter(p => p.k && !p.r), filled = v => v != null && v !== '';
   for (const p of b.c.p) {
     if (p.r || (keys.length === 1 && p.k)) continue;   // its own ID leads back here
@@ -3711,6 +3723,12 @@ function ridesOf(b, inst) {
 let RIDE = null;   // { r, from, b, prop, value, rows, c, cx, busy, err }: the open building shows these residents
 const rideUrl = (b, r) => `${instQ(b)}&prop=${encodeURIComponent(r.prop)}&value=${encodeURIComponent(r.value)}`;
 async function ride(r, from) {
+  if (r.tab) {   // to the other city (a client object to its site object): its map is built when its tab opens
+    if (tab !== r.tab) showTab(r.tab);
+    const T = M.by.get(r.key);
+    if (!T) return toast(`No building called ${r.key.split('|')[1]} in this city.`);
+    r = { ...r, to: [T] };
+  }
   const s = LIVE && LIVE.session, me = { r, from, b: r.to[0], prop: r.prop, value: r.value, rows: [], c: 0, cx: false, busy: true, err: null };
   const show = quiet => { openInterior(me.b); selectBuilding(me.b, quiet); fitBuilding(me.b); inEl.scrollTop = 0; };
   const mine = () => RIDE === me && LIVE && LIVE.session === s;

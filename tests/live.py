@@ -1257,6 +1257,7 @@ def main():
         pg, h = new(overrides=BOTH)
         until(pg, live_ok, 'both cities: loaded')
         check('both cities: opens on Windows CIM, live', pg.evaluate("tab === 'windows' && D.live && M.blds.some(b => b.c.n === 'Win32_Process')"))
+        check('no client: no root\\ccm town and nothing said about it', pg.evaluate("!M.towns.some(t => /ccm/i.test(t.ns.name))") and 'ccm' not in text(pg, 'body').lower())
         pg.click('[data-tab=configmgr]'); pg.wait_for_timeout(300)
         check('both cities: ConfigMgr tab is live too', chip(pg) == 'Live: TESTPC' and pg.evaluate("D.live && D.namespaces.length === 1 && M.blds.some(b => b.c.n === 'SMS_Collection')"))
         pg.evaluate('TRAFFIC_MS = 150'); pg.click('#tTraffic')
@@ -1447,6 +1448,44 @@ def main():
         pg.evaluate('TRAFFIC_MS = 150'); pg.click('#tTraffic')
         until(pg, "() => band(M.blds.find(b => b.c.n === 'SMS_SoftwareUpdate').heat) === 2", 'site traffic: <namespace>|SMS_SoftwareUpdate makes the building glow')
         pg.click('#tTraffic')
+
+        # --- the ConfigMgr client (root\ccm) in the Windows city, its objects riding to their site objects in the ConfigMgr city ---
+        SDK, INV = 'root\\ccm\\ClientSDK', 'root\\ccm\\InvAgt'
+        APP = {'Id': 'ScopeId_T/Application_1', 'Revision': 3, 'IsMachineTarget': True, 'Name': 'Chrome'}
+        UPD = {'UpdateID': '6db7765f-39b2-4e24-b5aa-b05fd3c23f3b', 'ArticleID': '5000001', 'Name': 'KB5000001'}
+        CLIENT = dict(CM8, **{
+            'namespaces': ok(dict(NAMESPACES, capabilities=['counts', 'filter'], namespaces=[{'name': SDK}, {'name': INV}, {'name': SITE}])),
+            'classes:' + SDK: ok({'name': SDK, 'classes': [cls('CCM_Application', p=P('Id!:String', 'Revision!:UInt32', 'IsMachineTarget!:Boolean', 'Name:String')),
+                                                           cls('CCM_SoftwareUpdate', p=P('UpdateID!:String', 'ArticleID:String', 'Name:String'))]}),
+            'classes:' + INV: ok({'name': INV, 'classes': [cls('InventoryActionStatus', p=P('InventoryActionID!:String'))]}),
+            'CCM_Application': ok({'c': 1, 'cx': False, 'i': [APP]}), 'CCM_SoftwareUpdate': ok({'c': 1, 'cx': False, 'i': [UPD]}),
+            'InventoryActionStatus': problem('denied', 403, 'Access denied'),
+            'where:SMS_Application:CI_UniqueID=ScopeId_T/Application_1/3': ok({'c': 1, 'cx': False, 'i': [{'CI_ID': 16782546, 'LocalizedDisplayName': 'Chrome'}]}),
+            'where:SMS_SoftwareUpdate:CI_UniqueID=' + UPD['UpdateID']: problem('denied', 403, 'Access denied')})
+        pg, h = new(overrides=CLIENT)
+        until(pg, live_ok, 'client: loaded')
+        check('client: root\\ccm is in the Windows city, as the port, with the site in the ConfigMgr city',
+              pg.evaluate("tab === 'windows' && M.towns.some(t => t.ns.name === 'root\\\\ccm\\\\ClientSDK' && t.kind === 'port') && DATA.configmgr && DATA.configmgr.live"))
+        check('client: the inventory agent has its own district name', pg.evaluate("districtName('root\\\\ccm\\\\InvAgt')") == 'Inventory Docks')
+        enter(pg, 'InventoryActionStatus')
+        until(pg, interior_has, 'client: a building the account can’t read says why', arg='Access denied. Run PowerShell as administrator to see residents here.')
+        enter(pg, 'CCM_Application'); until(pg, interior_has, 'client: applications listed', arg='Chrome'); pg.click('#interior [data-r="0"]')
+        until(pg, "() => !!document.querySelector('#interior [data-ride]')", 'client: an application lists its ride to the site')
+        check('client: the ride is by CI_UniqueID, its Id and Revision', 'CI_UniqueID = ScopeId_T/Application_1/3' in info())
+        ride('CI_UniqueID to SMS_Application in the site')
+        until(pg, interior_has, 'client: arrives at the site application', arg='1 resident here with CI_UniqueID = ScopeId_T/Application_1/3, from CCM_Application')
+        check('client: the ride switched to the ConfigMgr city', pg.evaluate("tab") == 'configmgr' and title() == 'SMS_Application' and floors() == ['Chrome']
+              and h.reqs[-1]['q'] == {'ns': SITE, 'class': 'SMS_Application', 'prop': 'CI_UniqueID', 'value': 'ScopeId_T/Application_1/3'})
+        pg.click('#inBack'); pg.click('[data-tab=windows]'); pg.wait_for_timeout(300)
+        enter(pg, 'CCM_SoftwareUpdate'); until(pg, interior_has, 'client: updates listed', arg='KB5000001'); pg.click('#interior [data-r="0"]')
+        until(pg, "() => !!document.querySelector('#interior [data-ride]')", 'client: an update lists its ride to the site')
+        ride('CI_UniqueID to SMS_SoftwareUpdate in the site')
+        until(pg, interior_has, 'client: a site object the role doesn’t allow says so', arg='Access denied. Use an account that has a role in Configuration Manager with read access to this site.')
+        # the client without the site city: no ride, nothing else changes
+        pg, h = new(overrides=dict(CLIENT, namespaces=ok(dict(NAMESPACES, capabilities=['counts', 'filter'], namespaces=[{'name': SDK}]))))
+        until(pg, live_ok, 'client only: loaded')
+        enter(pg, 'CCM_Application'); until(pg, interior_has, 'client only: applications listed', arg='Chrome'); pg.click('#interior [data-r="0"]'); pg.wait_for_timeout(300)
+        check('client only: no ride without the site city', pg.locator('#interior [data-ride]').count() == 0)
 
         # a host without the new capabilities: the page is as it was
         pg, h = new(overrides=dict(CM8, namespaces=NS8(['counts'])))
