@@ -45,7 +45,7 @@ The token goes in the `X-CimCity-Key` header, never in the URL. Namespace names 
 {
   "format": "cimcity/1",
   "contract": 1,
-  "capabilities": ["counts", "count-route", "events", "activity", "instance", "paging", "filter", "traffic"],
+  "capabilities": ["counts", "count-route", "events", "activity", "instance", "paging", "filter", "invoke", "traffic"],
   "hostVersion": "1.0.0+abc1234",
   "psVersion": "5.1.26100.1",
   "machine": "MYPC",
@@ -248,7 +248,7 @@ The one way to change the machine: call a CIM method. Three routes, all with the
 - Anything else in the query (a key the class doesn't have, an `Out`-only or undeclared parameter, any other name) is 400 `bad_param`, and nothing is called.
 - A class on the skip list by name or by provider, or never read by key, is 422 `skipped` and is never called.
 - `ReturnValue` and each `out` value are flattened as in `/api/instance` (64-bit integers as text). A call the provider refuses or fails is a problem with the usual codes (`denied`, `notfound`, `failed`, `timeout`, ...). The call has 30 s; the app gives up 2 s after the class read and the call (37 s).
-- Every call that reaches CIM is one JSON line in `%LOCALAPPDATA%\CimCity\invoke.log`: `time` (UTC), `ns`, `class`, `method`, `key`, `in`, and `ReturnValue` and `out`, or `error` (`code`, `detail`). A parameter or out value whose name contains `pass`, `pwd`, `secret`, `credential` or `token` is written as `(hidden)`. Refusals before the call (locked, a bad name, a bad parameter) aren't logged.
+- Every call that reaches CIM is one JSON line in `%LOCALAPPDATA%\CimCity\invoke.log`: `time` (UTC), `ns`, `class`, `method`, `key`, `in`, and `ReturnValue` and `out`, or `error` (`code`, `detail`). A parameter or out value whose name contains `pass`, `pwd`, `secret`, `credential` or `token` is written as `(hidden)`. Refusals before the call (locked, a bad name, a bad parameter) aren't logged. If the log can't be opened, the answer is 500 `internal` and nothing is called.
 - The page asks every time before it calls: a dialog that names the class, method and resident (`Win32_Service.StopService on Spooler`) and shows the same call in PowerShell (`Invoke-CimMethod`), with no way to stop asking. That dialog is the page's; the host's guards are the unlock dialog, the checks above and the log.
 
 In the HTTP form both `POST` routes would take an empty body; the WebView2 bridge has no method, so the desktop app answers the path alone, like the reads.

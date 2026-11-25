@@ -261,7 +261,7 @@ static class Program
                 ("anything else in the query", async () => (await live.Handle(me + "&where=1", CancellationToken.None)) is (400, var b) && Code(b) == "bad_param"),
                 ("a namespace not in the list", async () => (await live.Handle($"/api/invoke?ns=root%5Cnope&class=Win32_Process&method=GetOwner&key.Handle={pid}", CancellationToken.None)) is (400, var b) && Code(b) == "ns_not_allowed"),
                 ("a skip-list class", async () => (await live.Handle("/api/invoke?ns=root%5Ccimv2&class=Win32_Product&method=Install&in.PackageLocation=x", CancellationToken.None)) is (422, var b) && Code(b) == "skipped"),
-                ("nothing logged for a refusal", () => Task.FromResult(!File.Exists(log))),
+                ("nothing logged for a refusal", () => Task.FromResult(!File.Exists(log) || File.ReadAllText(log) == "")),
                 ("Win32_Process.GetOwner on this process answers", async () => (await live.Handle(me, CancellationToken.None)) is (200, var b) && (uint?)b["ReturnValue"] == 0 && ((string?)b["out"]?["User"] ?? "") != ""),
                 ("the call is one line in the log", () => Task.FromResult(File.ReadAllLines(log) is [var l] && JsonNode.Parse(l) is var j && (string?)j!["method"] == "GetOwner" && (string?)j["key"]?["Handle"] == $"{pid}" && (uint?)j["ReturnValue"] == 0 && j["time"] != null)),
                 ("a password parameter is never logged", () => Task.FromResult(LiveHost.Secret("StartPassword") && LiveHost.Secret("Credential") && !LiveHost.Secret("Name"))),
@@ -1122,9 +1122,12 @@ sealed class LiveHost
                 args.Add(CimMethodParameter.Create(p.Name, v, p.CimType, CimFlags.In));
                 argLog[p.Name] = Secret(p.Name) ? "(hidden)" : text;
             }
+            // No call that can't be logged: the log must open before anything runs.
+            try { lock (logLock) { Directory.CreateDirectory(Path.GetDirectoryName(InvokeLog)!); File.AppendAllText(InvokeLog, ""); } }
+            catch (Exception ex) { return Problem("internal", $"Couldn't open the invoke log ({ex.GetType().Name}), so nothing was called.", ns, cls); }
             line = new JsonObject { ["time"] = DateTime.UtcNow.ToString("o"), ["ns"] = ns, ["class"] = cc.CimSystemProperties.ClassName, ["method"] = m.Name, ["key"] = keyLog, ["in"] = argLog };
             using var callOpts = Opts(InvokeSec, ct);
-            var r = isStatic ? session.InvokeMethod(ns, cls, m.Name, args, callOpts) : session.InvokeMethod(ns, target!, m.Name, args, callOpts);
+            using var r = isStatic ? session.InvokeMethod(ns, cls, m.Name, args, callOpts) : session.InvokeMethod(ns, target!, m.Name, args, callOpts);
             var outs = new JsonObject();
             foreach (var p in r.OutParameters)
                 if (Plain(p.Value, true) is { } v) outs[p.Name] = JsonSerializer.SerializeToNode(v, Json);
