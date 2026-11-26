@@ -40,14 +40,23 @@ jobs:
           else echo test=false >> "$GITHUB_OUTPUT"; echo 'Markdown only: no tests'
           fi
 
+  # One leg per zip, each on its own architecture: the arm64 zip is built and self-tested on an arm64 runner, not only
+  # cross-compiled. The x64 leg keeps the check name desktop-windows.
   windows:
-    name: desktop-windows
+    name: ${{ matrix.rid == 'win-x64' && 'desktop-windows' || format('desktop-{0}', matrix.rid) }}
     needs: changes
     if: needs.changes.outputs.test == 'true'
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: win-x64, os: windows-latest }
+          - { rid: win-arm64, os: windows-11-arm }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
       HAS_CERT: ${{ secrets.WINDOWS_CERT_PFX != '' }}
+      RID: ${{ matrix.rid }}
     defaults:
       run:
         shell: pwsh
@@ -56,6 +65,9 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6
         with:
           dotnet-version: '10.0.x'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
+        with:
+          python-version: '3.12'
 
       - name: Build the page
         run: |
@@ -64,20 +76,25 @@ jobs:
           python web/build.py
           if ($LASTEXITCODE) { throw "build.py failed ($LASTEXITCODE)" }
 
-      # win-x64 only: no runner or device runs a win-arm64 build, so none is published. The project still builds one (-r win-arm64).
-      - name: Publish win-x64 (self-contained single exe + web\)
+      - name: Publish ${{ matrix.rid }} (self-contained single exe + web\)
         run: |
           # The version: the tag on a release build (v1.1.0 gives 1.1.0; one v, then a digit, as in build.py), else <Version>
           # in the csproj. The commit follows a + in both.
           $version = @("-p:SourceRevisionId=$env:GITHUB_SHA") + @(if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cmatch '^v(\d.*)$') { "-p:Version=$($Matches[1])" })
-          dotnet publish desktop/CimCity.Desktop -c Release -r win-x64 -o out/win-x64 @version
-          if ($LASTEXITCODE) { throw "publish win-x64 failed ($LASTEXITCODE)" }
-          if (-not (Test-Path out/win-x64/web/learn/index.html)) { throw 'web/learn/index.html missing next to the exe' }
+          dotnet publish desktop/CimCity.Desktop -c Release -r $env:RID -o out/$env:RID @version
+          if ($LASTEXITCODE) { throw "publish $env:RID failed ($LASTEXITCODE)" }
+          if (-not (Test-Path out/$env:RID/web/learn/index.html)) { throw 'web/learn/index.html missing next to the exe' }
 
       - name: Selftest (live bridge handler against this runner's CIM)
         run: |
           # The way users run it: selftest.cmd waits for the windowed exe and returns its exit code.
-          & out/win-x64/selftest.cmd
+          # The exe's PE machine must be this leg's, so an arm64 pass is a native arm64 run, not x64 under emulation.
+          $pe = [IO.File]::ReadAllBytes("out/$env:RID/CimCity.Desktop.exe")
+          $machine = [BitConverter]::ToUInt16($pe, [BitConverter]::ToInt32($pe, 0x3C) + 4)
+          $want = @{ 'win-x64' = 0x8664; 'win-arm64' = 0xAA64 }[$env:RID]
+          'exe machine 0x{0:X4} on a {1} runner' -f $machine, $env:PROCESSOR_ARCHITECTURE
+          if ($machine -ne $want) { throw ('exe machine 0x{0:X4}, expected 0x{1:X4}' -f $machine, $want) }
+          & out/$env:RID/selftest.cmd
           if ($LASTEXITCODE) { throw "selftest exited $LASTEXITCODE" }
 
       # The real app, window and WebView2 included, driven over CDP: Node's own fetch and WebSocket, no packages.
@@ -89,12 +106,12 @@ jobs:
       - name: Drive the app over CDP (tests/desktop.mjs)
         continue-on-error: true
         run: |
-          node tests/desktop.mjs --exe out/win-x64/CimCity.Desktop.exe
+          node tests/desktop.mjs --exe out/$env:RID/CimCity.Desktop.exe
           if ($LASTEXITCODE) { throw "tests/desktop.mjs exited $LASTEXITCODE" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         if: always()
         with:
-          name: desktop-test
+          name: desktop-test-${{ matrix.rid }}
           path: tests/out/desktop*
 
       - name: Sign (Authenticode)
@@ -107,11 +124,12 @@ jobs:
         run: |
           $pfx = Join-Path $env:RUNNER_TEMP 'cert.pfx'
           [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT_PFX))
+          # x64 signtool on both legs (Windows 11 on arm64 emulates x64). Not yet run on arm64: needs #6's secrets.
           $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1
           $cert = $null
           try {
             $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password (ConvertTo-SecureString $env:CERT_PASSWORD -AsPlainText -Force)
-            & $signtool.FullName sign /sha1 $cert.Thumbprint /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 out/win-x64/CimCity.Desktop.exe
+            & $signtool.FullName sign /sha1 $cert.Thumbprint /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 out/$env:RID/CimCity.Desktop.exe
             if ($LASTEXITCODE) { throw "signtool failed ($LASTEXITCODE)" }
           } finally {
             Remove-Item $pfx
@@ -120,11 +138,11 @@ jobs:
 
       - name: Zip
         run: |
-          Compress-Archive -Path out/win-x64/* -DestinationPath CimCity-win-x64.zip
+          Compress-Archive -Path out/$env:RID/* -DestinationPath CimCity-$env:RID.zip
           # The license files the docs promise must be in the zip itself: the MIT license that docs/terms.md says comes
           # with the code, and the SIL Open Font License of each of the three fonts (DESIGN.md).
           Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path CimCity-win-x64.zip).Path)
+          $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path CimCity-$env:RID.zip).Path)
           try { $names = @($zip.Entries.FullName -replace '\\', '/') } finally { $zip.Dispose() }
           # Listed so the log shows what the publish output has: it is not known to hold a .NET or WebView2 notice file.
           'License and notice files in the zip:'; $names -match 'licen[sc]e|notice|OFL-'
@@ -134,7 +152,7 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
-          name: CimCity-zips
+          name: CimCity-zip-${{ matrix.rid }}
           path: CimCity-*.zip
 
   release:
@@ -147,7 +165,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
         with:
-          name: CimCity-zips
-      - run: gh release create "$GITHUB_REF_NAME" CimCity-win-x64.zip --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+          pattern: CimCity-zip-*
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" CimCity-win-x64.zip CimCity-win-arm64.zip --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
