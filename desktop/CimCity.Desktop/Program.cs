@@ -6,6 +6,7 @@ using System.Collections.Concurrent;
 using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -606,6 +607,34 @@ static class Program
                 if (!okW) fail++;
             }
         }
+        // The City Gate (#4): which names it takes, an unknown machine, and this machine opened by name as another one. A
+        // runner may refuse or not run WinRM, so this machine by name is info, not a pass or fail; when it opens, it must be read-only.
+        {
+            var names = new[] { "CM01", "cm01.lab.local", "10.0.0.5", "a-b" }.All(n => LiveHost.MachineName.IsMatch(n))
+                        && !new[] { "", "a b", "x;y", "-a", @"a\b", "a..b", "http://x", new string('a', 64), "a\n", "a." }.Any(n => LiveHost.MachineName.IsMatch(n));
+            Console.WriteLine($"{(names ? "ok  " : "FAIL")} the City Gate takes computer names and IPv4 addresses, nothing else");
+            if (!names) fail++;
+            var sw = Stopwatch.StartNew();
+            var (none, p) = await Task.Run(() => LiveHost.Connect("cimcity-nosuch.invalid", null));
+            var unk = none == null && (string?)p.Item2["code"] == "unreachable" && ((string?)p.Item2["detail"] ?? "").Contains("can't find") && sw.Elapsed < TimeSpan.FromSeconds(40);
+            Console.WriteLine($"{(unk ? "ok  " : "FAIL")} an unknown machine is unreachable, by name, in {sw.ElapsedMilliseconds} ms: {(string?)p.Item2?["code"]} {((string?)p.Item2?["detail"])?.ReplaceLineEndings(" ")}");
+            if (!unk) fail++;
+            sw.Restart();
+            var (me, mp) = await Task.Run(() => LiveHost.Connect(Environment.MachineName, null));
+            if (me == null) Console.WriteLine($"info this machine by name didn't open ({(string?)mp.Item2["code"]}, {sw.ElapsedMilliseconds} ms): {((string?)mp.Item2["detail"])?.ReplaceLineEndings(" ")}");
+            else
+            {
+                var (_, info) = await me.Handle("/api/namespaces", CancellationToken.None);
+                var (us, ub) = await me.Handle("/api/unlock?on=1", CancellationToken.None);
+                var (cs, cb) = await me.Handle("/api/count?ns=root%5Ccimv2&class=Win32_Process", CancellationToken.None);
+                var ok = (string?)info["machine"] == Environment.MachineName && (bool?)info["remote"] == true
+                         && !info["capabilities"]!.AsArray().Any(c => (string?)c == "invoke") && info["namespaces"]!.AsArray().Any(n => (string?)n!["name"] == @"root\cimv2")
+                         && us == 403 && (string?)ub["code"] == "locked" && !me.Unlocked && cs == 200 && (int)cb["c"]! > 0;
+                Console.WriteLine($"{(ok ? "ok  " : "FAIL")} this machine by name opens over {me.Transport} in {sw.ElapsedMilliseconds} ms, reads, and keeps the Services desk shut");
+                if (!ok) fail++;
+                me.Close();
+            }
+        }
         // Cancel the subscription and close the session, which waits for its operations to end, so WMI doesn't still count
         // this run's subscription against the user when the next run starts (a lab VM: a second run in a row got Quota violation).
         live.Close();
@@ -619,7 +648,9 @@ sealed class MainForm : Form
     // .example, not .local: .local names wait on mDNS before WebView2 maps them.
     const string Origin = "https://cimcity.example/";
     readonly WebView2 web = new() { Dock = DockStyle.Fill };
-    readonly LiveHost live = new();
+    // The machine shown: this PC at the start; the City Gate (/api/connect) swaps in a host for another one.
+    LiveHost live = new();
+    bool connecting;
     readonly CancellationTokenSource closing = new();
 
     public MainForm()
@@ -634,13 +665,7 @@ sealed class MainForm : Form
             // variable WebView2 itself reads, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, in an unelevated run (DropWebView2Env).
         };
         Controls.Add(web);
-        // Unlocking the Services desk asks here, in the app's own dialog, not in the page: a script in the page can't say yes.
-        live.ConfirmUnlock = () => Invoke(() => MessageBox.Show(this,
-            "Unlock the Services desk for this session?\n\nCimCity will be able to call CIM methods on this machine, such as stopping a service. " +
-            "Each call still asks first, and is written to %LOCALAPPDATA%\\CimCity\\invoke.log. Closing CimCity locks it again.",
-            "CimCity", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes);
-        // And every call asks here, on the UI thread, after the host's checks: the page only sends the request.
-        live.ConfirmCall = text => Invoke(() => MessageBox.Show(this, text, "CimCity: call a method?", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes);
+        Wire(live);
         Load += async (_, _) =>
         {
             try { await StartAsync(); }
@@ -653,7 +678,54 @@ sealed class MainForm : Form
         };
         // Off the UI thread, and for 2 s at most: cancelling an MI operation can block, and the window must still close.
         // The wait gives the cancel time to reach WMI before the process ends.
-        FormClosing += (_, _) => { closing.Cancel(); Task.Run(live.StopEvents).Wait(TimeSpan.FromSeconds(2)); };
+        FormClosing += (_, _) => { closing.Cancel(); var l = live; Task.Run(l.StopEvents).Wait(TimeSpan.FromSeconds(2)); };
+    }
+
+    void Wire(LiveHost host)
+    {
+        // Unlocking the Services desk asks here, in the app's own dialog, not in the page: a script in the page can't say yes.
+        host.ConfirmUnlock = () => Invoke(() => MessageBox.Show(this,
+            "Unlock the Services desk for this session?\n\nCimCity will be able to call CIM methods on this machine, such as stopping a service. " +
+            "Each call still asks first, and is written to %LOCALAPPDATA%\\CimCity\\invoke.log. Closing CimCity locks it again.",
+            "CimCity", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes);
+        // And every call asks here, on the UI thread, after the host's checks: the page only sends the request.
+        host.ConfirmCall = text => Invoke(() => MessageBox.Show(this, text, "CimCity: call a method?", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes);
+    }
+
+    // The City Gate: /api/connect?machine=<name> opens another machine, an empty name this PC again. The name comes from the
+    // page, so the app asks first, in its own dialog, before it signs in anywhere as the user. A password is only ever typed
+    // into the Windows credential prompt, never into the page, and is kept in memory for that machine's session only.
+    async Task<(int, JsonNode)> Connect(string path)
+    {
+        var q = HttpUtility.ParseQueryString(path.Split('?', 2) is [_, var qs] ? qs : "");
+        var name = (q["machine"] ?? "").Trim();
+        if (q.GetValues("machine")?.Length > 1 || name.Length > 0 && !LiveHost.MachineName.IsMatch(name))
+            return LiveHost.Refuse("bad_param", "machine must be a computer name or an IPv4 address.");
+        if (connecting) return LiveHost.Refuse("bad_param", "Another machine is being opened.");
+        connecting = true;
+        try
+        {
+            LiveHost next;
+            if (name.Length == 0) next = new LiveHost();
+            else
+            {
+                if (MessageBox.Show(this, $"Open {name} in CimCity?\n\nCimCity will sign in to {name} as {WindowsIdentity.GetCurrent().Name} and read its CIM classes, read-only. " +
+                        "The Services desk stays on this PC.", "CimCity: open another machine?", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                    return LiveHost.Refuse("declined", $"Opening {name} wasn't confirmed in the app.");
+                var (host, problem) = await Task.Run(() => LiveHost.Connect(name, null));
+                if (host == null && (string?)problem.Item2["code"] == "denied" && Credentials.Ask(this, name) is { } cred)
+                    (host, problem) = await Task.Run(() => LiveHost.Connect(name, cred));
+                if (host == null) return problem;
+                next = host;
+            }
+            if (closing.IsCancellationRequested || IsDisposed) { _ = Task.Run(next.Close); return LiveHost.Refuse("declined", "The app is closing."); }
+            var old = live;
+            Wire(next);
+            live = next;
+            _ = Task.Run(old.Close);   // waits for the old session's operations: never on the UI thread
+            return (200, new JsonObject { ["machine"] = next.Computer ?? Environment.MachineName });
+        }
+        finally { connecting = false; }
     }
 
     // The page is served from web\ next to the exe; a copy of the exe alone has nothing to show.
@@ -727,7 +799,7 @@ sealed class MainForm : Form
             path = (string)m["path"]!;
         }
         catch (Exception) { return; }   // not a bridge request
-        var (status, body) = await live.Handle(path, closing.Token);   // CIM runs off the UI thread
+        var (status, body) = path.Split('?')[0] == "/api/connect" ? await Connect(path) : await live.Handle(path, closing.Token);   // CIM runs off the UI thread
         if (closing.IsCancellationRequested || IsDisposed) return;
         try { web.CoreWebView2.PostWebMessageAsJson(new JsonObject { ["id"] = id, ["status"] = status, ["body"] = body }.ToJsonString()); }
         catch (Exception) { /* window closing */ }
@@ -771,11 +843,11 @@ sealed class LiveHost
         ["missing_param"] = (400, "Missing parameter"), ["bad_class"] = (400, "Bad class name"), ["bad_param"] = (400, "Bad parameter"), ["ns_not_allowed"] = (400, "Namespace not allowed"),
         ["denied"] = (403, "Access denied"), ["notfound"] = (404, "Class, namespace or resident not found"), ["not_found"] = (404, "Not found"),
         ["skipped"] = (422, "Class not read live"), ["unsupported"] = (502, "Not supported by the provider"), ["failed"] = (502, "CIM read failed"), ["timeout"] = (504, "CIM operation timed out"),
-        ["internal"] = (500, "Internal error"), ["locked"] = (403, "Services desk locked"), ["declined"] = (403, "Call declined"),
+        ["internal"] = (500, "Internal error"), ["unreachable"] = (502, "Machine not reachable"), ["locked"] = (403, "Services desk locked"), ["declined"] = (403, "Call declined"),
     };
     static readonly JsonSerializerOptions Json = new() { NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals };
 
-    readonly CimSession session = CimSession.Create(null);
+    readonly CimSession session;
     // The Services desk (/api/invoke) answers only while Unlocked, which only /api/unlock sets, and only to true when
     // ConfirmUnlock says yes (MainForm: the app's own Yes/No; null refuses). Never written to disk.
     internal volatile bool Unlocked;
@@ -789,7 +861,7 @@ sealed class LiveHost
     // Events subscribe on their own session, as Register-CimIndicationEvent does (one per subscription), not on the one
     // background counts share 6 at a time. On a lab site, SMS_ComponentSummarizer events failed with Quota violation in the app
     // and worked in the PowerShell -ConfigMgr host.
-    readonly CimSession eventSession = CimSession.Create(null);
+    readonly CimSession eventSession;
     readonly ConcurrentDictionary<string, JsonNode> classCache = new(StringComparer.OrdinalIgnoreCase);
     // Per namespace: class -> why it is never read live (SkipReason), null when it can be; filled with the class list
     // so counts and instance reads don't read the class again.
@@ -812,12 +884,55 @@ sealed class LiveHost
     static readonly Regex SpaceName = new(@"^[A-Za-z][A-Za-z0-9_]{0,63}\z");
     string[] Allowed(string[] probed) => newSpaces.IsEmpty ? probed : [.. probed, .. newSpaces.Keys.Where(n => !probed.Contains(n, StringComparer.OrdinalIgnoreCase))];
 
-    public LiveHost(string[]? namespaces = null)
+    // Remote: the machine this host reads, by the name the user typed, and how (WinRM or DCOM); null for this PC.
+    internal readonly string? Computer;
+    internal readonly string Transport = "local";
+
+    public LiveHost(string[]? namespaces = null, string? computer = null, CimSessionOptions? options = null, string? transport = null)
     {
         wanted = namespaces ?? Namespaces;
+        Computer = computer;
+        if (transport != null) Transport = transport;
+        session = CimSession.Create(computer, options);
+        eventSession = CimSession.Create(computer, options);
+        actSession = CimSession.Create(computer, options);
         allowed = Task.Run(Probe);
         idle = new System.Threading.Timer(_ => { bool stale; lock (evLock) stale = watchKey != null && DateTime.UtcNow - watchLast > TimeSpan.FromSeconds(30); if (stale) StopWatch(); ActIdle(); },
                          null, 10_000, 10_000);
+    }
+
+    // A machine name as the City Gate takes it: a DNS name or an IPv4 address, nothing a session string could carry.
+    internal static readonly Regex MachineName = new(@"^(?=.{1,253}\z)[A-Za-z0-9](?:[A-Za-z0-9-]{0,62})(?:\.[A-Za-z0-9-]{1,63})*\z");
+    const int ConnectSec = 15;
+
+    // Opens another machine: WinRM first (the default for CIM), then DCOM, each checked with one class read of root\cimv2
+    // before a host is made. Returns the host, or a problem: denied (the caller may ask for credentials and try again) or
+    // unreachable, with what each transport answered. Blocks for up to about 2 x ConnectSec: call it off the UI thread.
+    internal static (LiveHost? host, (int, JsonNode) problem) Connect(string computer, CimCredential? cred)
+    {
+        var tried = new List<string>();
+        var unknownName = false;
+        foreach (var (name, o) in new (string, CimSessionOptions)[] { ("WinRM", new WSManSessionOptions()), ("DCOM", new DComSessionOptions()) })
+        {
+            if (cred != null) o.AddDestinationCredentials(cred);
+            try
+            {
+                using (var s = CimSession.Create(computer, o))
+                using (var op = Opts(ConnectSec, CancellationToken.None))
+                using (s.GetClass(@"root\cimv2", "__SystemClass", op)) { }
+                return (new LiveHost(computer: computer, options: o, transport: name), default);
+            }
+            catch (Exception ex)
+            {
+                var hr = Hr(ex);
+                if (Cim(ex) is { } ce && Code((int)ce.NativeErrorCode, hr) == "denied")
+                    return (null, Problem("denied", $"{computer} refused this account ({name}). Remote WMI needs an administrator of {computer}, or a member of its Remote Management Users group for WinRM."));
+                unknownName |= hr == 0x803381B9;   // WinRM: the name can't be resolved
+                tried.Add($"{name}: {ex.Message.Trim()} (0x{hr:X8})");
+            }
+        }
+        return (null, Problem("unreachable", unknownName ? $"CimCity can't find a machine called {computer}. Check the name."
+            : $"Neither WinRM nor DCOM answered on {computer}. On {computer}, turn on WinRM (winrm quickconfig, as administrator), or allow Windows Management Instrumentation (WMI-In) in its firewall.\n\n" + string.Join("\n", tried)));
     }
 
     // Startup probe: namespaces that answer form the session allowlist. On a Configuration Manager site server or
@@ -829,7 +944,7 @@ sealed class LiveHost
         {
             try
             {
-                using var opts = Opts(2, CancellationToken.None);
+                using var opts = Opts(Computer == null ? 2 : TimeoutSec, CancellationToken.None);
                 using var cc = session.GetClass(ns, "__SystemClass", opts);
                 return true;
             }
@@ -843,7 +958,7 @@ sealed class LiveHost
             if (loc?.CimInstanceProperties["SiteCode"]?.Value is string code && SiteCode.IsMatch(code))
             {
                 ok.AddRange(new[] { @"root\SMS", @"root\SMS\site_" + code }.Where(n => !ok.Contains(n, StringComparer.OrdinalIgnoreCase) && Answers(n)));
-                siteRole = SiteRole();
+                siteRole = Computer != null || SiteRole();   // the group is on that machine: not told from here
                 if (!siteRole) Console.Error.WriteLine(NoSiteRole);
             }
         }
@@ -887,16 +1002,19 @@ sealed class LiveHost
                 var info = new JsonObject
                 {
                     ["format"] = "cimcity/1", ["contract"] = 1, ["hostVersion"] = HostVersion,
-                    ["capabilities"] = new JsonArray([.. new[] { "counts", "count-route", "events", "activity", "instance", "paging", "filter", "invoke" }.Concat(traffic ? ["traffic"] : Array.Empty<string>()).Select(c => (JsonNode)c)]),
-                    ["host"] = "CimCity.Desktop", ["machine"] = Environment.MachineName, ["timeoutSec"] = TimeoutSec, ["maxInstances"] = MaxInstances,
+                    ["capabilities"] = new JsonArray([.. new[] { "counts", "count-route", "events", "activity", "instance", "paging", "filter" }.Concat(Computer == null ? ["invoke"] : Array.Empty<string>()).Concat(traffic ? ["traffic"] : Array.Empty<string>()).Select(c => (JsonNode)c)]),
+                    ["host"] = "CimCity.Desktop", ["machine"] = Computer ?? Environment.MachineName, ["timeoutSec"] = TimeoutSec, ["maxInstances"] = MaxInstances,
                     ["namespaces"] = new JsonArray([.. allow.Select(n => (JsonNode)new JsonObject { ["name"] = n })]),
                 };
                 if (!siteRole) info["siteRole"] = false;
                 if (Unlocked) info["unlocked"] = true;
+                if (Computer != null) { info["remote"] = true; info["transport"] = Transport; }
                 return (200, info);
             }
             // The Services desk: locking needs nothing; unlocking needs the user's Yes in the app's own dialog (ConfirmUnlock),
             // so the page alone can't unlock it. Kept in memory only: every start of the app is locked.
+            // On another machine the Services desk stays shut: its dialogs, its log and its checks are for this PC.
+            if (Computer != null && route is "/api/unlock" or "/api/invoke") return Problem("locked", $"The Services desk only calls methods on this PC, not on {Computer}.");
             if (route == "/api/unlock")
             {
                 var on = q["on"] == "1";
@@ -1589,7 +1707,7 @@ sealed class LiveHost
     // Namespaces named in schema= get one __ClassOperationEvent WITHIN ActSchemaSec subscription: classes created or
     // deleted, which the class list and skip cache then forget so /api/classes shows the change.
     const int ActBudget = 6, ActSchemaBudget = 2, ActWithinSec = 5, ActSchemaSec = 10, ActIdleSec = 30, ActEvents = 100;
-    readonly CimSession actSession = CimSession.Create(null);
+    readonly CimSession actSession;
     readonly object actLock = new();
     readonly Dictionary<string, Act> acts = new(StringComparer.OrdinalIgnoreCase);
     readonly List<JsonObject> actSchema = [], actSpaces = [];
@@ -1999,13 +2117,14 @@ sealed class LiveHost
     // HRESULT (WBEM_E_ACCESS_DENIED 0x80041003, E_ACCESSDENIED 0x80070005) is denied whatever the result says.
     // NotSupported (7) or WBEM_E_NOT_SUPPORTED (0x8004100C) is unsupported: the provider can't list the class, so it never will.
     internal static string Code(int native, uint hr) =>
-        native == 2 || hr is 0x80041003 or 0x80070005 ? "denied" : native is 3 or 5 or 6 ? "notfound"
+        native == 2 || hr is 0x80041003 or 0x80070005 or 5 ? "denied" : native is 3 or 5 or 6 ? "notfound"
         : native == 7 || hr == 0x8004100C ? "unsupported" : TimeoutCode(hr) ? "timeout" : "failed";
 
     // Test-CimCityTimeoutCode: operation timed out, ERROR_TIMEOUT, and WBEM_S_TIMEDOUT (0x00040004), what a GetInstance
     // through the SMS Provider reports when it runs past the limit.
     internal static bool TimeoutCode(uint hr) => hr is 0x80338029 or 0x800705B4 or 0x00040004;
 
+    internal static (int, JsonNode) Refuse(string code, string detail) => Problem(code, detail);
     static (int, JsonNode) Problem(string code, string detail, string? ns = null, string? cls = null)
     {
         var (status, title) = Problems[code];
@@ -2018,5 +2137,46 @@ sealed class LiveHost
         if (cls != null) o["class"] = cls;
         o["requestId"] = Guid.NewGuid().ToString("n")[..12];
         return (status, o);
+    }
+}
+
+// The Windows credential prompt (CredUI) for a machine that refused this account. The password goes from the prompt's
+// buffer into a SecureString and the buffer is zeroed: it never reaches the page, a log or the disk.
+static class Credentials
+{
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct Info { public int cbSize; public IntPtr hwndParent; public string pszMessageText; public string pszCaptionText; public IntPtr hbmBanner; }
+    [DllImport("credui.dll", CharSet = CharSet.Unicode)]
+    static extern int CredUIPromptForWindowsCredentials(ref Info info, int authError, ref uint package, IntPtr inBuf, uint inSize, out IntPtr outBuf, out uint outSize, ref bool save, int flags);
+    [DllImport("credui.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool CredUnPackAuthenticationBuffer(int flags, IntPtr buf, uint size, char[]? user, ref int userLen, char[]? domain, ref int domainLen, char[]? pwd, ref int pwdLen);
+    const int Generic = 0x1;   // CREDUIWIN_GENERIC: a user name and a password, unpacked as text
+
+    internal static CimCredential? Ask(IWin32Window owner, string machine)
+    {
+        var info = new Info { hwndParent = owner.Handle, pszCaptionText = "CimCity", pszMessageText = $"{machine} refused your account. Sign in with an account that is an administrator of {machine}." };
+        info.cbSize = Marshal.SizeOf(info);
+        uint package = 0;
+        var save = false;
+        if (CredUIPromptForWindowsCredentials(ref info, 5, ref package, IntPtr.Zero, 0, out var buf, out var size, ref save, Generic) != 0) return null;   // cancelled
+        try
+        {
+            int u = 0, d = 0, p = 0;
+            CredUnPackAuthenticationBuffer(0, buf, size, null, ref u, null, ref d, null, ref p);
+            char[] user = new char[u], domain = new char[d], pwd = new char[p];
+            try
+            {
+                if (!CredUnPackAuthenticationBuffer(0, buf, size, user, ref u, domain, ref d, pwd, ref p)) return null;
+                var name = new string(user, 0, Math.Max(0, u - 1));
+                var dom = new string(domain, 0, Math.Max(0, d - 1));
+                if (dom.Length == 0 && name.Split('\\', 2) is [var a, var b]) (dom, name) = (a, b);
+                var secure = new System.Security.SecureString();
+                for (var i = 0; i < p - 1; i++) secure.AppendChar(pwd[i]);
+                secure.MakeReadOnly();
+                return new CimCredential(PasswordAuthenticationMechanism.Default, dom, name, secure);
+            }
+            finally { Array.Clear(pwd); }
+        }
+        finally { for (var i = 0; i < size; i++) Marshal.WriteByte(buf, i, 0); Marshal.FreeCoTaskMem(buf); }
     }
 }

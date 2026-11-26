@@ -27,6 +27,9 @@ BASE = f'http://localhost:{srv.server_address[1]}'   # live mode only runs on lo
 BIG = "(() => { const b = M.blds.find(b => b.c.n === 'Win32_Process'); b.c.i = Array.from({ length: 200 }, (_, k) => ({ Handle: String(k), Name: k %% 9 ? 'process' + k + '.exe' : 'a-very-long-process-name-' + k + '-with-a-long-tail.exe', ProcessId: k })); b.c.c = 5000; b.perf = { metric: 'CPU %%', load: 40, top: [{ name: 'x', pid: 3, value: 42.5 }, { name: 'y', pid: 4, value: 6 }] }; %s })()"
 # City services with every list filled: 80 more buildings, all but the last read in error (one in 20 denied, the rest timed out: past LIST_PAGE), the last boarded up
 SVC = "(() => { for (let k = 0; k < 80; k++) demo.create(D.namespaces[0].name, 'Win32_Fill' + k, 'Win32_Service'); M.blds.slice(0, -1).forEach((b, k) => { b.c.c = -1; b.c.err = { code: k %% 20 ? 'timeout' : 'denied', detail: '' }; }); M.blds.at(-1).boarded = 1; showServices(); %s })()"
+GATE = ("document.querySelector('#tData').click(); document.querySelector('#gate').style.display = 'flex'; document.querySelector('#gateName').value = 'cm01.lab.local'; "
+        "document.querySelector('#gateMsg').textContent = 'Neither WinRM nor DCOM answered on cm01.lab.local. On cm01.lab.local, turn on WinRM (winrm quickconfig, as administrator), or allow Windows Management Instrumentation (WMI-In) in its firewall.\\n\\n"
+        "WinRM: WinRM cannot complete the operation. (0x80338126)\\nDCOM: The RPC server is unavailable. (0x800706BA)'")
 STATES = [
     ('landing desktop', '/', 'desktop', None),
     ('landing phone', '/', 'phone', None),
@@ -90,6 +93,9 @@ STATES = [
     ('transit configmgr', '/learn/#configmgr', 'desktop', "setToggle('under', true); showLine(M.lines.find(L => L.type === 'train'))"),
     ('data dialog', '/learn/', 'desktop', "document.querySelector('#tData').click()"),
     ('data dialog light', '/learn/', 'desktop', "setTheme(false, false); document.querySelector('#tData').click()"),
+    # the City Gate shows only in the desktop app: shown here by hand, with an unreachable message of three lines
+    ('data dialog, City Gate', '/learn/', 'desktop', GATE),
+    ('data dialog, City Gate light phone', '/learn/', 'phone', "setTheme(false, false); " + GATE),
     ('settings dialog', '/learn/', 'desktop', "document.querySelector('#tSettings').click()"),
     ('settings dialog light', '/learn/', 'desktop', "setTheme(false, false); document.querySelector('#tSettings').click()"),
     # a 1280x1024 window at 400% zoom is 320x256: the home view (its sheet closed, then open, and a legend), and an interior

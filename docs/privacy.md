@@ -38,7 +38,7 @@ This keeps the schema and the performance snapshot, and leaves out every instanc
 
 ## Live mode stays on your machine <a href="#live-mode" id="live-mode"></a>
 
-The desktop app answers the page in-process, over a message channel inside its own window. It opens no network port and makes no network connections of its own, so nothing leaves the machine. It reads only the computer it runs on.
+The desktop app answers the page in-process, over a message channel inside its own window. It opens no network port. It reads the computer it runs on, and makes a network connection only when you open another machine at the City Gate and say Yes in its dialog: then it reads that machine over WinRM or DCOM, signed in as you or as the account you type into the Windows credential prompt. What it reads stays in the app; nothing goes to CimCity or anyone else.
 
 The page hides process command lines until you choose to show them, because they can contain secrets.
 
