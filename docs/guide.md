@@ -137,7 +137,7 @@ A few things in a live Configuration Manager city are the way they are on purpos
 
 Live mode shows your own machine right now. The landmark buildings show real counts, and every building you enter gets its live residents. It runs in the desktop app, which is the same page in a Windows window, live from the start, with no script, browser, or token. The desktop app is in development and isn't released yet; for now you build it yourself (see the README). In a browser tab, use [the exporter](#export-your-machine) and load the file with **Data**.
 
-The app reads only the machine it runs on, read-only, through the Microsoft Management Infrastructure (MI) .NET API. It needs Windows 11 or Windows 10 with the Microsoft Edge WebView2 runtime, which is built into Windows 11, on x64 or ARM64. It's self-contained, so you don't need to install .NET.
+The app reads only the machine it runs on, read-only, through the Microsoft Management Infrastructure (MI) .NET API. It needs Windows 11 or Windows 10 with the Microsoft Edge WebView2 runtime, which is built into Windows 11, on x64 or ARM64: take `CimCity-win-arm64.zip` on an ARM PC (Settings > System > About > System type says "ARM-based processor") and `CimCity-win-x64.zip` on any other. It's self-contained, so you don't need to install .NET.
 
 Start as a standard user. Buildings that need more rights say "Access denied", and running the app as administrator fills them in.
 

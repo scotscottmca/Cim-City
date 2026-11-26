@@ -73,7 +73,7 @@ Live mode is the [desktop app](#desktop-app): your own machine, right now, with 
 
 ## Desktop app
 
-The same page in a Windows window, live from the start: no script, no browser, no token. Needs Windows 11 (or 10) with the [WebView2 runtime](https://developer.microsoft.com/microsoft-edge/webview2/) (preinstalled on Windows 11; the app links to the installer if it's missing). Nothing else to install: the exe is self-contained. x64 (ARM64 builds locally but is untested). Works offline.
+The same page in a Windows window, live from the start: no script, no browser, no token. Needs Windows 11 (or 10) with the [WebView2 runtime](https://developer.microsoft.com/microsoft-edge/webview2/) (preinstalled on Windows 11; the app links to the installer if it's missing). Nothing else to install: the exe is self-contained. x64 or ARM64, one zip each: `CimCity-win-x64.zip` for most PCs, `CimCity-win-arm64.zip` for ARM PCs (Snapdragon, Surface Pro X). Settings > System > About > System type says which you have. Works offline.
 
 The desktop app isn't released yet, so there is no download. Build it yourself, and keep the `web` folder next to `CimCity.Desktop.exe`:
 
@@ -85,7 +85,7 @@ dotnet publish desktop/CimCity.Desktop -c Release -r win-x64 -o out   # or win-a
 
 `dotnet build` also works on macOS and Linux; the app only runs on Windows. The page is served from `https://cimcity.example/` (a WebView2 virtual host mapped to the `web` folder) and its live calls go over `chrome.webview.postMessage` to an in-process handler that answers the [live contract](docs/live-contract.md) with the shapes, skip list and error codes it describes. Read-only, this machine only.
 
-**Releases and signing.** `.github/workflows/desktop.yml` builds the win-x64 zip on every PR. Pushing a `v*` tag also attaches it to a GitHub Release. The version is written once, in `<Version>` in `desktop/CimCity.Desktop/CimCity.Desktop.csproj`; a tag build takes the tag instead (`v1.1.0` gives 1.1.0). The app reports it as `hostVersion`, with the short commit after a `+` when GitHub Actions builds them (`1.0.0+abc1234`). A tag build Authenticode-signs the exe with `signtool` when these repository secrets exist; every other build is unsigned:
+**Releases and signing.** `.github/workflows/desktop.yml` builds both zips on every PR, each on a runner of its own architecture (`windows-latest`, `windows-11-arm`) that runs the self-test on it. Pushing a `v*` tag also attaches both to a GitHub Release. The version is written once, in `<Version>` in `desktop/CimCity.Desktop/CimCity.Desktop.csproj`; a tag build takes the tag instead (`v1.1.0` gives 1.1.0). The app reports it as `hostVersion`, with the short commit after a `+` when GitHub Actions builds them (`1.0.0+abc1234`). A tag build Authenticode-signs the exe with `signtool` when these repository secrets exist; every other build is unsigned:
 
 | Secret | Value |
 |---|---|
