@@ -614,6 +614,10 @@ static class Program
                         && !new[] { "", "a b", "x;y", "-a", @"a\b", "a..b", "http://x", new string('a', 64), "a\n", "a." }.Any(n => LiveHost.MachineName.IsMatch(n));
             Console.WriteLine($"{(names ? "ok  " : "FAIL")} the City Gate takes computer names and IPv4 addresses, nothing else");
             if (!names) fail++;
+            // The prompt's buffer, packed as CredUI packs it, comes back as domain, user and the whole password.
+            var trip = Credentials.RoundTrip(@"LAB\ada", "pä55 wörd!") is ("LAB", "ada", "pä55 wörd!") && Credentials.RoundTrip("ada@lab.local", "x") is ("", "ada@lab.local", "x");
+            Console.WriteLine($"{(trip ? "ok  " : "FAIL")} a credential from the Windows prompt unpacks to domain, user and password");
+            if (!trip) fail++;
             var sw = Stopwatch.StartNew();
             var (none, p) = await Task.Run(() => LiveHost.Connect("cimcity-nosuch.invalid", null));
             var unk = none == null && (string?)p.Item2["code"] == "unreachable" && ((string?)p.Item2["detail"] ?? "").Contains("can't find") && sw.Elapsed < TimeSpan.FromSeconds(40);
@@ -632,6 +636,27 @@ static class Program
                          && us == 403 && (string?)ub["code"] == "locked" && !me.Unlocked && cs == 200 && (int)cb["c"]! > 0;
                 Console.WriteLine($"{(ok ? "ok  " : "FAIL")} this machine by name opens over {me.Transport} in {sw.ElapsedMilliseconds} ms, reads, and keeps the Services desk shut");
                 if (!ok) fail++;
+                // The class list over that transport says the same as the local one: superclass, abstract, association, skip, keys.
+                // Those come from qualifiers, which a transport could drop; skip by provider keeps Windows Installer unread there too.
+                static Dictionary<string, string> Flags(JsonNode b) => b["classes"]!.AsArray().ToDictionary(c => (string)c!["n"]!,
+                    c => $"{c!["s"]}|{c["a"]}|{c["as"]}|{c["skip"]}|{string.Join(",", c["p"]!.AsArray().Where(x => (bool?)x!["k"] == true).Select(x => (string?)x!["n"]))}");
+                sw.Restart();
+                var (rs, rb) = await me.Handle("/api/classes?ns=root%5Ccimv2", CancellationToken.None);
+                var took = sw.ElapsedMilliseconds;
+                var (_, lb) = await live.Handle("/api/classes?ns=root%5Ccimv2", CancellationToken.None);
+                var (rf, lf) = rs == 200 ? (Flags(rb), Flags(lb)) : ([], Flags(lb));
+                // On one side only: the costly performance classes (Win32_Perf*_Costly) come and go between reads, and are on the skip list anyway.
+                var differ = lf.Where(e => rf.TryGetValue(e.Key, out var v) ? v != e.Value : e.Value.Split('|')[3] != "true").Select(e => e.Key)
+                               .Concat(rf.Where(e => !lf.ContainsKey(e.Key) && e.Value.Split('|')[3] != "true").Select(e => e.Key)).ToList();
+                var (ss, sb) = await me.Handle("/api/count?ns=root%5Ccimv2&class=Win32_SoftwareFeature", CancellationToken.None);
+                var same = rs == 200 && differ.Count == 0 && ss == 422 && (string?)sb["code"] == "skipped";
+                Console.WriteLine($"{(same ? "ok  " : "FAIL")} over {me.Transport} root\\cimv2's {rf.Count} classes ({took} ms) have the local flags and keys, and Win32_SoftwareFeature is skipped {differ.Count} {string.Join(" ", differ.Take(3).Select(n => $"{n}: {lf.GetValueOrDefault(n)} / {rf.GetValueOrDefault(n)}"))}");
+                if (!same) fail++;
+                var (es, eb) = await me.Handle("/api/events?ns=root%5Ccimv2&class=Win32_Process", CancellationToken.None);
+                var (ts, tb) = await me.Handle("/api/traffic", CancellationToken.None);
+                var evOk = es == 200 && eb["cursor"] is JsonValue && ts == 200 && tb["perf"]?["Win32_Processor"]?["load"] is JsonValue;
+                Console.WriteLine($"{(evOk ? "ok  " : "FAIL")} over {me.Transport} events and traffic answer: {es} {ts}");
+                if (!evOk) fail++;
                 me.Close();
             }
         }
@@ -811,6 +836,8 @@ sealed class MainForm : Form
 sealed class LiveHost
 {
     const int TimeoutSec = 5, ClassTimeoutSec = 10, MaxInstances = 200, CountCap = 5000, GraceSec = 2;
+    // A class list over the network: root\cimv2 took 2.7 s over WinRM to this machine, against 0.45 s locally.
+    int ClassSec => Computer == null ? ClassTimeoutSec : 30;
     const int SiteTrafficSec = 30;
     // A method call gets longer than a read: a service's stop request, a client action.
     const int InvokeSec = 30;
@@ -925,7 +952,8 @@ sealed class LiveHost
             catch (Exception ex)
             {
                 var hr = Hr(ex);
-                if (Cim(ex) is { } ce && Code((int)ce.NativeErrorCode, hr) == "denied")
+                // DCOM says a wrong account or password as ERROR_LOGON_FAILURE (0x8007052E); WinRM as access denied.
+                if (Cim(ex) is { } ce && (Code((int)ce.NativeErrorCode, hr) == "denied" || hr == 0x8007052E))
                     return (null, Problem("denied", $"{computer} refused this account ({name}). Remote WMI needs an administrator of {computer}, or a member of its Remote Management Users group for WinRM."));
                 unknownName |= hr == 0x803381B9;   // WinRM: the name can't be resolved
                 tried.Add($"{name}: {ex.Message.Trim()} (0x{hr:X8})");
@@ -1062,7 +1090,7 @@ sealed class LiveHost
             var asking = new Stopwatch();   // runs while Invoke waits for the user's Yes/No
             // Two reads (class check, residents); one resident by key and a filtered read also read the class for its properties.
             var reads = route == "/api/instance" || !count && q["prop"] != null ? 3 : 2;
-            var limit = route == "/api/classes" ? ClassTimeoutSec + Landmarks.Length * TimeoutSec : route == "/api/invoke" ? TimeoutSec + InvokeSec : reads * TimeoutSec;
+            var limit = route == "/api/classes" ? ClassSec + Landmarks.Length * TimeoutSec : route == "/api/invoke" ? TimeoutSec + InvokeSec : reads * TimeoutSec;
             var work = Task.Run(() => route switch
             {
                 "/api/classes" => Classes(name, cts.Token),
@@ -1098,7 +1126,7 @@ sealed class LiveHost
     {
         if (classCache.TryGetValue(ns, out var hit)) return (200, hit.DeepClone());
         var sw = Stopwatch.StartNew();
-        using var opts = Opts(ClassTimeoutSec, ct);
+        using var opts = Opts(ClassSec, ct);
         var classes = new List<CimClass>();
         try
         {
@@ -1107,7 +1135,7 @@ sealed class LiveHost
                 foreach (var c in session.EnumerateClasses(ns, null, opts))
                     if (c.CimSystemProperties.ClassName.StartsWith("__")) c.Dispose(); else classes.Add(c);
             }
-            catch (Exception ex) { return CimProblem(ex, sw.Elapsed.TotalSeconds, ClassTimeoutSec, ns, null); }
+            catch (Exception ex) { return CimProblem(ex, sw.Elapsed.TotalSeconds, ClassSec, ns, null); }
             return ClassList(ns, classes, ct);
         }
         // The answer is plain JSON and strings by now: nothing in it or in the caches refers to a class.
@@ -1446,8 +1474,13 @@ sealed class LiveHost
         var q = c.CimClassQualifiers;
         if (Skip.IsMatch(c.CimSystemProperties.ClassName) || SkipProvider.IsMatch(q["provider"]?.Value as string ?? ""))
             return "Reading this class is slow or has side effects, so live mode never reads it.";
-        return q["Abstract"] != null || q["Association"] != null ? "Abstract and association classes are not read live." : null;
+        return Abstract(c) || q["Association"] != null ? "Abstract and association classes are not read live." : null;
     }
+
+    // Abstract is a restricted qualifier: only the class that declares it is abstract. Over WinRM a subclass of a system
+    // event class (__ExtrinsicEvent) gets its parent's Abstract too, marked ToSubclass, which no class declares locally:
+    // Win32_ProcessStartTrace would be a blueprint there and an event class here. So a ToSubclass Abstract is the parent's.
+    static bool Abstract(CimClass c) => c.CimClassQualifiers["Abstract"] is { } a && (a.Flags & CimFlags.ToSubclass) == 0;
 
     // Events: one MI subscription, for the building the page has open: one __InstanceOperationEvent WITHIN 2 poll
     // whatever the page asks (three polls held three snapshots of the class against WMI's per-user polling quota). Same
@@ -2029,7 +2062,7 @@ sealed class LiveHost
         var q = c.CimClassQualifiers;
         return new JsonObject
         {
-            ["n"] = c.CimSystemProperties.ClassName, ["s"] = c.CimSuperClassName, ["a"] = q["Abstract"] != null, ["as"] = q["Association"] != null,
+            ["n"] = c.CimSystemProperties.ClassName, ["s"] = c.CimSuperClassName, ["a"] = Abstract(c), ["as"] = q["Association"] != null,
             ["p"] = props, ["m"] = new JsonArray([.. c.CimClassMethods.Select(m => (JsonNode)m.Name)]),
         };
     }
@@ -2149,7 +2182,9 @@ static class Credentials
     [DllImport("credui.dll", CharSet = CharSet.Unicode)]
     static extern int CredUIPromptForWindowsCredentials(ref Info info, int authError, ref uint package, IntPtr inBuf, uint inSize, out IntPtr outBuf, out uint outSize, ref bool save, int flags);
     [DllImport("credui.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    static extern bool CredUnPackAuthenticationBuffer(int flags, IntPtr buf, uint size, char[]? user, ref int userLen, char[]? domain, ref int domainLen, char[]? pwd, ref int pwdLen);
+    static extern bool CredUnPackAuthenticationBuffer(int flags, IntPtr buf, uint size, [Out] char[]? user, ref int userLen, [Out] char[]? domain, ref int domainLen, [Out] char[]? pwd, ref int pwdLen);
+    [DllImport("credui.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool CredPackAuthenticationBuffer(int flags, string user, string pwd, IntPtr packed, ref uint size);
     const int Generic = 0x1;   // CREDUIWIN_GENERIC: a user name and a password, unpacked as text
 
     internal static CimCredential? Ask(IWin32Window owner, string machine)
@@ -2159,24 +2194,44 @@ static class Credentials
         uint package = 0;
         var save = false;
         if (CredUIPromptForWindowsCredentials(ref info, 5, ref package, IntPtr.Zero, 0, out var buf, out var size, ref save, Generic) != 0) return null;   // cancelled
+        try { return Unpack(buf, size) is { } c ? new CimCredential(PasswordAuthenticationMechanism.Default, c.domain, c.user, c.pwd) : null; }
+        finally { Free(buf, size); }
+    }
+
+    static void Free(IntPtr buf, uint size) { for (var i = 0; i < size; i++) Marshal.WriteByte(buf, i, 0); Marshal.FreeCoTaskMem(buf); }
+
+    // The prompt's buffer as domain, user and password: DOMAIN\user typed with no domain of its own is split.
+    internal static (string domain, string user, System.Security.SecureString pwd)? Unpack(IntPtr buf, uint size)
+    {
+        int u = 0, d = 0, p = 0;
+        CredUnPackAuthenticationBuffer(0, buf, size, null, ref u, null, ref d, null, ref p);   // asks for the lengths
+        char[] user = new char[u], domain = new char[d], pwd = new char[p];
         try
         {
-            int u = 0, d = 0, p = 0;
-            CredUnPackAuthenticationBuffer(0, buf, size, null, ref u, null, ref d, null, ref p);
-            char[] user = new char[u], domain = new char[d], pwd = new char[p];
-            try
-            {
-                if (!CredUnPackAuthenticationBuffer(0, buf, size, user, ref u, domain, ref d, pwd, ref p)) return null;
-                var name = new string(user, 0, Math.Max(0, u - 1));
-                var dom = new string(domain, 0, Math.Max(0, d - 1));
-                if (dom.Length == 0 && name.Split('\\', 2) is [var a, var b]) (dom, name) = (a, b);
-                var secure = new System.Security.SecureString();
-                for (var i = 0; i < p - 1; i++) secure.AppendChar(pwd[i]);
-                secure.MakeReadOnly();
-                return new CimCredential(PasswordAuthenticationMechanism.Default, dom, name, secure);
-            }
-            finally { Array.Clear(pwd); }
+            if (!CredUnPackAuthenticationBuffer(0, buf, size, user, ref u, domain, ref d, pwd, ref p)) return null;
+            static string Text(char[] c, int n) { var s = new string(c, 0, Math.Min(n, c.Length)); var z = s.IndexOf('\0'); return z < 0 ? s : s[..z]; }
+            string name = Text(user, u), dom = Text(domain, d);
+            if (dom.Length == 0 && name.Split('\\', 2) is [var a, var b]) (dom, name) = (a, b);
+            var secure = new System.Security.SecureString();
+            for (var i = 0; i < Math.Min(p, pwd.Length) && pwd[i] != '\0'; i++) secure.AppendChar(pwd[i]);
+            secure.MakeReadOnly();
+            return (dom, name, secure);
         }
-        finally { for (var i = 0; i < size; i++) Marshal.WriteByte(buf, i, 0); Marshal.FreeCoTaskMem(buf); }
+        finally { Array.Clear(pwd); }
+    }
+
+    // The self-test's round trip: a buffer packed as the prompt packs one, then unpacked.
+    internal static (string domain, string user, string pwd)? RoundTrip(string user, string pwd)
+    {
+        uint size = 0;
+        CredPackAuthenticationBuffer(0, user, pwd, IntPtr.Zero, ref size);
+        var buf = Marshal.AllocCoTaskMem((int)size);
+        try
+        {
+            if (!CredPackAuthenticationBuffer(0, user, pwd, buf, ref size) || Unpack(buf, size) is not { } c) return null;
+            var p = Marshal.SecureStringToGlobalAllocUnicode(c.pwd);
+            try { return (c.domain, c.user, Marshal.PtrToStringUni(p)!); } finally { Marshal.ZeroFreeGlobalAllocUnicode(p); }
+        }
+        finally { Free(buf, size); }
     }
 }
