@@ -444,7 +444,7 @@ What to do: Retry. Some providers are slow on first use and fast after. A count 
 
 ### unreachable <a href="#unreachable" id="unreachable"></a>
 
-**502.** The City Gate couldn't open the machine: neither WinRM nor DCOM answered. When WinRM says the name can't be resolved (`0x803381B9`), `detail` says so; otherwise it says what each transport answered, such as `0x80338126` (WinRM: no connection) or `0x800706BA` (DCOM: the RPC server is unavailable).
+**502.** The City Gate couldn't open the machine: neither WinRM nor DCOM answered. When WinRM says the name can't be resolved (`0x803381B9`), `detail` says so. On a PC outside a domain WinRM opens only machines in its TrustedHosts list (`0x803380E4`, before the name is even looked up), and `detail` says how to add one. Otherwise it says what each transport answered, such as `0x80338126` (WinRM: no connection) or `0x800706BA` (DCOM: the RPC server is unavailable).
 
 What to do: check the name. On that machine, turn on WinRM (`winrm quickconfig`, as administrator), or allow **Windows Management Instrumentation (WMI-In)** in its firewall for DCOM.
 

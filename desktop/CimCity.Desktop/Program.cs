@@ -620,8 +620,10 @@ static class Program
             if (!trip) fail++;
             var sw = Stopwatch.StartNew();
             var (none, p) = await Task.Run(() => LiveHost.Connect("cimcity-nosuch.invalid", null));
-            var unk = none == null && (string?)p.Item2["code"] == "unreachable" && ((string?)p.Item2["detail"] ?? "").Contains("can't find") && sw.Elapsed < TimeSpan.FromSeconds(40);
-            Console.WriteLine($"{(unk ? "ok  " : "FAIL")} an unknown machine is unreachable, by name, in {sw.ElapsedMilliseconds} ms: {(string?)p.Item2?["code"]} {((string?)p.Item2?["detail"])?.ReplaceLineEndings(" ")}");
+            // In a domain WinRM looks the name up and says it can't be found; outside one (a hosted runner) it refuses for TrustedHosts first.
+            var why = (string?)p.Item2["detail"] ?? "";
+            var unk = none == null && (string?)p.Item2["code"] == "unreachable" && (why.Contains("can't find") || why.Contains("TrustedHosts list")) && sw.Elapsed < TimeSpan.FromSeconds(40);
+            Console.WriteLine($"{(unk ? "ok  " : "FAIL")} an unknown machine is unreachable, said as a name or TrustedHosts, in {sw.ElapsedMilliseconds} ms: {(string?)p.Item2?["code"]} {((string?)p.Item2?["detail"])?.ReplaceLineEndings(" ")}");
             if (!unk) fail++;
             sw.Restart();
             var (me, mp) = await Task.Run(() => LiveHost.Connect(Environment.MachineName, null));
@@ -938,7 +940,7 @@ sealed class LiveHost
     internal static (LiveHost? host, (int, JsonNode) problem) Connect(string computer, CimCredential? cred)
     {
         var tried = new List<string>();
-        var unknownName = false;
+        bool unknownName = false, untrusted = false;
         foreach (var (name, o) in new (string, CimSessionOptions)[] { ("WinRM", new WSManSessionOptions()), ("DCOM", new DComSessionOptions()) })
         {
             if (cred != null) o.AddDestinationCredentials(cred);
@@ -956,10 +958,12 @@ sealed class LiveHost
                 if (Cim(ex) is { } ce && (Code((int)ce.NativeErrorCode, hr) == "denied" || hr == 0x8007052E))
                     return (null, Problem("denied", $"{computer} refused this account ({name}). Remote WMI needs an administrator of {computer}, or a member of its Remote Management Users group for WinRM."));
                 unknownName |= hr == 0x803381B9;   // WinRM: the name can't be resolved
+                untrusted |= hr == 0x803380E4;     // WinRM on a PC outside a domain: only TrustedHosts, before the name is even looked up
                 tried.Add($"{name}: {ex.Message.Trim()} (0x{hr:X8})");
             }
         }
         return (null, Problem("unreachable", unknownName ? $"CimCity can't find a machine called {computer}. Check the name."
+            : untrusted ? $"This PC isn't in a domain, so WinRM only opens machines in its TrustedHosts list, and DCOM didn't answer either. As administrator, add {computer} with Set-Item WSMan:\\localhost\\Client\\TrustedHosts -Value {computer} -Concatenate, then try again.\n\n" + string.Join("\n", tried)
             : $"Neither WinRM nor DCOM answered on {computer}. On {computer}, turn on WinRM (winrm quickconfig, as administrator), or allow Windows Management Instrumentation (WMI-In) in its firewall.\n\n" + string.Join("\n", tried)));
     }
 
