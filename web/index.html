@@ -1095,10 +1095,12 @@ function makeParcel(ns, surf, name, kind, area) {
     const nb = Math.max(1, Math.round(sq / bw)), up = n => Math.ceil(n / bw), spare = up(spareN) * bw;
     const faces = big.reduce((a, s) => a + up(s.cls.length), 0) + (pack ? up(small.length) : keys.reduce((a, [, l]) => a + up(l.length), 0)) + spare / bw;
     const pairs = Math.max(1, Math.ceil(faces / (2 * nb)));
-    return { bw, nb, pairs, empty: pairs * 2 * nb * bw - (surf.length + spare) };
+    return { bw, nb, pairs, faces, empty: pairs * 2 * nb * bw - (surf.length + spare) };
   };
   let g = plan(7); for (let bw = 6; bw >= 4; bw--) { const p = plan(bw); if (p.empty < g.empty) g = p; }
-  const { bw, nb, pairs } = g, w = 2 * bw * nb + 2 * (nb - 1), d = PAIR * pairs + 4, bx = b => b * (2 * bw + 2);
+  // A quarter of 8+ blocks gives one block (by name, in neither the first pair nor the last) to a park; its classes move on.
+  const { bw, nb } = g, pk = Math.ceil((g.faces + 2) / (2 * nb)), park = g.pairs * nb >= 8 && pk >= 3, pairs = park ? pk : g.pairs;
+  const w = 2 * bw * nb + 2 * (nb - 1), d = PAIR * pairs + 4, bx = b => b * (2 * bw + 2);
   // Segments, from the quarter's corner: east-west, one a street line a block (half into the cross streets beside it, so they
   // meet; the last line is the avenue below), then the cross streets, one a pair.
   const segs = [];
@@ -1119,12 +1121,14 @@ function makeParcel(ns, surf, name, kind, area) {
   const named = new Map(), nm = s => { const n = named.get(s) || 0; named.set(s, n + 1); return nth([s], n); };
   const own = [...big, ...(pack ? Array.from({ length: Math.ceil(small.length / (bw * nb)) }, (_, x) => small.slice(x * bw * nb, (x + 1) * bw * nb)).map(l => ({ base: nm(base(keyed.get(l[0]))), cls: l }))
     : keys.map(([k, l]) => ({ base: nm(base(k)), cls: l })))];
-  const lots = new Map(), spareLots = []; let f = 0;
+  const lots = new Map(), spareLots = [], pb = park ? nb + hsh(name) % ((pairs - 2) * nb) : -1;
+  const held = new Set(park ? [pb + Math.floor(pb / nb) * nb, pb + Math.floor(pb / nb) * nb + nb] : []);   // its up and down rows
+  let f = 0; const next = () => { while (held.has(f)) f++; return faces[f++]; };
   for (const s of own) for (let x = 0; x < s.cls.length; x += bw) {
-    const fc = Object.assign(faces[f++], { kind: 'house', s }); if (!x) fc.name = streetName(s);   // named on its first face
+    const fc = Object.assign(next(), { kind: 'house', s }); if (!x) fc.name = streetName(s);   // named on its first face
     s.cls.slice(x, x + bw).forEach((c, q) => lots.set(c, fc.lots[q]));
   }
-  while (spareLots.length < spareN) { const fc = faces[f++]; fc.kind = 'spare'; spareLots.push(...fc.lots); }
+  while (spareLots.length < spareN) { const fc = next(); fc.kind = 'spare'; spareLots.push(...fc.lots); }
   const zc = {}; for (const c of surf) { const z = zoneOf(c.n); zc[z] = (zc[z] || 0) + 1; }
   const zone = (Object.entries(zc).sort((a, b) => b[1] - a[1])[0] || ['vend'])[0];
   return { ns, name, kind, area, streets, segs, faces, lots, spareLots, bw, nb, pairs, rows: pairs, w, d, count: surf.length, zone, used: surf.length, spare: spareLots.length, slots: spareLots.map(() => []) };
@@ -1210,13 +1214,23 @@ function estatesOf(ns, cls) {
   }
   return out;
 }
-// Park bands above estate d's bottom band until it is `to` tiles deep; the bottom band's spare lots move down with it.
+// Park pairs above estate d's last pair until it is `to` tiles deep, one park with no street through it. The last pair moves
+// down with its lots (spare lots too) and the avenue line under it, and gets a copy of its street line above it (the pair over
+// the park keeps facing the old one); the cross streets run on through the park. Segments are only added or moved: lots and
+// faces know theirs by index.
 function padParcel(d, to) {
-  const n = (to - d.d) / PITCH, last = d.bands.length - 1;
+  const n = (to - d.d) / PAIR, k = d.pairs - 1, cut = 4 + PAIR * k, dy = PAIR * n;
   if (!n) return;
-  d.bands.splice(last, 0, ...Array.from({ length: n }, () => ({ kind: 'park' })));
-  d.spareLots = d.spareLots.map(([di, dj]) => [di, dj >= last * PITCH ? dj + n * PITCH : dj]);
-  d.rows = d.bands.length; d.d = to;
+  const copy = new Map(); d.segs.forEach((s, x) => { if (s.axis === 'h' && s.j0 === cut) copy.set(x, d.segs.push({ ...s, j0: s.j0 + dy, j1: s.j1 + dy }) - 1); });
+  for (const s of d.segs) if (s.ave) { s.j0 += dy; s.j1 += dy; } else if (s.axis === 'v' && s.j1 === d.d) s.j1 += dy;
+  const last = d.faces.slice(2 * k * d.nb);
+  for (const f of last) { if (copy.has(f.sg) && f.lots[0].at[1] === cut + 2) f.sg = copy.get(f.sg);
+    for (const l of f.lots) { if (l.at[1] === cut + 2 && copy.has(l.sg)) l.sg = copy.get(l.sg); l.at[1] += dy; } }
+  const park = [];
+  for (let p = 0; p < 2 * n; p++) for (let b = 0; b < d.nb; b++) { const sg = k * d.nb + b, x0 = b * (2 * d.bw + 2);
+    park.push({ sg, kind: 'park', lots: Array.from({ length: d.bw }, (_, x) => ({ at: [x0 + 2 * x, cut + 2 + 2 * p], face: 3, sg })) }); }
+  d.faces.splice(2 * k * d.nb, 0, ...park);
+  d.pairs += n; d.rows = d.pairs; d.d = to;
 }
 function makeTown(ns) {
   const cls = ns.classes.filter(c => !c.as);
@@ -1235,7 +1249,7 @@ function makeTown(ns) {
   for (const sh of shelves) { const to = Math.max(...sh.map(d => d.d)); for (const d of sh) padParcel(d, to); }
   // A shelf one avenue narrower than the town would put its east avenue beside the ring road: its last estate gets a column of
   // park, so the avenue is the ring road.
-  for (const sh of shelves) { const d = sh[sh.length - 1]; if (w - (d.i0 + d.w) === AVE) d.w += AVE; }
+  for (const sh of shelves) { const d = sh[sh.length - 1]; if (w - (d.i0 + d.w) === AVE) { for (const s of d.segs) if (s.i1 === d.w) s.i1 += AVE; d.w += AVE; } }
   const t = { ns, name: townName(ns.name), kind: kindOf(ns.name), estates: es, count: cls.length, w: w + 2 * RING, d: y + shelfH + 2 * RING, campus: isSite(ns.name) };
   for (const d of es) d.town = t;
   return t;

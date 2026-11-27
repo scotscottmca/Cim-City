@@ -179,7 +179,7 @@ with sync_playwright() as p:
     # #48: a quarter is blocks: pairs of lot rows back to back between streets 6 tiles apart, cross streets between blocks.
     GRID = """(() => { const c = (n, base) => ({ n, chain: [{ n: 'R' }, { n: 'M' }, { n: base }, { n }], external: '', kids: [], p: [] });
       const mk = (N, per) => makeParcel({ name: 'root\\\\G' }, Array.from({ length: N }, (_, k) => c('G_Q' + k, 'G_B' + Math.floor(k / per))), 'G', 'city', true);
-      const big = mk(300, 12), one = mk(1, 1), thin = mk(6, 6);
+      const big =mk(300, 12), one = mk(1, 1), thin = mk(6, 6);
       const ok = p => p.d === 6 * p.pairs + 4 && p.w === 2 * p.bw * p.nb + 2 * (p.nb - 1) && p.bw >= 4 && p.bw <= 7;
       const twoSided = p => p.segs.filter(s => s.axis === 'h' && !s.ave && s.j0 > 4).every(s => p.faces.some(f => f.sg === p.segs.indexOf(s) && f.lots.some(l => l.face === 1)) && p.faces.some(f => f.sg === p.segs.indexOf(s) && f.lots.some(l => l.face === 3)));
       const corners = p => [...p.lots.values()].filter(l => p.segs[l.sg].axis === 'v').every(l => l.face === 0 || l.face === 2);
@@ -201,6 +201,12 @@ with sync_playwright() as p:
     check('parks: no lot below its estate after padding', pads[1])
     check('parks: padding is park faces, not strips', pads[2])
     check('parks: a quarter of 8+ blocks has a park block', pads[3])
+    # padded by whole pairs (one pair deep too), every house and spare lot still fronts its own segment, each lot once
+    check('parks: after padding, every lot fronts its segment', ev(pg, """(() => { const c = (n, base) => ({ n, chain: [{ n: 'R' }, { n: 'M' }, { n: base }, { n }], external: '', kids: [], p: [] });
+      const mk = (N, per) => makeParcel({ name: 'root\\\\G' }, Array.from({ length: N }, (_, k) => c('G_Q' + k, 'G_B' + Math.floor(k / per))), 'G', 'city', true);
+      const fronts = p => p.faces.filter(f => f.kind !== 'park').flatMap(f => f.lots).every(l => { const s = p.segs[l.sg], [fi, fj] = frontOf({ i0: 0, j0: 0 }, l); return fi >= s.i0 && fi <= s.i1 && fj >= s.j0 && fj <= s.j1; });
+      const once = p => new Set(p.faces.flatMap(f => f.lots).map(l => l.at + '')).size === p.faces.length * p.bw && p.faces.length === 2 * p.nb * p.pairs;
+      return [[300, 12, 18], [6, 6, 12], [40, 5, 6], [1, 1, 24]].every(([N, per, pad]) => { const p = mk(N, per); padParcel(p, p.d + pad); return fronts(p) && once(p) && p.d === 6 * p.pairs + 4 && p.segs.every(s => s.ave ? s.j0 === p.d : s.j1 <= p.d); }); })()"""))
     check('blocks: every street segment with houses has houses on both sides, or is a quarter edge', ev(pg, """M.rows.filter(r => r.axis === 'h' && !r.ave && r.j0 > r.d.j0 + 4 && M.blds.some(b => b.d === r.d && b.sg === r.sg)).every(r => { const bs = M.blds.filter(b => b.d === r.d && b.sg === r.sg); return bs.some(b => b.front[1] < b.j0) && bs.some(b => b.front[1] > b.j1) || M.blds.filter(b => b.d === r.d).length < 2 * r.d.bw; })"""))
     check('blocks: a quarter 2+ blocks wide has crossroads', ev(pg, "M.districts.filter(d => d.nb >= 2).every(d => [...M.net.cells.values()].some(c => (c.piece === 'cross' || c.piece === 'T') && c.i > d.i0 && c.i < d.i1 && c.j > d.j0 && c.j < d.j1))"))
     check('blocks: the road network is one part, all Kenney pieces', ev(pg, "M.net.bad.length === 0"))
