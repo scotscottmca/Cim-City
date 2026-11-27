@@ -309,7 +309,7 @@ dialog:not(.live) .onlylive,dialog.live .nolive{display:none!important}   /* bea
    is white. A panel that takes focus lies on the map, which has any colour: it gets a third ring, light by day. */
 :focus-visible,.drop:focus-within{outline:2px solid var(--amber);outline-offset:2px;box-shadow:0 0 0 2px var(--text)}
 #sideToggle:focus-visible{outline-offset:-4px;box-shadow:inset 0 0 0 2px var(--text)}
-.panel:focus-visible{box-shadow:0 0 0 2px var(--text),0 0 0 6px var(--on-fg)}
+.panel:focus-visible{box-shadow:0 0 0 1px var(--text),0 0 0 2px var(--on-fg),0 0 0 5px var(--text),0 0 0 6px var(--on-fg)}
 .floor:focus-visible,.apt:focus-visible{outline-offset:-6px;box-shadow:inset 0 0 0 2px #fff}
 </style>
 </head>
@@ -1063,18 +1063,20 @@ const STOP_KEYS = new Set(['GROUPID', 'SITEID', 'INSTANCEID', 'UNIQUEID', 'OBJEC
 
 // A quarter's landmark: its most-inherited-from class (structure, not counts, so live counts never move it), ties to the first name.
 const landmarkOf = cls => cls.reduce((a, c) => !a || c.kids.length > a.kids.length || c.kids.length === a.kids.length && c.n < a.n ? c : a, null);
-// A quarter, top to bottom (each band one row of 2-deep lots over a 1-tile road, 3 tiles apart): a square at its head; a row (or
-// rows) of its own for every street of 3+ classes, the landmark's street first; the 1- and 2-class streets gathered into closes
-// of up to 8 houses by close key (a road from the west, a turning head, park beyond); spare rows at the bottom.
+// A quarter is blocks (#48). Top to bottom: a square at its head, then pairs of lot rows back to back, a street every PAIR tiles
+// (the first under the square; the last pair's down row faces the avenue below). Across: nb blocks of bw lots a row, a cross
+// street between two blocks from the first street to the avenue, and a block's end lot beside one faces it. A face (one row of
+// one block) holds one class street, in reading order: every street of 3+ classes, the landmark's first; then the 1- and
+// 2-class streets gathered by close key, as class streets of their own (closes come back as pockets); spare faces; park.
 function makeParcel(ns, surf, name, kind, area) {
   const groups = new Map();
   for (const c of surf) { const st = streetOf(c); if (!groups.has(st)) groups.set(st, []); groups.get(st).push(c); }
   const streets = [...groups].map(([base, cls]) => ({ base, cls: cls.sort((a, b) => a.chain.length - b.chain.length || a.n.localeCompare(b.n)) }));
   const lm = landmarkOf(surf), lmSt = lm && streetOf(lm);
-  const sq = Math.max(4, Math.min(120, Math.ceil(Math.sqrt((surf.length + streets.length) * 1.3)))), cs = w => Math.min(8, w - 2);
+  const sq = Math.max(4, Math.min(120, Math.ceil(Math.sqrt((surf.length + streets.length) * 1.3))));
   // A quarter with more than two rows' worth of 1- and 2-class streets (a namespace with little inheritance, such as root\wmi)
-  // packs them, and its streets under a quarter of a row, into full through rows in close-key order: hundreds of 5-house closes
-  // and 3-house rows made a sliver of dead ends a fifth houses (#48).
+  // packs them, and its streets under a quarter of a row, into long class streets in close-key order: hundreds of 5-house
+  // closes and 3-house rows made a sliver of dead ends a fifth houses (#48).
   const pack = streets.reduce((a, s) => a + (s.cls.length < 3 ? s.cls.length : 0), 0) > 2 * sq, minRow = pack ? Math.max(3, Math.ceil(sq / 4)) : 3;
   const big = streets.filter(s => s.cls.length >= minRow).sort((a, b) => (b.base === lmSt) - (a.base === lmSt) || b.cls.length - a.cls.length || a.base.localeCompare(b.base));
   // Closes: a close key with under 3 houses falls back to the family key, then the vendor, then one corner close.
@@ -1085,30 +1087,51 @@ function makeParcel(ns, surf, name, kind, area) {
   }
   const byKey = new Map(); for (const [c, k] of keyed) { if (!byKey.has(k)) byKey.set(k, []); byKey.get(k).push(c); }
   const keys = [...byKey].sort((a, b) => (a[0] === '') - (b[0] === '') || a[0].localeCompare(b[0]));
-  // Width: of the widths from half of ~square to all of it (narrower is a sliver), the one whose rows are most houses, ties to the
-  // wider. A close holds up to 8 houses, never more than its row has room for beside its turning head and a park lot.
-  const small = keys.flatMap(([, l]) => l);
-  const plotsAt = w => w * (big.reduce((a, s) => a + Math.ceil(s.cls.length / w), 0) + (pack ? Math.ceil(small.length / w) : keys.reduce((a, [, l]) => a + Math.ceil(l.length / cs(w)), 0)));
-  let wl = sq; for (let w = sq - 1; w >= Math.max(4, Math.ceil(sq / 2)); w--) if (plotsAt(w) < plotsAt(wl)) wl = w;
-  const named = new Map(), closes = [], packed = [];
-  if (pack) for (let x = 0; x < small.length; x += wl) {
-    const k = keyed.get(small[x]), [v, w] = nameWords(k);
-    packed.push({ base: w.length ? k.slice(v.length + 1) : k || 'Corner', cls: small.slice(x, x + wl) });
-  }
-  for (const [k, l] of pack ? [] : keys) {
-    const [v, w] = nameWords(k), base = (w.length ? k.slice(v.length + 1) : k || 'Corner') + ' Close';
-    for (let x = 0; x < l.length; x += cs(wl)) { const n = named.get(base) || 0; named.set(base, n + 1); closes.push({ name: nth([base], n), key: k, houses: l.slice(x, x + cs(wl)) }); }
-  }
-  const bands = [{ kind: 'square' }], lots = new Map(), at = lotAt;
-  for (const s of [...big, ...packed]) for (let x = 0; x < s.cls.length; x += wl) { const b = bands.push({ kind: 'street', s, n: Math.min(wl, s.cls.length - x) }) - 1; s.cls.slice(x, x + wl).forEach((c, k) => lots.set(c, at(b, k))); }
-  for (const cl of closes) { const b = bands.push({ kind: 'close', close: cl, n: cl.houses.length }) - 1; cl.houses.forEach((c, k) => lots.set(c, at(b, k))); }
-  // Spare lots: 15% of the classes, at least 3, in whole rows, parks until a class takes one (see growCity). The crews'
+  // Spare lots: 15% of the classes, at least 3, in whole faces, parks until a class takes one (see growCity). The crews'
   // yard is not in a town: one for the region, on open ground (placeYard).
-  const spareLots = [];
-  for (let k = 0; spareLots.length < Math.max(3, Math.ceil(surf.length * .15)) || k % wl; k++) { if (!(k % wl)) bands.push({ kind: 'spare', n: 0 }); spareLots.push(at(bands.length - 1, k % wl)); }
+  const small = keys.flatMap(([, l]) => l), spareN = Math.max(3, Math.ceil(surf.length * .15));
+  // Blocks about square across; of 4 to 7 lots a face, the width that leaves the fewest lots empty, ties to the wider.
+  const plan = bw => {
+    const nb = Math.max(1, Math.round(sq / bw)), up = n => Math.ceil(n / bw), spare = up(spareN) * bw;
+    const faces = big.reduce((a, s) => a + up(s.cls.length), 0) + (pack ? up(small.length) : keys.reduce((a, [, l]) => a + up(l.length), 0)) + spare / bw;
+    const pairs = Math.max(1, Math.ceil(faces / (2 * nb)));
+    return { bw, nb, pairs, faces, empty: pairs * 2 * nb * bw - (surf.length + spare) };
+  };
+  let g = plan(7); for (let bw = 6; bw >= 4; bw--) { const p = plan(bw); if (p.empty < g.empty) g = p; }
+  // A quarter of 8+ blocks gives one block (by name, in neither the first pair nor the last) to a park; its classes move on.
+  const { bw, nb } = g, pk = Math.ceil((g.faces + 2) / (2 * nb)), park = g.pairs * nb >= 8 && pk >= 3, pairs = park ? pk : g.pairs;
+  const w = 2 * bw * nb + 2 * (nb - 1), d = PAIR * pairs + 4, bx = b => b * (2 * bw + 2);
+  // Segments, from the quarter's corner: east-west, one a street line a block (half into the cross streets beside it, so they
+  // meet; the last line is the avenue below), then the cross streets, one a pair.
+  const segs = [];
+  for (let L = 0; L <= pairs; L++) for (let b = 0; b < nb; b++) { const j0 = L < pairs ? 4 + PAIR * L : d;
+    segs.push({ axis: 'h', i0: b ? bx(b) - 1 : 0, j0, i1: b < nb - 1 ? bx(b) + 2 * bw + 1 : w, j1: j0 + ROW_W, ave: L === pairs, fixed: false }); }
+  const cross = (b, k) => (pairs + 1) * nb + b * pairs + k;
+  for (let b = 0; b < nb - 1; b++) for (let k = 0; k < pairs; k++)
+    segs.push({ axis: 'v', i0: bx(b) + 2 * bw, j0: 4 + PAIR * k, i1: bx(b) + 2 * bw + 2, j1: k < pairs - 1 ? 4 + PAIR * (k + 1) : d, ave: false, fixed: true });
+  // Faces in reading order: a pair's up row (facing the street above), then its down row, block by block.
+  const faces = [];
+  for (let k = 0; k < pairs; k++) for (const down of [0, 1]) for (let b = 0; b < nb; b++) {
+    const sg = (k + down) * nb + b, dj = 6 + PAIR * k + 2 * down;
+    faces.push({ sg, kind: 'park', lots: Array.from({ length: bw }, (_, x) => ({ at: [bx(b) + 2 * x, dj],
+      ...x === 0 && b > 0 ? { face: 2, sg: cross(b - 1, k) } : x === bw - 1 && b < nb - 1 ? { face: 0, sg: cross(b, k) } : { face: down ? 1 : 3, sg } })) });
+  }
+  // A quarter of many small streets packs them, in close-key order, into class streets a row of blocks long.
+  const base = k => { const [v, w] = nameWords(k); return w.length ? k.slice(v.length + 1) : k || 'Corner'; };
+  const named = new Map(), nm = s => { const n = named.get(s) || 0; named.set(s, n + 1); return nth([s], n); };
+  const own = [...big, ...(pack ? Array.from({ length: Math.ceil(small.length / (bw * nb)) }, (_, x) => small.slice(x * bw * nb, (x + 1) * bw * nb)).map(l => ({ base: nm(base(keyed.get(l[0]))), cls: l }))
+    : keys.map(([k, l]) => ({ base: nm(base(k)), cls: l })))];
+  const lots = new Map(), spareLots = [], pb = park ? nb + hsh(name) % ((pairs - 2) * nb) : -1;
+  const held = new Set(park ? [pb + Math.floor(pb / nb) * nb, pb + Math.floor(pb / nb) * nb + nb] : []);   // its up and down rows
+  let f = 0; const next = () => { while (held.has(f)) f++; return faces[f++]; };
+  for (const s of own) for (let x = 0; x < s.cls.length; x += bw) {
+    const fc = Object.assign(next(), { kind: 'house', s }); if (!x) fc.name = streetName(s);   // named on its first face
+    s.cls.slice(x, x + bw).forEach((c, q) => lots.set(c, fc.lots[q]));
+  }
+  while (spareLots.length < spareN) { const fc = next(); fc.kind = 'spare'; spareLots.push(...fc.lots); }
   const zc = {}; for (const c of surf) { const z = zoneOf(c.n); zc[z] = (zc[z] || 0) + 1; }
   const zone = (Object.entries(zc).sort((a, b) => b[1] - a[1])[0] || ['vend'])[0];
-  return { ns, name, kind, area, streets, closes, bands, lots, spareLots, wl, w: wl * 2, rows: bands.length, d: bands.length * PITCH - ROW_W, count: surf.length, zone, used: surf.length, spare: spareLots.length, slots: spareLots.map(() => []) };
+  return { ns, name, kind, area, streets, segs, faces, lots, spareLots, bw, nb, pairs, rows: pairs, w, d, count: surf.length, zone, used: surf.length, spare: spareLots.length, slots: spareLots.map(() => []) };
 }
 
 // ---------- region of towns ----------
@@ -1117,15 +1140,15 @@ function makeParcel(ns, surf, name, kind, area) {
 // names, so the same machine always gives the same map, and live counts (heights) never move a town.
 const SPLIT = 60, QMIN = 20;   // classes: a town splits at SPLIT, a quarter has QMIN at least
 // Roads are Kenney's: one road 2 tiles wide everywhere (a row's street, the avenues round an estate and between estates, a town's
-// ring road), on a 2-tile lattice (estate edges even). A band is a row of lots LOT deep over its street, PITCH tiles from the
-// next; the bottom band has no street of its own, its houses face the avenue below. A town's plate is its estates, the ring
-// road round them and a sidewalk rim one tile wide (RING: rim and road). Every road centre below comes from these.
-const ROW_W = 2, AVE = 2, LOT = 2, PITCH = LOT + ROW_W, RING = 1 + AVE;
+// ring road), on a 2-tile lattice (estate edges even). A quarter is a square SQ deep, then pairs of lot rows LOT deep back to
+// back, a street every PAIR tiles; the last pair's down row has no street of its own, its houses face the avenue below. A town's
+// plate is its estates, the ring road round them and a sidewalk rim one tile wide (RING: rim and road). Every road centre below
+// comes from these.
+const ROW_W = 2, AVE = 2, LOT = 2, SQ = 4, PAIR = 2 * LOT + ROW_W, RING = 1 + AVE;
 const aveC = d => ({ w: d.i0 - AVE / 2, e: d.i1 + AVE / 2, n: d.j0 - AVE / 2, s: d.j1 + AVE / 2 });   // centre lines of the avenues round estate d
 const ringC = t => ({ w: t.i0 + RING - AVE / 2, e: t.i1 - RING + AVE / 2, n: t.j0 + RING - AVE / 2, s: t.j1 - RING + AVE / 2 });   // of town t's ring road
-const rowJ = (d, x) => d.j0 + x * PITCH + LOT;   // band x's street (its near edge)
-const rowC = row => row.j + ROW_W / 2;   // a row street's centre line
-const lotAt = (b, k) => [k * LOT, b * PITCH];   // lot k of band b, from the quarter's corner
+// Lot l of estate d's front, in world tiles: the middle of the street cell before it, on the side it faces (as ARMS).
+const frontOf = (d, l) => { const i = d.i0 + l.at[0], j = d.j0 + l.at[1]; return [[i + 3, j + 1], [i + 1, j + 3], [i - 1, j + 1], [i + 1, j - 1]][l.face]; };
 const isEvClass = c => /^__\w*Event$/.test(c.external);
 const FAMILIES = [   // [sign caption, class-name family, estate name]; first match wins
   ['Win32_Perf*', /^Win32_Perf/i, 'Counter Exchange'], ['CIM_*', /^CIM_/i, 'Standards Square'], ['MSNdis_*', /^MSNdis/i, 'Network Docks'],
@@ -1191,13 +1214,23 @@ function estatesOf(ns, cls) {
   }
   return out;
 }
-// Park bands above estate d's bottom band until it is `to` tiles deep; the bottom band's spare lots move down with it.
+// Park pairs above estate d's last pair until it is `to` tiles deep, one park with no street through it: park faces on every
+// row of it, the would-be street rows between the pairs too. The last pair moves down with its lots (spare lots too) and the
+// avenue line under it, and gets a copy of its street line above it (the pair over the park keeps facing the old one); the
+// cross streets run on through the park. Segments are only added or moved: lots and faces know theirs by index.
 function padParcel(d, to) {
-  const n = (to - d.d) / PITCH, last = d.bands.length - 1;
+  const n = (to - d.d) / PAIR, k = d.pairs - 1, cut = 4 + PAIR * k, dy = PAIR * n;
   if (!n) return;
-  d.bands.splice(last, 0, ...Array.from({ length: n }, () => ({ kind: 'park' })));
-  d.spareLots = d.spareLots.map(([di, dj]) => [di, dj >= last * PITCH ? dj + n * PITCH : dj]);
-  d.rows = d.bands.length; d.d = to;
+  const copy = new Map(); d.segs.forEach((s, x) => { if (s.axis === 'h' && s.j0 === cut) copy.set(x, d.segs.push({ ...s, j0: s.j0 + dy, j1: s.j1 + dy }) - 1); });
+  for (const s of d.segs) if (s.ave) { s.j0 += dy; s.j1 += dy; } else if (s.axis === 'v' && s.j1 === d.d) s.j1 += dy;
+  const last = d.faces.slice(2 * k * d.nb);
+  for (const f of last) { if (copy.has(f.sg) && f.lots[0].at[1] === cut + 2) f.sg = copy.get(f.sg);
+    for (const l of f.lots) { if (l.at[1] === cut + 2 && copy.has(l.sg)) l.sg = copy.get(l.sg); l.at[1] += dy; } }
+  const park = [];
+  for (let p = 0; p < 3 * n - 1; p++) for (let b = 0; b < d.nb; b++) { const sg = k * d.nb + b, x0 = b * (2 * d.bw + 2);
+    park.push({ sg, kind: 'park', lots: Array.from({ length: d.bw }, (_, x) => ({ at: [x0 + 2 * x, cut + 2 + 2 * p], face: 3, sg })) }); }
+  d.faces.splice(2 * k * d.nb, 0, ...park);
+  d.pairs += n; d.rows = d.pairs; d.d = to;
 }
 function makeTown(ns) {
   const cls = ns.classes.filter(c => !c.as);
@@ -1216,7 +1249,7 @@ function makeTown(ns) {
   for (const sh of shelves) { const to = Math.max(...sh.map(d => d.d)); for (const d of sh) padParcel(d, to); }
   // A shelf one avenue narrower than the town would put its east avenue beside the ring road: its last estate gets a column of
   // park, so the avenue is the ring road.
-  for (const sh of shelves) { const d = sh[sh.length - 1]; if (w - (d.i0 + d.w) === AVE) d.w += AVE; }
+  for (const sh of shelves) { const d = sh[sh.length - 1]; if (w - (d.i0 + d.w) === AVE) { for (const s of d.segs) if (s.i1 === d.w) s.i1 += AVE; d.w += AVE; } }
   const t = { ns, name: townName(ns.name), kind: kindOf(ns.name), estates: es, count: cls.length, w: w + 2 * RING, d: y + shelfH + 2 * RING, campus: isSite(ns.name) };
   for (const d of es) d.town = t;
   return t;
@@ -1346,11 +1379,15 @@ function pieceOf(arms) {
     const k = [0, 1, 2, 3].find(k => arms[k] && arms[(k + 1) % 4]); return { piece: 'bend', rot: k }; }
   return { piece: null, rot: 0 };
 }
+// A segment's own road cells: an east-west one stops at the cross streets it meets (theirs, fixed).
+const cellsOf = r => [Math.ceil(r.i0 / 2) * 2, r.j0, Math.floor(r.i1 / 2) * 2, r.j1];
+// A street with no buildings yet: no road, park (a cross street and the avenue are road from the start).
+const roadless = r => !r.ave && !r.fixed && !(r.d.rowN && r.d.rowN[r.sg]);
 // The whole network of model m: towns, rows, roads between towns, the depots' roads (their pads count as an arm, not as road).
 function roadNet(m) {
   const set = new Map();
   for (const t of m.towns) townCells(t, set);
-  for (const r of m.rows) if (!r.ave && r.d.rowN && r.d.rowN[r.j]) putCells(set, [r.i0, r.j, r.close ? r.i1 : r.d.i1, r.j + ROW_W], r);   // a street once it has a building
+  for (const r of m.rows) if (!r.ave && !roadless(r)) putCells(set, cellsOf(r), r);   // a cross street always, a street once it has a building
   for (const r of m.roads) for (const k of routeCells(r.pts, [r.a, r.b])) if (!set.has(k)) set.set(k, 1);
   for (const y of [...m.yards, m.rank]) { for (const k of routeCells(y.road.pts, [y.road.a, y.road.b])) if (!set.has(k)) set.set(k, 1); putCells(set, [y.i0 - 1, y.j0 - 1, y.i1 + 1, y.j1 + 1], 'pad'); }
   const cells = new Map(), bad = [];
@@ -1361,7 +1398,7 @@ function roadNet(m) {
     cells.set(k, { i, j, arms, piece, rot, row: v === 1 ? null : v });
   }
   // the avenue below an estate is its bottom row's street: those cells carry that row (traffic paints them with it)
-  for (const r of m.rows) if (r.ave) for (let i = r.i0; i < r.d.i1; i += 2) { const c = cells.get(ckey(i, r.j)); if (c && !c.row) c.row = r; }
+  for (const r of m.rows) if (r.ave) { const [i0, j, i1] = cellsOf(r); for (let i = i0; i < i1; i += 2) { const c = cells.get(ckey(i, j)); if (c && !c.row) c.row = r; } }
   // One network: every cell reached from every other, so a vehicle always has a way (drive). A cell cut off from the largest part
   // is a defect (bad), and the tests fail on it.
   const part = new Map(); let parts = 0, big = null;
@@ -1416,36 +1453,38 @@ const wrapName = (text, room, fs) => {
 // A label as painted: its lines one under another along the road, the first raised so two lines still sit on it.
 const textOf = l => { const n = l.lines.length, w = Math.max(...l.lines.map(t => t.length)), [x, y] = P(l.i + .3, l.j + ROW_W / 2 + .12 - (n - 1) * .19 * l.fs / 8.5);
   return { bb: [x - 10 - n * 4.2, y - 10, x + w * 6 + 10, y + w * 3.5 + 10 + n * 9.4], x, y, lines: l.lines, fs: l.fs }; };
-// One quarter's square, rows, streets, buildings, crossings, parks and landmark (buildModel, and a new town that appears later).
+// A lamp .08 outside each corner of a crossroads or T in estate d between two of its arms (the block corners).
+const crossLamps = (m, d) => { for (const c of m.net.cells.values()) if ((c.piece === 'cross' || c.piece === 'T') && c.i > d.i0 && c.i < d.i1 && c.j > d.j0 && c.j < d.j1)
+  for (let k = 0; k < 4; k++) if (c.arms[k] && c.arms[(k + 1) % 4]) { const [a, b] = ARMS[k], [e, f] = ARMS[(k + 1) % 4]; m.trees.push({ i: c.i + 1 + (a + e) / 2 + Math.sign(a + e) * .08, j: c.j + 1 + (b + f) / 2 + Math.sign(b + f) * .08, s: c.i + c.j, lamp: true }); } };
+// One quarter's square, segments, streets, buildings, crossings, parks and landmark (buildModel, and a new town that appears later).
 function fillDistrict(m, d) {
-    m.squares.push({ d, i0: d.i0, j0: d.j0, i1: d.i1, j1: d.j0 + PITCH });
-    d.bands.forEach((b, x) => {
-      if (b.kind === 'square') return;
-      // A row's road runs the quarter's width, a close's only to its turning head; each meets the avenue on the west at a zebra.
-      // The bottom band's street is the avenue below the estate (ave: no road or crossing of its own); a park band has none.
-      const j = rowJ(d, x), i1 = b.kind === 'close' ? d.i0 + b.n * LOT + LOT : d.i1, ave = x === d.bands.length - 1;
-      if (b.kind !== 'park') {
-        const row = { d, j, i0: d.i0, i1, s: b.s || null, close: b.close || null, hot: false, ave };
-        m.rows.push(row); if (!ave) m.cross.push({ i: aveC(d).w, j, d, mouth: true, row });
+    m.squares.push({ d, i0: d.i0, j0: d.j0, i1: d.i1, j1: d.j0 + SQ });
+    // A segment is a row, in world tiles. An east-west one from the west avenue meets it at a zebra; the last line's is the avenue
+    // below the estate (ave: no road or crossing of its own); a cross street is road from the start (fixed).
+    const rs = d.segs.map((g, sg) => { const row = { d, sg, axis: g.axis, i0: d.i0 + g.i0, j0: d.j0 + g.j0, i1: d.i0 + g.i1, j1: d.j0 + g.j1, s: null, close: null, ave: g.ave, fixed: g.fixed, hot: false };
+      m.rows.push(row); if (g.axis === 'h' && !g.ave && !g.i0) m.cross.push({ i: aveC(d).w, j: row.j0, d, mouth: true, row }); return row; });
+    const who = new Map([...d.lots].map(([c, l]) => [l, c]));
+    for (const f of d.faces) {
+      if (f.kind === 'house') rs[f.sg].s = rs[f.sg].s || f.s;
+      // One name a class street, on its first face, centred on it; a long name gets smaller type (down to 6 px from 8.5), then wraps.
+      if (f.name) { const room = d.bw * 2 - .6, fs = Math.max(6, Math.min(8.5, 8.5 * room / (f.name.length * .228))), lines = wrapName(f.name, room, fs);
+        m.labels.push({ d, sg: f.sg, i: d.i0 + f.lots[0].at[0] + Math.max(0, (room - Math.max(...lines.map(t => t.length)) * .228 * fs / 8.5) / 2), j: rs[f.sg].j0, lines, fs }); }
+      for (const l of f.lots) {
+        const c = who.get(l), i = d.i0 + l.at[0], j = d.j0 + l.at[1];
+        if (!c) { const h = hsh(d.ns.name + i + ',' + j);   // a park face, and a lot nobody has yet: park
+          m.trees.push({ park: [i, j] }, { i: i + .55, j: j + .6, s: h }, { i: i + 1.45, j: j + .8, s: h >>> 3 }, { i: i + .9, j: j + 1.5, s: h >>> 6 }); continue; }
+        addBuilding(m, c, d, f.s, l);
+        // shrubs in a suburb's front yards, a planter before some city lots: on the side the lot faces
+        const [a, b] = ARMS[l.face].map(v => v / 2), at = (u, v) => ({ i: i + 1 - b * u + a * v, j: j + 1 + a * u + b * v });
+        if (d.kind === 'suburb') m.trees.push({ ...at(.78, .8), s: hsh(c.n), shrub: true }, { ...at(-.78, .8), s: hsh(c.n) >>> 4, shrub: true });
+        else if (d.kind === 'city' && hsh(c.n) % 3 === 0) m.trees.push({ ...at(0, .9), s: hsh(c.n), shrub: true });
       }
-      // One name a row, centred on its houses (and a close's turning head); a long name gets smaller type (down to 6 px from 8.5), then wraps.
-      if (b.n && (b.close || d.bands[x - 1].s !== b.s)) {   // a street that runs on to more rows is named on its first
-        const text = b.close ? b.close.name : streetName(b.s), room = (b.n + (b.close ? 1 : 0)) * 2 - .6, fs = Math.max(6, Math.min(8.5, 8.5 * room / (text.length * .228))), lines = wrapName(text, room, fs);
-        m.labels.push({ d, i: d.i0 + Math.max(0, (room - Math.max(...lines.map(t => t.length)) * .228 * fs / 8.5) / 2), j, lines, fs });
-      }
-      if (b.kind === 'park') for (let k = 0; k < d.w / LOT; k++) m.trees.push({ park: [d.i0 + k * LOT, j] });   // a park band has no street: park there too
-      for (let k = (b.n || 0) + (b.kind === 'close' ? 1 : 0); k < d.w / LOT; k++) {   // park past the houses (a close's turning head is road)
-        const i = d.i0 + k * LOT, jj = j - LOT, h = hsh(d.ns.name + i + ',' + jj);
-        m.trees.push({ park: [i, jj] }, { i: i + .55, j: jj + .6, s: h }, { i: i + 1.45, j: jj + .8, s: h >>> 3 }, { i: i + .9, j: jj + 1.5, s: h >>> 6 });
-      }
-    });
-    for (const s of d.streets) s.cls.forEach(c => { const [li, lj] = d.lots.get(c), i = d.i0 + li, j = d.j0 + lj; addBuilding(m, c, d, s, i, j);
-      // shrubs in a suburb's front yards, a planter before some city lots
-      if (d.kind === 'suburb') m.trees.push({ i: i + .22, j: j + 1.8, s: hsh(c.n), shrub: true }, { i: i + 1.78, j: j + 1.8, s: hsh(c.n) >>> 4, shrub: true });
-      else if (d.kind === 'city' && hsh(c.n) % 3 === 0) m.trees.push({ i: i + 1, j: j + 1.9, s: hsh(c.n), shrub: true });
-    });
-    // a street lamp at every other lot corner along each street, on the curb between two buildings
-    for (const r of m.rows) if (r.d === d && d.rowN && d.rowN[r.j]) for (let i = r.i0; i <= r.i1; i += 4) m.trees.push({ i, j: r.j - .08, s: i - r.i0, lamp: true });
+    }
+    // the column a shelf's last estate gained (makeTown) is park wherever no street line crosses it
+    for (let i = d.i0 + 2 * d.bw * d.nb + 2 * (d.nb - 1); i < d.i1; i += 2) for (let dj = 6; dj < d.d; dj += 2) if (!d.segs.some(s => s.axis === 'h' && s.j0 === dj)) m.trees.push({ park: [i, d.j0 + dj] });
+    // a street lamp every 4 tiles from the second cell along each street (between lots; block ends are crossLamps): the upper curb in even blocks, the lower in odd, none on a cross street or beside a shrub
+    const bp = 2 * d.bw + 2;
+    for (const r of rs) if (r.axis === 'h' && !r.ave && d.rowN && d.rowN[r.sg]) for (let i = cellsOf(r)[0] + 2; i <= r.i1; i += 4) { const x = i - d.i0, k = Math.floor(x / bp); const j = k % 2 ? r.j1 + .08 : r.j0 - .08; if (x - k * bp < 2 * d.bw && !m.trees.some(t => t.shrub && Math.hypot(t.i - i, t.j - j) < .3)) m.trees.push({ i, j, s: i - r.i0, lamp: true }); }
     // The square: paving (renderWorld) with a shrub every other tile round its edge.
     for (let i = d.i0 + 1; i < d.i1; i += 2) m.trees.push({ i, j: d.j0 + .35, s: hsh(d.name) + i, shrub: true }, { i, j: d.j0 + 2.65, s: hsh(d.name) + i + 1, shrub: true });
     // Landmark: the estate's most-inherited-from class (structure, not counts, so live counts never move it).
@@ -1536,8 +1575,9 @@ function buildModel(data) {
 
   for (const d of ds) fillDistrict(m, d);
   m.net = roadNet(m);
+  for (const d of ds) crossLamps(m, d);
   buildTransit(m, data);
-  for (const row of m.rows) row.hot = m.blds.some(b => b.d === row.d && b.rowJ === row.j && b.heat >= 50);
+  for (const row of m.rows) row.hot = m.blds.some(b => b.d === row.d && b.sg === row.sg && b.heat >= 50);
   // The coast: a gently wavy line south (+j) of the last town.
   const h = hsh(towns.map(t => t.ns.name).join('|'));
   m.coast = i => m.wj + 3 + 2.5 * Math.sin(i * .045 + h % 7) + 1.4 * Math.sin(i * .13 + (h >>> 4) % 5);
@@ -1627,14 +1667,14 @@ function floorsOf(c, z, d) {
   if (z === 'vend' && d.kind === 'city') fl = Math.max(fl, 14);
   return { fl: Math.min(fl, 28), unk: false };
 }
-function addBuilding(m, c, d, s, i, j) {
-  const z = zoneOf(c.n), { fl, unk } = floorsOf(c, z, d);
+function addBuilding(m, c, d, s, lot) {
+  const i = d.i0 + lot.at[0], j = d.j0 + lot.at[1], z = zoneOf(c.n), { fl, unk } = floorsOf(c, z, d);
   const ins = d.kind === 'suburb' ? .45 : d.kind === 'city' ? .22 : .14;
   const pal = d.kind === 'suburb' ? PAL.house : d.kind === 'industrial' ? PAL.factory : d.kind === 'port' ? PAL.port : PAL[z];
   const perf = D.perf[d.ns.name + '|' + c.n] || D.perf[c.n] || null;
-  const b = { c, d, s, z, fl, unk, h: fl * FL, i0: i + ins, i1: i + 2 - ins, j0: j + ins, j1: j + 2 - ins, front: [i + LOT / 2, j + LOT + ROW_W / 2], rowJ: j + LOT,
+  const b = { c, d, s, z, fl, unk, h: fl * FL, i0: i + ins, i1: i + 2 - ins, j0: j + ins, j1: j + 2 - ins, front: frontOf(d, lot), sg: lot.sg,
     col: pal[hsh(c.n) % pal.length], perf, heat: perf ? perf.load : 0, idx: m.blds.length };
-  d.rowN = d.rowN || {}; d.rowN[j + LOT] = (d.rowN[j + LOT] || 0) + 1;   // a street only where it has buildings
+  d.rowN = d.rowN || {}; d.rowN[lot.sg] = (d.rowN[lot.sg] || 0) + 1;   // a street only where it has buildings
   b.ins = ins; m.blds.push(b); m.by.set(d.ns.name + '|' + c.n, b);
   return b;
 }
@@ -1686,7 +1726,7 @@ const lcCross = c => { const x = c.i + AVE / 2, a = x + .1, k = c.j + ROW_W, zeb
   zebra.push([P(a + .55, c.j + ROW_W / 2), P(a + .61, c.j + ROW_W / 2), P(a + .61, k), P(a + .55, k)]);   // the stop line, on the way out
   return { bb: bboxOfTiles([[x, c.j], [x + .7, c.j], [x + .7, k], [x, k]], 0), cv: [P(x, c.j), P(x + .7, c.j), P(x + .7, k), P(x, k)], zebra, row: c.row }; };
 // A radio quarter's broadcast mast stands in the middle of its square.
-const mastOf = d => [(d.i0 + d.i1) / 2, d.j0 + PITCH / 2];
+const mastOf = d => [(d.i0 + d.i1) / 2, d.j0 + SQ / 2];
 const RIM = 1;   // the sidewalk round a town's plate, in tiles: a whole tile, so the road's curb starts where it ends
 // Kenney's road pieces as drawn: City Kit Roads at a 2-tile tile (read off road-straight.glb rendered at the map's projection). On
 // every side that is not an arm, a gutter band and over it a kerb band, the kerb KERB_H map units high with its face toward the
@@ -1764,7 +1804,7 @@ function renderWorld() {
       { p: dp(t.i0, t.j0, t.i1, t.j1), f: TM.walk }, { p: dp(t.i0 + RIM, t.j0 + RIM, t.i1 - RIM, t.j1 - RIM), f: TM.park });
   for (const d of M.districts) {   // an estate's sidewalk is the curb of the roads round it
     const g = shade(TM.ground[d.kind], .94 + (hsh(d.name) % 13) / 100);   // estates side by side differ a little
-    fl.push({ p: dp(d.i0, d.j0, d.i1, d.j1), f: g, z: shade(ZONES[d.zone].c, TM.zg) }, { p: dp(d.i0 + .12, d.j0 + .12, d.i1 - .12, d.j0 + PITCH - .12), f: TM.walk });   // and its square
+    fl.push({ p: dp(d.i0, d.j0, d.i1, d.j1), f: g, z: shade(ZONES[d.zone].c, TM.zg) }, { p: dp(d.i0 + .12, d.j0 + .12, d.i1 - .12, d.j0 + SQ - .12), f: TM.walk });   // and its square
   }
   M.roadPaint = roadPaint(M.net);
   for (const t of M.towns) if (t.campus) {   // the ConfigMgr site is a walled campus, with a gate on each side
@@ -1779,7 +1819,7 @@ function renderWorld() {
     const tb = (i0, j0, i1, j1, lift = 0) => bboxOfTiles([[i0, j0], [i1, j0], [i1, j1], [i0, j1]], lift);
     const lc = [];
     for (const c of M.cross) lc.push(lcCross(c));
-    for (const row of M.rows) if (!row.ave && !(row.d.rowN && row.d.rowN[row.j])) lc.push({ bb: tb(row.i0, row.j, row.close ? row.i1 : row.d.i1, row.j + ROW_W), cv: dp(row.i0, row.j, row.close ? row.i1 : row.d.i1, row.j + ROW_W), row, strip: true });   // a street with no buildings yet is park
+    for (const row of M.rows) if (roadless(row)) lc.push({ bb: tb(...cellsOf(row)), cv: dp(...cellsOf(row)), row, strip: true });   // a street with no buildings yet is park
     for (const t of M.trees) if (t.park) lc.push({ bb: tb(t.park[0], t.park[1], t.park[0] + 2, t.park[1] + 2), cv: dp(t.park[0] + .12, t.park[1] + .12, t.park[0] + 1.88, t.park[1] + 1.88), park: true, at: t.park });
     for (const y of M.yards) lc.push({ bb: tb(y.i, y.j, y.i1, y.j1), cv: dp(y.i + .12, y.j + .12, y.i1 - .12, y.j1 - .12), yard: true, at: [y.i, y.j] });
     { const r = M.rank; lc.push({ bb: tb(r.i, r.j, r.i1, r.j1), cv: dp(r.i + .12, r.j + .12, r.i1 - .12, r.j1 - .12) }); }   // the taxi rank's paving
@@ -2306,7 +2346,7 @@ function draw(c, sc, tx, ty, px, lite, band) {
   }
   if (!lite) for (const [p, col] of M.bridgePaint || []) fill(p, col);   // the bridges' parapets
   const vis = M.lc.filter(on);
-  const bare = o => o.row && !(o.row.d.rowN && o.row.d.rowN[o.row.j]);   // a street with no buildings yet is park
+  const bare = o => o.row && roadless(o.row);   // a street with no buildings yet is park
   for (const o of vis) fill(o.cv, o.park || o.strip || bare(o) ? TM.park : o.yard ? TM.yard : traffic && o.row?.hot ? HOT_STREET : TM.asphalt);
   if (shapes && !lite) for (const o of vis) if (o.zebra && !bare(o)) for (const z of o.zebra) fill(z, TM.dash);   // junctions (one name a block)
   if (shapes && !lite && !under) {   // every building's shadow on the ground, one fill, falling to the right (+i, -j) with its height
@@ -2717,9 +2757,9 @@ $('#sideToggle').addEventListener('click', () => {
 // The buildings in front of b: painted after it, their silhouettes overlapping its own (convex: no axis separates them).
 const overlap = (p, q) => [p, q].every(r => r.every((u, k) => { const v = r[(k + 1) % r.length], nx = u[1] - v[1], ny = v[0] - u[0], d = x => x[0] * nx + x[1] * ny;
   const a = p.map(d), c = q.map(d); return Math.max(...a) > Math.min(...c) && Math.max(...c) > Math.min(...a); }));
-function frontOf(b) { const sb = silhouette(b), at = M.items.indexOf(b.it); return new Set(M.items.slice(at + 1).filter(o => o.b && !o.b.gone && overlap(sb, silhouette(o.b))).map(o => o.b)); }
+function inFrontOf(b) { const sb = silhouette(b), at = M.items.indexOf(b.it); return new Set(M.items.slice(at + 1).filter(o => o.b && !o.b.gone && overlap(sb, silhouette(o.b))).map(o => o.b)); }
 function markSel(b) {
-  if (M && M.selFor !== b) { M.selFor = b; M.front = b && b.it ? frontOf(b) : null; dirty(0); }   // see-through: those in front fade to 10%
+  if (M && M.selFor !== b) { M.selFor = b; M.front = b && b.it ? inFrontOf(b) : null; dirty(0); }   // see-through: those in front fade to 10%
   // The building's silhouette ringed dark then white, its faces brightened, and a beacon above the roof, all sized
   // for the zoom they were drawn at (drawVisible redraws them on every commit).
   let m = '';
@@ -2857,40 +2897,32 @@ function selectBuilding(b, quiet) {
 // ---------- route ----------
 function clearRoute() { endRide(); routeSet = new Set(); $('#route').innerHTML = $('#pins').innerHTML = ''; document.body.classList.remove('routing'); }
 function routeStops(b) { return b.c.chain.map(c => M.by.get(b.d.ns.name + '|' + c.n)).filter(Boolean); }
-// Roads only: west gap of each estate, the avenue above its shelf, and the town's ring road (gi). A route stays in
+// A route drives the road network (drive) from the town's gate (on its ring road) to each stop's front in turn. A route stays in
 // one town: a class's base classes are all in its namespace.
 const gateOf = t => [ringC(t).w, ringC(t).n];
 function routePoints(stops) {
-  const [gi] = gateOf(stops[0].d.town), pts = [gateOf(stops[0].d.town)];
-  let cur = null, curD = null;
+  const g = gateOf(stops[0].d.town);
+  return stops.reduce((pts, s, k) => [...pts, ...drive(k ? stops[k - 1].front : g, s.front).slice(1)], [g]);
+}
+// The steps of a route, each at a point of its line: a district's step at the first point inside the avenues round it, from the last step on.
+function routeSteps(b, stops, pts) {
+  const steps = [{ title: 'Start at the ' + b.d.town.name + ' gate', sub: 'Connect to ' + D.machine, at: gateOf(b.d.town) }];
+  let prev = null, from = 0;
   for (const s of stops) {
-    const d = s.d, [fi, fj] = s.front, gap = aveC(d).w;
-    if (cur && curD === d) {
-      if (Math.abs(cur[1] - fj) < .01) pts.push([fi, fj]);
-      else pts.push([gap, cur[1]], [gap, fj], [fi, fj]);
-    } else {
-      if (cur) {
-        const cg = aveC(curD).w;
-        pts.push([cg, cur[1]], [cg, aveC(curD).n]);
-        if (curD.j0 !== d.j0) pts.push([gi, aveC(curD).n]);
-      }
-      if (!cur || curD.j0 !== d.j0) pts.push([gi, aveC(d).n]);
-      pts.push([gap, aveC(d).n], [gap, fj], [fi, fj]);
+    if (s.d !== prev) {
+      const a = aveC(s.d), k = pts.findIndex((p, k) => k >= from && p[0] >= a.w && p[0] <= a.e && p[1] >= a.n && p[1] <= a.s);   // s.front is one such point
+      steps.push({ title: 'Drive to ' + s.d.name, sub: (s.d.area ? 'Neighborhood in ' : 'Namespace ') + s.d.ns.name, at: pts[k], mono: true });
+      from = k;
     }
-    cur = [fi, fj]; curD = d;
+    steps.push({ b: s, at: s.front });
+    from = Math.max(from, pts.findIndex((p, k) => k >= from && p[0] === s.front[0] && p[1] === s.front[1]));
+    prev = s.d;
   }
-  return pts;
+  return steps;
 }
 function showRoute(b, quiet) {   // quiet: drawn again in place (a theme change), nothing to say
   sel = b; markSel(b); clearRoute();
-  const stops = routeStops(b), pts = routePoints(stops);
-  const steps = [{ title: 'Start at the ' + b.d.town.name + ' gate', sub: 'Connect to ' + D.machine, at: gateOf(b.d.town) }];
-  let prev = null;
-  for (const s of stops) {
-    if (s.d !== prev) steps.push({ title: 'Drive to ' + s.d.name, sub: (s.d.area ? 'Neighborhood in ' : 'Namespace ') + s.d.ns.name, at: [aveC(s.d).w, aveC(s.d).n], mono: true });
-    steps.push({ b: s, at: s.front });
-    prev = s.d;
-  }
+  const stops = routeStops(b), pts = routePoints(stops), steps = routeSteps(b, stops, pts);
   const dpath = 'M' + pts.map(p => pt(P(p[0], p[1])).replace(',', ' ')).join('L');
   let fx = `<path d="${dpath}" stroke="#1E2A3A" stroke-width="9" fill="none" stroke-linejoin="round" opacity=".55"/><path id="route-path" d="${dpath}" stroke="#F4D35E" stroke-width="5" fill="none" stroke-linejoin="round"/>`;
   if (!reduced()) fx += `<g><rect x="-6" y="-4" width="12" height="8" rx="2" fill="${RED}" stroke="#fff" stroke-width="1.5"/><animateMotion dur="${Math.max(4, pts.length * .9)}s" repeatCount="indefinite" rotate="auto" path="${dpath}"/></g>`;
@@ -4238,12 +4270,12 @@ function growCity(ns, c) {
   const T = M.towns.find(t => t.ns === ns); if (!T) return null;
   for (const d of estatesFor(T, c)) {
     const k = freeSlot(d); if (k < 0) continue;
-    const i = d.i0 + d.spareLots[k][0], j = d.j0 + d.spareLots[k][1], group = d.slots[k];
-    const fresh = !(d.rowN && d.rowN[j + LOT]), b = addBuilding(M, c, d, d.newSt || (d.newSt = { base: '', cls: [] }), i, j);
-    if (fresh) { M.net = roadNet(M); M.roadPaint = roadPaint(M.net); M.lc = M.lc.filter(o => !(o.strip && o.row.d === d && o.row.j === j + LOT)); }   // its street is a road now
+    const lot = d.spareLots[k], i = d.i0 + lot.at[0], j = d.j0 + lot.at[1], group = d.slots[k];
+    const fresh = !(d.rowN && d.rowN[lot.sg]), b = addBuilding(M, c, d, d.newSt || (d.newSt = { base: '', cls: [] }), lot);
+    if (fresh) { M.net = roadNet(M); M.roadPaint = roadPaint(M.net); M.lc = M.lc.filter(o => !(o.strip && o.row.d === d && o.row.sg === lot.sg)); }   // its street is a road now
     group.push(b); b.lot = [i, j]; b.slot = k; b.it = { k: 0, b, bb: null };
     const n = group.length;
-    group.forEach((x, q) => fitLot(x, i, j, n, q, x === b));
+    group.forEach((x, q) => fitLot(x, lot, n, q, x === b));
     if (n === 1) { const at = M.lc.findIndex(o => o.park && o.at[0] === i && o.at[1] === j); if (at >= 0) M.lc.splice(at, 1); M.items = M.items.filter(o => !(o.t && !o.t.wild && !o.t.lamp && o.t.i >= i && o.t.i < i + 2 && o.t.j >= j && o.t.j < j + 2)); }
     d.count++; T.count++; d.newSt.cls.push(c);
     if (M.byKey) M.byKey.set(actKey(b), b);
@@ -4253,11 +4285,13 @@ function growCity(ns, c) {
   }
   return null;
 }
-// A building's footprint in its lot: all of it alone, else one of four quarters. Moves its item in the painter's order.
-function fitLot(b, i, j, n, q, fresh) {
-  if (n === 1) Object.assign(b, { i0: i + b.ins, i1: i + LOT - b.ins, j0: j + b.ins, j1: j + LOT - b.ins, front: [i + LOT / 2, j + LOT + ROW_W / 2] });
-  else { const ci = i + (q % 2), cj = j + Math.floor(q / 2); Object.assign(b, { i0: ci + .12, i1: ci + .88, j0: cj + .12, j1: cj + .88, front: [ci + .5, j + LOT + ROW_W / 2] }); }
-  b.mid = null; b.rowJ = j + LOT;
+// A building's footprint in its lot: all of it alone, else one of four quarters, each at the lot's front. Moves its item in the
+// painter's order.
+function fitLot(b, lot, n, q, fresh) {
+  const i = b.d.i0 + lot.at[0], j = b.d.j0 + lot.at[1];
+  if (n === 1) Object.assign(b, { i0: i + b.ins, i1: i + LOT - b.ins, j0: j + b.ins, j1: j + LOT - b.ins });
+  else { const ci = i + (q % 2), cj = j + Math.floor(q / 2); Object.assign(b, { i0: ci + .12, i1: ci + .88, j0: cj + .12, j1: cj + .88 }); }
+  b.front = frontOf(b.d, lot); b.mid = null;
   const it = b.it, items = M.items;
   if (!fresh) { const at = items.indexOf(it); if (at >= 0) items.splice(at, 1); }
   it.k = (b.i0 + b.i1 + b.j0 + b.j1) / 2; it.bb = bldBB(b); it.ph = null;
@@ -4652,14 +4686,14 @@ async function spaceEvent(e) {
   const near = M.towns.slice(0, -1).reduce((a, o) => Math.hypot(o.i0 - T.i0, o.j0 - T.j0) < Math.hypot(a.i0 - T.i0, a.j0 - T.j0) ? o : a);
   // The road round any town in the way and over the river as at load (fords), and a bridge wherever it crosses.
   const rc = M.river ? M.river.cells : [];
-  townCells(T, M.base); M.roads.push(...buildRoads([near, T], M.towns, M.base, 0, cs => fords(M.net.cells, cs, rc))); M.net = roadNet(M);
+  townCells(T, M.base); M.roads.push(...buildRoads([near, T], M.towns, M.base, 0, cs => fords(M.net.cells, cs, rc))); M.net = roadNet(M); for (const d of T.estates) crossLamps(M, d);
   for (const k of rc) { const c = M.net.cells.get(k); if (c && !M.bridges.some(b => b.i === c.i && b.j === c.j)) M.bridges.push({ i: c.i, j: c.j, axis: c.rot, rail: false }); }
   M.wi = Math.max(M.wi, T.i1 + 16);
   buildTransit(M, { namespaces: [ns] });
   // The painted parts the first render made once: rows, crossings, parks, labels, buildings, trees, masts, the yard.
   const tb = (i0, j0, i1, j1, lift = 0) => bboxOfTiles([[i0, j0], [i1, j0], [i1, j1], [i0, j1]], lift), dp = (i0, j0, i1, j1) => [P(i0, j0), P(i1, j0), P(i1, j1), P(i0, j1)];
   for (const c of M.cross.slice(x0)) M.lc.push(lcCross(c));
-  for (const row of M.rows.slice(r0)) if (!row.ave && !(row.d.rowN && row.d.rowN[row.j])) M.lc.push({ bb: tb(row.i0, row.j, row.close ? row.i1 : row.d.i1, row.j + ROW_W), cv: dp(row.i0, row.j, row.close ? row.i1 : row.d.i1, row.j + ROW_W), row, strip: true });   // a street with no buildings yet is park
+  for (const row of M.rows.slice(r0)) if (roadless(row)) M.lc.push({ bb: tb(...cellsOf(row)), cv: dp(...cellsOf(row)), row, strip: true });   // a street with no buildings yet is park
   for (const t of M.trees.slice(t0)) {
     if (t.park) M.lc.push({ bb: tb(t.park[0], t.park[1], t.park[0] + 2, t.park[1] + 2), cv: dp(t.park[0] + .12, t.park[1] + .12, t.park[0] + 1.88, t.park[1] + 1.88), park: true, at: t.park });
     else { const [x, y] = P(t.i, t.j); M.items.push({ k: t.i + t.j, t, x, y, bb: [x - 12, y - 26, x + 12, y + 5] }); }
@@ -4726,8 +4760,8 @@ function applyTraffic(body) {
     const was = band(b.heat);
     b.perf = p; b.heat = p ? p.load : 0;
     if (band(b.heat) === was) continue;
-    const k = M.rows.findIndex(r => r.d === b.d && r.j === b.rowJ), row = M.rows[k];
-    const hot = !!row && M.blds.some(x => x.d === row.d && x.rowJ === row.j && x.heat >= 50);
+    const row = M.rows.find(r => r.d === b.d && r.sg === b.sg);
+    const hot = !!row && M.blds.some(x => x.d === row.d && x.sg === row.sg && x.heat >= 50);
     if (row) row.hot = hot;
     changed = true;
   }

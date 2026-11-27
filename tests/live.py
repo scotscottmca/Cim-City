@@ -1151,7 +1151,7 @@ def main():
         h.r['traffic'] = perf(92, 88.4)
         until(pg, "() => (" + hot + ")() && M.paints > __paints", 'live traffic: a busy CPU makes Win32_Process glow (repainted) within one poll', timeout=1000)
         check('live traffic: one repaint per reading, not more', pg.evaluate('M.paints - __paints') <= 3)
-        check('live traffic: its street glows too', pg.evaluate("""(() => { const b = M.blds.find(b => b.c.n === 'Win32_Process'), k = M.rows.findIndex(r => r.d === b.d && r.j === b.rowJ);
+        check('live traffic: its street glows too', pg.evaluate("""(() => { const b = M.blds.find(b => b.c.n === 'Win32_Process'), k = M.rows.findIndex(r => r.d === b.d && r.sg === b.sg);
             return M.rows[k].hot; })()"""))
         enter(pg, 'Win32_Process')
         until(pg, interior_has, 'live traffic: per-resident load matched by pid', arg='88.4%')
