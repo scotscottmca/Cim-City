@@ -1453,6 +1453,9 @@ const wrapName = (text, room, fs) => {
 // A label as painted: its lines one under another along the road, the first raised so two lines still sit on it.
 const textOf = l => { const n = l.lines.length, w = Math.max(...l.lines.map(t => t.length)), [x, y] = P(l.i + .3, l.j + ROW_W / 2 + .12 - (n - 1) * .19 * l.fs / 8.5);
   return { bb: [x - 10 - n * 4.2, y - 10, x + w * 6 + 10, y + w * 3.5 + 10 + n * 9.4], x, y, lines: l.lines, fs: l.fs }; };
+// A lamp .08 outside each corner of a crossroads or T in estate d between two of its arms (the block corners).
+const crossLamps = (m, d) => { for (const c of m.net.cells.values()) if ((c.piece === 'cross' || c.piece === 'T') && c.i > d.i0 && c.i < d.i1 && c.j > d.j0 && c.j < d.j1)
+  for (let k = 0; k < 4; k++) if (c.arms[k] && c.arms[(k + 1) % 4]) { const [a, b] = ARMS[k], [e, f] = ARMS[(k + 1) % 4]; m.trees.push({ i: c.i + 1 + (a + e) / 2 + Math.sign(a + e) * .08, j: c.j + 1 + (b + f) / 2 + Math.sign(b + f) * .08, s: c.i + c.j, lamp: true }); } };
 // One quarter's square, segments, streets, buildings, crossings, parks and landmark (buildModel, and a new town that appears later).
 function fillDistrict(m, d) {
     m.squares.push({ d, i0: d.i0, j0: d.j0, i1: d.i1, j1: d.j0 + SQ });
@@ -1479,8 +1482,9 @@ function fillDistrict(m, d) {
     }
     // the column a shelf's last estate gained (makeTown) is park wherever no street line crosses it
     for (let i = d.i0 + 2 * d.bw * d.nb + 2 * (d.nb - 1); i < d.i1; i += 2) for (let dj = 6; dj < d.d; dj += 2) if (!d.segs.some(s => s.axis === 'h' && s.j0 === dj)) m.trees.push({ park: [i, d.j0 + dj] });
-    // a street lamp at every other lot corner along each street, on the curb between two buildings
-    for (const r of rs) if (r.axis === 'h' && !r.ave && d.rowN && d.rowN[r.sg]) for (let i = r.i0; i <= r.i1; i += 4) m.trees.push({ i, j: r.j0 - .08, s: i - r.i0, lamp: true });
+    // a street lamp every 4 tiles along each street: the upper curb in even blocks, the lower in odd, none where a cross street runs
+    const bp = 2 * d.bw + 2;
+    for (const r of rs) if (r.axis === 'h' && !r.ave && d.rowN && d.rowN[r.sg]) for (let i = r.i0; i <= r.i1; i += 4) { const x = i - d.i0, k = Math.floor(x / bp); if (x - k * bp < 2 * d.bw) m.trees.push({ i, j: k % 2 ? r.j1 + .08 : r.j0 - .08, s: i - r.i0, lamp: true }); }
     // The square: paving (renderWorld) with a shrub every other tile round its edge.
     for (let i = d.i0 + 1; i < d.i1; i += 2) m.trees.push({ i, j: d.j0 + .35, s: hsh(d.name) + i, shrub: true }, { i, j: d.j0 + 2.65, s: hsh(d.name) + i + 1, shrub: true });
     // Landmark: the estate's most-inherited-from class (structure, not counts, so live counts never move it).
@@ -1571,6 +1575,7 @@ function buildModel(data) {
 
   for (const d of ds) fillDistrict(m, d);
   m.net = roadNet(m);
+  for (const d of ds) crossLamps(m, d);
   buildTransit(m, data);
   for (const row of m.rows) row.hot = m.blds.some(b => b.d === row.d && b.sg === row.sg && b.heat >= 50);
   // The coast: a gently wavy line south (+j) of the last town.
@@ -4689,7 +4694,7 @@ async function spaceEvent(e) {
   const near = M.towns.slice(0, -1).reduce((a, o) => Math.hypot(o.i0 - T.i0, o.j0 - T.j0) < Math.hypot(a.i0 - T.i0, a.j0 - T.j0) ? o : a);
   // The road round any town in the way and over the river as at load (fords), and a bridge wherever it crosses.
   const rc = M.river ? M.river.cells : [];
-  townCells(T, M.base); M.roads.push(...buildRoads([near, T], M.towns, M.base, 0, cs => fords(M.net.cells, cs, rc))); M.net = roadNet(M);
+  townCells(T, M.base); M.roads.push(...buildRoads([near, T], M.towns, M.base, 0, cs => fords(M.net.cells, cs, rc))); M.net = roadNet(M); for (const d of T.estates) crossLamps(M, d);
   for (const k of rc) { const c = M.net.cells.get(k); if (c && !M.bridges.some(b => b.i === c.i && b.j === c.j)) M.bridges.push({ i: c.i, j: c.j, axis: c.rot, rail: false }); }
   M.wi = Math.max(M.wi, T.i1 + 16);
   buildTransit(M, { namespaces: [ns] });
