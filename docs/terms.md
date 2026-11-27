@@ -6,7 +6,7 @@ description: "The plain-language terms for using CimCity and its scripts."
 
 CimCity is a free learning tool for exploring the Windows Common Information Model (CIM) and Windows Management Instrumentation (WMI). These terms are in plain language. When you use the site or its scripts, you accept them.
 
-*Last updated November 16, 2026*
+*Last updated November 27, 2026*
 
 ## Provided as is <a href="#provided-as-is" id="provided-as-is"></a>
 
@@ -38,7 +38,7 @@ CimCity isn't affiliated with, endorsed by, or sponsored by Microsoft. Microsoft
 
 CimCity's code is released under the [MIT License](/LICENSE.txt). You can use, copy, change, and share it, as long as the license text comes with it. It comes with no warranty.
 
-The map's buildings, vehicles, people and building sites are drawn from [Kenney](https://kenney.nl)'s City Kits, Car Kit and Mini Characters, which are public domain (CC0). Credit isn't required, but it's given gladly.
+The map's art (its buildings, roads, vehicles, people and building sites) is made from [Kenney](https://kenney.nl)'s game assets, which are public domain (CC0). Credit isn't required, but it's given gladly: thank you, Kenney.
 
 ## Changes and questions <a href="#changes-and-questions" id="changes-and-questions"></a>
 
