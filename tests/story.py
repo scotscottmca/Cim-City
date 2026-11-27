@@ -91,9 +91,38 @@ with sync_playwright() as p:
     check('roads: the same on 20 generated regions', pg.evaluate(f"[...Array(20).keys()].every(k => {NET}({STRESS}(k + 1)))"))
     # Drawn as City Kit Roads pieces: no yellow avenue dashes, white centre dashes on straights only, a street with no
     # buildings yet is no road (park, no junction into it), and a hot row is drawn hot in traffic.
-    check('roads: drawn from the pieces, dashes on straights only', pg.evaluate("!('avenue' in TM) && !!M.roadPaint && M.roadPaint.every(o => !o.dash || o.c.piece === 'straight') && M.roadPaint.some(o => o.dash)"))
-    check('roads: a street with no buildings yet, and a park face, are painted park', ev(pg, "M.rows.filter(r => !r.ave && !r.fixed && !(r.d.rowN && r.d.rowN[r.sg])).every(r => M.lc.some(o => o.strip && o.row === r)) && M.districts.every(d => d.faces.every(f => f.kind !== 'park' || f.lots.every(l => M.lc.some(o => o.park && o.at[0] === d.i0 + l.at[0] && o.at[1] === d.j0 + l.at[1]))))"))
-    check('roads: a street with no buildings yet is no road', ev(pg, "M.rows.filter(r => !r.ave && !r.fixed && !(r.d.rowN && r.d.rowN[r.sg])).every(r => ![...M.net.cells.values()].some(c => c.row === r))"))
+    check('roads: drawn from the pieces, dashes on straights (and wide bends) only', pg.evaluate("!('avenue' in TM) && !!M.roadPaint && M.roadPaint.every(o => !o.dash || o.c.piece === 'straight' || o.c.wide) && M.roadPaint.some(o => o.dash)"))
+    check('roads: a street with no buildings yet, and a park face, are painted park', ev(pg, "M.rows.filter(roadless).every(r => M.lc.some(o => o.strip && o.row === r)) && M.districts.every(d => d.faces.every(f => f.kind !== 'park' || f.lots.every(l => M.lc.some(o => o.park && o.at[0] === d.i0 + l.at[0] && o.at[1] === d.j0 + l.at[1]))))"))
+    NOROAD = "M.rows.filter(roadless).every(r => ![...M.net.cells.values()].some(c => c.row === r))"
+    check('roads: a street with no buildings yet is no road', ev(pg, NOROAD))
+    # #48 (spec 7): wide bends. Every town's 4 ring-road corners and every pocket collector corner are a radius-3 arc over three
+    # cells (wide: the arc's centre), no building stands on the annulus (2 to 4 from the centre, in its quarter), and a drive round
+    # a ring corner keeps to it: its points in the corner's cells are on the annulus, 3 of them on the arc.
+    WIDE = """(m => { const o = { ring: [], col: [], over: [], n: 0, other: 0 }, cs = m.net.cells, at = (i, j) => cs.get(ckey(i, j)), C = [];
+      for (const t of m.towns) for (const [i, j] of [[t.i0 + 1, t.j0 + 1], [t.i1 - 3, t.j0 + 1], [t.i0 + 1, t.j1 - 3], [t.i1 - 3, t.j1 - 3]]) { C.push(i + ',' + j); if (!(at(i, j) && at(i, j).wide)) o.ring.push(t.name + ' ' + i + ',' + j); }
+      for (const d of m.districts) for (const s of d.segs.filter(s => s.kind === 'collector' && s.axis === 'v')) { const i = d.i0 + s.i0, j = d.j0 + s.j0; C.push(i + ',' + j); if (!(at(i, j) && at(i, j).wide)) o.col.push(d.name + ' ' + i + ',' + j); }
+      for (const c of cs.values()) if (c.wide && c.piece === 'bend') { o.n++; if (!C.includes(c.i + ',' + c.j)) o.other++;
+        const { cx, cy } = c.wide, sx = Math.sign(c.i + 1 - cx), sy = Math.sign(c.j + 1 - cy), on = ([x, y]) => (x - cx) * sx >= 0 && (y - cy) * sy >= 0 && Math.hypot(x - cx, y - cy) >= 2 && Math.hypot(x - cx, y - cy) <= 4;
+        for (const b of m.blds) if (!b.gone && [[b.i0, b.j0], [b.i1, b.j0], [b.i1, b.j1], [b.i0, b.j1]].some(on)) o.over.push(b.c.n);
+        for (const t of m.trees) if (!t.park && on([t.i, t.j])) o.over.push((t.lamp ? 'lamp ' : 'tree ') + t.i + ',' + t.j);
+        const di = c.i < cx ? cx - 2 : cx, dj = c.j < cy ? cy - 2 : cy;   // a street with no buildings yet (park) is not D
+        if (m.rows.some(r => roadless(r) && (([a, b, e, f]) => di >= a && di < e && dj >= b && dj < f)(cellsOf(r)))) o.over.push('strip ' + di + ',' + dj); }
+      for (const b of m.bridges || []) if (at(b.i, b.j) && at(b.i, b.j).wide) o.over.push('bridge ' + b.i + ',' + b.j);
+      return o; })"""
+    wide = ev(pg, WIDE + '(M)', {})
+    print('  wide bends:', wide)
+    check('bends: every ring-road corner is a wide bend, no building, tree, lamp or park strip on its annulus (%s)' % wide, wide.get('n', 0) > 0 and wide.get('ring') == [] and wide.get('over') == [])
+    check('bends: the park inside a wide bend is a quarter disc, off its road', ev(pg, "[...M.net.cells.values()].filter(c => c.wide && c.piece === 'bend').every(c => { const { cx, cy } = c.wide, at = [c.i < cx ? cx - 2 : cx, c.j < cy ? cy - 2 : cy]; return M.lc.filter(o => o.park && o.at[0] === at[0] && o.at[1] === at[1]).every(o => o.cv.length === 10); }) && M.lc.some(o => o.park && o.cv.length === 10)"))
+    DRIVE = """(() => { const bad = [];
+      for (const t of M.towns) for (const [i, j] of [[t.i0 + 1, t.j0 + 1], [t.i1 - 3, t.j0 + 1], [t.i0 + 1, t.j1 - 3], [t.i1 - 3, t.j1 - 3]]) { const c = M.net.cells.get(ckey(i, j));
+        if (!c || !c.wide) { bad.push('not wide ' + i + ',' + j); continue; }
+        const [a, b] = ARMS[c.rot], [e, f] = ARMS[(c.rot + 1) % 4], { cx, cy } = c.wide, mine = [ckey(i, j), ckey(i + a, j + b), ckey(i + e, j + f)], r = q => Math.hypot(q[0] - cx, q[1] - cy);
+        const p = drive([i + 2 * a + 1, j + 2 * b + 1], [i + 2 * e + 1, j + 2 * f + 1]), inC = p.filter(q => mine.includes(ckey(Math.floor(q[0] / 2) * 2, Math.floor(q[1] / 2) * 2)));
+        if (!inC.every(q => r(q) >= 2 - 1e-9 && r(q) <= 4 + 1e-9) || inC.filter(q => Math.abs(r(q) - 3) < 1e-9).length !== 3) bad.push(t.name + ' ' + i + ',' + j + ' ' + JSON.stringify(p)); }
+      return bad; })()"""
+    check('bends: no bridge on a wide bend, on 20 generated regions', ev(pg, f"[...Array(20).keys()].every(k => (m => m.bridges.every(b => !(m.net.cells.get(ckey(b.i, b.j)) || {{}}).wide))({STRESS}(k + 1)))"))
+    dr = ev(pg, DRIVE, ['error'])
+    check('bends: a drive round a ring corner keeps to the annulus, on the arc (%s)' % dr[:2], dr == [])
     # Everything that drives keeps to the roads: every point of the cab's ride, a crew's trip, a van's and the directions' route
     # is on a road cell (or a depot's pad), and vehicles keep to the right-hand lane of a 2-wide road.
     check('roads: every trip and route point is on a road, and the lane is half a tile', pg.evaluate("""(() => { const t = ([x, y]) => [(x / W + y / H) / 2, (y / H - x / W) / 2];
@@ -140,7 +169,8 @@ with sync_playwright() as p:
       const t = ([x, y]) => [(x / W + y / H) / 2, (y / H - x / W) / 2], e = (u, v) => Math.abs(u - v) < .01;
       const edge = (a, b) => M.towns.some(T => [[0, T.i0], [0, T.i1], [1, T.j0], [1, T.j1]].some(([c, v]) => e(a[c], v) && e(b[c], v) && !e(a[1 - c], b[1 - c]) &&
         Math.max(a[1 - c], b[1 - c]) > [T.i0, T.j0][1 - c] + .01 && Math.min(a[1 - c], b[1 - c]) < [T.i1, T.j1][1 - c] - .01));
-      const bad = pts => pts.map(t).some((p, k, q) => k && (edge(q[k - 1], p) || !e(p[0], q[k - 1][0]) && !e(p[1], q[k - 1][1])));   // nor across a town
+      const wd = [...M.net.cells.values()].filter(c => c.wide).map(c => c.wide), arc = (a, b) => wd.some(w => [a, b].every(p => Math.hypot(p[0] - w.cx, p[1] - w.cy) <= 4 + .01));
+      const bad = pts => pts.map(t).some((p, k, q) => k && (edge(q[k - 1], p) || !e(p[0], q[k - 1][0]) && !e(p[1], q[k - 1][1]) && !arc(q[k - 1], p)));   // nor across a town (but round a wide bend)
       return !M.blds.filter(b => !b.gone && b.c.chain.length > 1).some(b => bad(cabPlan(b).pts) || bad(crewPath(b))); })()"""))
     CTL = """(() => { const b = M.blds.find(b => b.c.n === 'Win32_Processor'); showRoute(b); const out = [!!side.querySelector('#cab [data-act=cab]')];
       callCab(sel); out.push(!!cab && !side.querySelector('#cab [data-act^="cab-"], #cab input') && !!cab.el.querySelector('.beam'));
@@ -265,6 +295,11 @@ with sync_playwright() as p:
     check('pockets: no bare ground in a pocket quarter (zone gaps, empty slots, the leg\'s column, where lines cross are park)', pm.get('closes', 0) > 0 and pm.get('bare') == [])
     check('pockets: lamps along the collector on both curbs, between lots', pm.get('closes', 0) > 0 and pm.get('lamps') == [])
     for n, e in LAMPS: check(n + ' (cities with pocket towns)', ev(pg, "[PM, PM2].every(M => " + e + ")"))
+    check('roads: on the cities with pocket towns too, a street with no buildings yet is no road, and a park face is park', ev(pg, "[PM, PM2].every(M => " + NOROAD + " && M.districts.every(d => d.faces.every(f => f.kind !== 'park' || f.lots.every(l => M.trees.some(t => t.park && t.park[0] === d.i0 + l.at[0] && t.park[1] === d.j0 + l.at[1])))))"))
+    wides = [ev(pg, WIDE + '(%s)' % m, {}) for m in ('PM', 'PM2')]
+    print('  wide bends (PM, PM2):', wides)
+    check('bends: on the cities with pocket towns, every ring corner and every collector corner is wide, nothing on an annulus',
+          all(w.get('n', 0) > 0 and w.get('ring') == [] and w.get('col') == [] and w.get('over') == [] for w in wides))
     pocket = ev(pg, POCKET, {'zq': 0, 'branch': 0, 'bad': ['error'], 'park': 1})
     check('pockets: a flat namespace has pocket zones, closes of 8 at most, a branch for every key of 9+, every lot once and off the roads, 60%% fill, park 25%% at most (%s)' % pocket,
           pocket['zq'] >= 1 and pocket['branch'] == 14 and not pocket['bad'] and pocket['park'] <= .25)
