@@ -1098,7 +1098,7 @@ function makeParcel(ns, surf, name, kind, area) {
   const comb = nc => { const closes = []; let s = 0, c = 0, cur = null;
     const at = n => { if (c + n > nc) { s++; c = 0; } c += n; return { z: s >> 1, lo: s & 1, c: c - n }; };
     for (const [k, l] of keys) { let x = 0;
-      if (l.length <= 8) { if (cur && cur.cls.length + l.length <= 8) { cur.cls = cur.cls.concat(l); cur.keys.push(k); } else closes.push(cur = { k, keys: [k], cls: l, ...at(1), br: 0 }); continue; }
+      if (l.length <= 8) { if (cur && cur.cls.length + l.length <= 8) cur.cls = cur.cls.concat(l); else closes.push(cur = { k, cls: l, ...at(1), br: 0 }); continue; }
       cur = null; const p = at(2); closes.push({ k, cls: l.slice(0, 7), ...p, br: 1 }, { k, cls: l.slice(7, 12), ...p, c: p.c + 1, br: 2 }); x = 12;
       for (; x < l.length; x += 8) closes.push({ k, cls: l.slice(x, x + 8), ...at(1), br: 0 });
     }
@@ -1171,7 +1171,7 @@ function makeParcel(ns, surf, name, kind, area) {
       if (z.p0 && !inZ(z.p0 - 1)) for (const x of hs[z.p0]) segs[x].fixed = true; }
     for (const q of cb.closes) {
       const t = 6 + PAIR * zones[q.z].p0, x = 6 * q.c, R = (a, b) => q.lo ? [t + 22 - b, t + 22 - a] : [t + a, t + b];
-      const name = nm(base(q.k) + ' Close'), close = { name, key: q.k, keys: q.keys || [q.k] }, [j0, j1] = R(2, q.br === 2 ? 8 : 10);
+      const name = nm(base(closeKey(q.cls[0].n)) + ' Close'), close = { name, key: q.k }, [j0, j1] = R(2, q.br === 2 ? 8 : 10);   // named by its first class's own key: a fallback key (vendor, family) is no name
       const sg = segs.push({ axis: 'v', i0: x + 2, j0, i1: x + 4, j1, ave: false, fixed: false, kind: 'close', close, head: q.br !== 1 }) - 1;
       // the link has no lots of its own: it is road when its branch is (branch: the branch's stub; roadless)
       if (q.br === 1) { const [a, b] = R(2, 4); segs.push(link = { axis: 'h', i0: x + 2, j0: a, i1: x + 10, j1: b, ave: false, fixed: false, kind: 'close', close, head: false }); }
@@ -1438,6 +1438,9 @@ const cellsOf = r => [Math.ceil(r.i0 / 2) * 2, r.j0, Math.floor(r.i1 / 2) * 2, r
 // A street with no buildings yet: no road, park (a cross street and the avenue are road from the start). A close's link is road
 // when the branch it leads to is.
 const roadless = r => !r.ave && !r.fixed && !(r.d.rowN && r.d.rowN[r.d.segs[r.sg].branch ?? r.sg]);
+// Whether cell k holds the river, the rail or a hill (terrain: after the roads), which a wide bend's arc must not sweep over.
+const terrainAt = (m, k) => { const [i, j] = k.split(',').map(Number);
+  return !!(m.river && m.river.cells.includes(k)) || !!(m.rail && [...routeCells(m.rail.pts, [])].includes(k)) || (m.hills || []).some(h => Math.hypot(h.i - i - 1, h.j - j - 1) < h.r * 1.32 + 1.42); };
 // The whole network of model m: towns, rows, roads between towns, the depots' roads (their pads count as an arm, not as road).
 function roadNet(m) {
   const set = new Map();
@@ -1459,8 +1462,8 @@ function roadNet(m) {
   const rv = new Set(m.river ? m.river.cells : []), lot = new Set(m.towns.flatMap(t => t.estates.flatMap(d => [...d.lots.values(), ...d.spareLots].map(l => ckey(d.i0 + l.at[0], d.j0 + l.at[1])))));
   for (const c of cells.values()) if (c.piece === 'bend') {
     const [a, b] = ARMS[c.rot], [e, f] = ARMS[(c.rot + 1) % 4], A = cells.get(ckey(c.i + a, c.j + b)), B = cells.get(ckey(c.i + e, c.j + f)), D = ckey(c.i + a + e, c.j + b + f);
-    if (A && B && !A.wide && !B.wide && A.piece === 'straight' && A.rot === c.rot % 2 && B.piece === 'straight' && B.rot === (c.rot + 1) % 2 && !set.has(D) && !lot.has(D) && ![A, c, B].some(x => rv.has(ckey(x.i, x.j))))
-      A.wide = c.wide = B.wide = { cx: c.i + a + e + (a + e > 0 ? 2 : 0), cy: c.j + b + f + (b + f > 0 ? 2 : 0) };
+    if (A && B && !A.wide && !B.wide && A.piece === 'straight' && A.rot === c.rot % 2 && B.piece === 'straight' && B.rot === (c.rot + 1) % 2 && !set.has(D) && !lot.has(D) && !terrainAt(m, D) && ![A, c, B].some(x => rv.has(ckey(x.i, x.j))))
+      A.wide = c.wide = B.wide = { cx: c.i + a + e + (a + e > 0 ? 2 : 0), cy: c.j + b + f + (b + f > 0 ? 2 : 0), arms: [A, B] };
   }
   // One network: every cell reached from every other, so a vehicle always has a way (drive). A cell cut off from the largest part
   // is a defect (bad), and the tests fail on it.
@@ -1521,7 +1524,9 @@ const textOf = l => { const n = l.lines.length, w = Math.max(...l.lines.map(t =>
   return { bb: [x - 10 - n * 4.2, y - 10, x + w * 6 + 10, y + w * 3.5 + 10 + n * 9.4], x, y, lines: l.lines, fs: l.fs }; };
 // A lamp .08 outside each corner of a crossroads or T in estate d between two of its arms (the block corners).
 const crossLamps = (m, d) => { for (const c of m.net.cells.values()) if ((c.piece === 'cross' || c.piece === 'T') && c.i > d.i0 && c.i < d.i1 && c.j > d.j0 && c.j < d.j1)
-  for (let k = 0; k < 4; k++) if (c.arms[k] && c.arms[(k + 1) % 4]) { const [a, b] = ARMS[k], [e, f] = ARMS[(k + 1) % 4]; m.trees.push({ i: c.i + 1 + (a + e) / 2 + Math.sign(a + e) * .08, j: c.j + 1 + (b + f) / 2 + Math.sign(b + f) * .08, s: c.i + c.j, lamp: true }); } };
+  for (let k = 0; k < 4; k++) if (c.arms[k] && c.arms[(k + 1) % 4]) { const [a, b] = ARMS[k], [e, f] = ARMS[(k + 1) % 4]; m.trees.push({ i: c.i + 1 + (a + e) / 2 + Math.sign(a + e) * .08, j: c.j + 1 + (b + f) / 2 + Math.sign(b + f) * .08, s: c.i + c.j, lamp: true }); }
+  const ls = m.trees.filter(t => t.lamp && t.i > d.i0 && t.i < d.i1 && t.j > d.j0 && t.j < d.j1);   // a block-corner lamp takes the place of a front-yard shrub beside it
+  m.trees = m.trees.filter(t => !t.shrub || !ls.some(l => Math.hypot(t.i - l.i, t.j - l.j) < .3)); };
 // One quarter's square, segments, streets, buildings, crossings, parks and landmark (buildModel, and a new town that appears later).
 function fillDistrict(m, d) {
     m.squares.push({ d, i0: d.i0, j0: d.j0, i1: d.i1, j1: d.j0 + SQ });
@@ -1561,7 +1566,12 @@ function fillDistrict(m, d) {
     // light its corners)
     for (const r of rs) if (r.kind === 'collector') { const v = r.axis === 'v';
       for (let u = v ? r.j0 + 4 : r.i0 + 6; u < (v ? r.j1 : r.i1) - 2; u += v ? 4 : 6) for (const s of v ? [r.i0 - .08, r.i1 + .08] : [r.j0 - .08, r.j1 + .08]) {
-        const [i, j] = v ? [s, u] : [u, s]; if (!m.trees.some(t => t.shrub && Math.hypot(t.i - i, t.j - j) < .3)) m.trees.push({ i, j, s: u, lamp: true }); } }
+        const [i, j] = v ? [s, u] : [u, s]; if (!m.trees.some(t => t.shrub && Math.hypot(t.i - i, t.j - j) < .3) && !m.blds.some(b => b.d === d && i > b.i0 && i < b.i1 && j > b.j0 && j < b.j1)) m.trees.push({ i, j, s: u, lamp: true }); } }
+    // and one at each close's turning head, on the kerb across its end (the park gap there): a close's head is at the end away from
+    // the collector, a branch's at the end away from its link
+    for (const r of rs) if (r.kind === 'close' && r.axis === 'v' && r.head && !roadless(r)) {
+      const col = rs.find(c => c.kind === 'collector' && c.axis === 'h' && c.j0 - 10 <= r.j0 && r.j1 <= c.j1 + 10), top = (r.j1 <= col.j0) !== d.segs.some(s => s.branch === r.sg);
+      m.trees.push({ i: r.i0 + 1, j: top ? r.j0 - .08 : r.j1 + .08, s: r.j0, lamp: true }); }
     // The square: paving (renderWorld) with a shrub every other tile round its edge.
     for (let i = d.i0 + 1; i < d.i1; i += 2) m.trees.push({ i, j: d.j0 + .35, s: hsh(d.name) + i, shrub: true }, { i, j: d.j0 + 2.65, s: hsh(d.name) + i + 1, shrub: true });
     // Landmark: the estate's most-inherited-from class (structure, not counts, so live counts never move it).
@@ -1632,6 +1642,9 @@ function terrain(m, h) {
     if (j + r > m.coast(i) - 3 || [...T, ...depots].some(t => over(box, [t.i0, t.j0, t.i1, t.j1])) || strips.some(st => over(box, st)) || wetB.some(b => over(box, b)) || m.hills.some(o => Math.hypot(o.i - i, o.j - j) < o.r + r + 2)) continue;
     m.hills.push({ i, j, r, s: Math.floor(rnd() * 1e6) });
   }
+  // a bend round the river, the rail or a hill stays square (roadNet's rule, now they are placed)
+  for (const c of m.net.cells.values()) if (c.wide && c.piece === 'bend') { const { cx, cy } = c.wide;
+    if (terrainAt(m, ckey(c.i < cx ? cx - 2 : cx, c.j < cy ? cy - 2 : cy))) for (const x of [c, ...c.wide.arms]) delete x.wide; }
 }
 function buildModel(data) {
   const m = { districts: [], blds: [], by: new Map(), rows: [], lines: [], trees: [], labels: [], cross: [], yards: [], squares: [] };
@@ -1818,6 +1831,8 @@ const RIM = 1;   // the sidewalk round a town's plate, in tiles: a whole tile, s
 // viewer; between two arms a corner square of each; white centre dashes on straights, a tile long, a tile apart. A bend's outer
 // edge is a quarter circle about its inner corner; an end is closed by a kerb. Per cell: { c, bb, asph, gut, kerb, side, dash }.
 const KERB = .2, GUTTER = .2, KERB_H = 1.5, DASH_W = .07;
+// A painted cell is hot (traffic) when its row is; a wide bend's arc when its own row or an arm's is.
+const roadHot = o => [o.c, ...(o.c.wide && o.c.piece === 'bend' ? o.c.wide.arms : [])].some(c => c.row && c.row.hot);
 function roadPaint(net) {
   const out = [], rect = (a, b, c, d, z = 0) => [P(a, b, z), P(c, b, z), P(c, d, z), P(a, d, z)];
   for (const c of net.cells.values()) {
@@ -2425,7 +2440,7 @@ function draw(c, sc, tx, ty, px, lite, band) {
   if (under) { ctx.fillStyle = TM.grass; ctx.fillRect(x0, y0, x1 - x0, y1 - y0); }
   ctx.lineJoin = 'round'; for (const o of M.land) if (o.w) line([o.p], lite && o.far || o.f, o.w, []); else fill(o.p, zoning && o.z ? o.z : o.f); ctx.lineJoin = 'miter';   // w: the river, a stroke
   if (M.roadPaint) {   // the roads: Kenney's pieces (roadPaint); far out, asphalt only
-    const rp = M.roadPaint.filter(on), hot = o => traffic && o.c.row && o.c.row.hot;
+    const rp = M.roadPaint.filter(on), hot = o => traffic && roadHot(o);
     const pth = l => { const q = new Path2D(); for (const p of l) if (p) { q.moveTo(p[0][0], p[0][1]); for (let k = 1; k < p.length; k++) q.lineTo(p[k][0], p[k][1]); q.closePath(); } return q; };
     ctx.fillStyle = TM.asphalt; ctx.fill(pth(rp.filter(o => !hot(o)).map(o => o.asph)));
     if (traffic) { ctx.fillStyle = HOT_STREET; ctx.fill(pth(rp.filter(hot).map(o => o.asph))); }
@@ -2996,7 +3011,7 @@ function clearRoute() { endRide(); routeSet = new Set(); $('#route').innerHTML =
 function routeStops(b) { return b.c.chain.map(c => M.by.get(b.d.ns.name + '|' + c.n)).filter(Boolean); }
 // A route drives the road network (drive) from the town's gate (on its ring road) to each stop's front in turn. A route stays in
 // one town: a class's base classes are all in its namespace.
-const gateOf = t => [ringC(t).w, ringC(t).n];
+const gateOf = t => { const c = M.net.cells.get(ckey(ringC(t).w - 1, ringC(t).n - 1)); return c && c.wide ? arcMid(c) : [ringC(t).w, ringC(t).n]; };   // the ring's corner: on its arc when wide
 function routePoints(stops) {
   const g = gateOf(stops[0].d.town);
   return stops.reduce((pts, s, k) => [...pts, ...drive(k ? stops[k - 1].front : g, s.front).slice(1)], [g]);
@@ -4399,6 +4414,8 @@ function fitLot(b, lot, n, q, fresh) {
 // A drive along the road network from tile point a to tile point b, as tile points: the centre lines of the fewest cells from a's
 // cell to b's (breadth first over each cell's arms), straight runs joined. A point off the network starts or ends at the nearest
 // road cell. Every leg is on a road.
+// A wide bend C's middle: on its radius-3 arc, toward C's centre.
+const arcMid = c => { const { cx, cy } = c.wide, h = Math.hypot(c.i + 1 - cx, c.j + 1 - cy); return [cx + 3 * (c.i + 1 - cx) / h, cy + 3 * (c.j + 1 - cy) / h]; };
 function drive(a, b) {
   const net = M.net.cells, at = p => { const i = Math.floor(p[0] / 2) * 2, j = Math.floor(p[1] / 2) * 2;
     if (net.has(ckey(i, j))) return ckey(i, j);
@@ -4414,7 +4431,8 @@ function drive(a, b) {
   const cells = []; for (let k = end; k; k = prev.get(k)) cells.unshift(net.get(k));
   // through a wide bend (A, C, B), C's centre is 3 points on its radius-3 arc, at 22.5, 45 and 67.5 degrees from A's end
   const pts = [a, ...cells.flatMap((c, k) => { const p = cells[k - 1], n = cells[k + 1];
-    if (!c.wide || c.piece !== 'bend' || !p || !n || p.wide !== c.wide || n.wide !== c.wide) return [[c.i + 1, c.j + 1]];
+    if (!c.wide || c.piece !== 'bend') return [[c.i + 1, c.j + 1]];
+    if (!p || !n || p.wide !== c.wide || n.wide !== c.wide) return [arcMid(c)];   // starts or ends there
     const { cx, cy } = c.wide, ax = (q => Math.abs(q[0]) > Math.abs(q[1]) ? Math.atan2(0, q[0]) : Math.atan2(q[1], 0)), u = ax([p.i + 1 - cx, p.j + 1 - cy]);
     let v = ax([n.i + 1 - cx, n.j + 1 - cy]) - u; v = Math.atan2(Math.sin(v), Math.cos(v));   // a quarter turn, either way
     return [1, 2, 3].map(q => [cx + 3 * Math.cos(u + v * q / 4), cy + 3 * Math.sin(u + v * q / 4)]); }), ...(reach ? [b] : [])];
