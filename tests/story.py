@@ -168,7 +168,9 @@ with sync_playwright() as p:
     check('quarters: radio masts stand on their square', pg.evaluate("M.districts.every(d => (([i, j], s) => i >= s.i0 && i <= s.i1 && j >= s.j0 && j <= s.j1)(mastOf(d), M.squares.find(s => s.d === d))) && M.masts.every(([i, j]) => M.squares.some(s => i >= s.i0 && i <= s.i1 && j >= s.j0 && j <= s.j1))"))
     check('labels: no street name is cut short; every line fits its row', pg.evaluate("M.labels.length > 0 && M.labels.every(l => l.lines.every(t => !t.endsWith('…')) && l.lines.join('').length >= 3)") and ev(pg, "M.labels.every(l => M.rows.some(r => r.d === l.d && r.sg === l.sg) && l.lines.every(t => t.length * .228 * l.fs / 8.5 <= 2 * l.d.bw))"))
     check('labels: a very long one-word name wraps into lines that each fit, none lost', pg.evaluate("(n => { const l = wrapName(n, 3.4, 6); return l.length > 1 && l.join('').replace(/ /g, '') === n.replace(/ /g, '') && l.every(t => t.length * .228 * 6 / 8.5 <= 3.4); })('MSFT_NetAdapterEncapsulatedPacketTaskOffloadCapabilities Close')") and pg.evaluate("wrapName('Win32 Close', 20, 8.5)") == ['Win32 Close'] and pg.evaluate("wrapName('MSFT_NetAdapterRss St.', 2.5, 6)") == ['MSFT_NetAdapter', 'Rss St.'])
-    FILL = "M.districts.map(d => { const h = new Set(d.lots.values()), f = d.faces.filter(f => f.kind === 'house'); return [d.name, f.reduce((a, x) => a + x.lots.filter(l => h.has(l)).length, 0) / f.reduce((a, x) => a + x.lots.length, 0)]; })"
+    # a quarter's fill: its houses over its house-face lots plus every comb slot's 8 lots a side in its pocket zones (#48)
+    FILLD = "(d => { const h = new Set(d.lots.values()), f = d.faces.filter(f => f.kind === 'house' || f.kind === 'close'); return f.reduce((a, x) => a + x.lots.filter(l => h.has(l)).length, 0) / (f.filter(f => f.kind === 'house').reduce((a, x) => a + x.lots.length, 0) + 16 * (d.zones || []).reduce((a, z) => a + z.nc, 0)); })"
+    FILL = "M.districts.map(d => [d.name, " + FILLD + "(d)])"
     fill = ev(pg, FILL, [['error', 0]])
     check('quarters: rows are mostly houses, 60%% at least in every quarter (%s)' % [x for x in fill if x[1] < .6], all(f >= .6 for _, f in fill))
     check('quarters: a quarter of short streets is not a sliver (at least half of square wide)', pg.evaluate("(() => { const c = (n, base) => ({ n, chain: [{ n: 'R' }, { n: 'M' }, { n: base }, { n }], external: '', kids: [], p: [] }); const p = makeParcel({ name: 'root\\\\T' }, Array.from({ length: 300 }, (_, k) => c('X_Q' + k, 'X_B' + (k >> 2))), 'T', 'city', true); return p.w >= 20; })()"))
@@ -178,12 +180,34 @@ with sync_playwright() as p:
       const cls = Array.from({ length: 3000 }, (_, k) => { const n = 'XePkg_' + W[Math.floor(k / 1000)] + W[Math.floor(k / 5) % W.length] + (k % 1000 >= 500 ? 'Ex' : '') + 'N' + k;
         return { n, chain: [{ n: 'B' + (k >> 1) }, { n }], external: '', kids: [], p: [], as: false }; });
       const T = makeTown({ name: 'root\\\\FlatWmi', classes: cls }), ds = T.estates, all = ds.flatMap(d => d.faces);
-      const fill = d => { const h = new Set(d.lots.values()), f = d.faces.filter(f => f.kind === 'house'); return f.reduce((a, x) => a + x.lots.filter(l => h.has(l)).length, 0) / f.reduce((a, x) => a + x.lots.length, 0); };
+      const fill = """ + FILLD + """;
       return { lowFill: ds.filter(d => !(fill(d) >= .6)).map(d => d.name), 
         park: +(all.filter(f => f.kind === 'park').length / all.length).toFixed(2), deep: Math.max(...ds.map(d => d.pairs)) }; })()"""
     flat = ev(pg, FLAT, {'lowFill': ['error'], 'park': 1})
     check('quarters: a flat namespace (#48) is blocks, 60%% houses in every quarter, little park padding (%s)' % flat,
           not flat['lowFill'] and flat['park'] <= .25)
+    # #48 (spec 6): a quarter of many tiny streets is pockets: closes of 8 houses at most on stubs off a collector, a key of
+    # more than 8 a close off its close (a branch: a stub whose head end is away from the collector). FLAT, plus a key of 14.
+    POCKET = """(() => { const W = ['Query', 'Trace', 'Event', 'Setting', 'Counter', 'Provider', 'Session', 'Buffer', 'Worker', 'Column', 'Broker', 'Index'];
+      const cls = [...Array.from({ length: 3000 }, (_, k) => { const n = 'XePkg_' + W[Math.floor(k / 1000)] + W[Math.floor(k / 5) % W.length] + (k % 1000 >= 500 ? 'Ex' : '') + 'N' + k;
+        return { n, chain: [{ n: 'B' + (k >> 1) }, { n }], external: '', kids: [], p: [], as: false }; }),
+        ...Array.from({ length: 14 }, (_, k) => { const n = 'XePkg_ZzBranchN' + k; return { n, chain: [{ n: 'Zb' + k }, { n }], external: '', kids: [], p: [], as: false }; })];
+      const T = makeTown({ name: 'root\\\\FlatWmi', classes: cls }), ds = T.estates, all = ds.flatMap(d => d.faces), fill = """ + FILLD + """;
+      const zq = ds.filter(d => d.zones && d.zones.length), bad = [], keys = new Map();
+      const cells = s => [Math.ceil(s.i0 / 2) * 2, s.j0, Math.floor(s.i1 / 2) * 2, s.j1];
+      for (const d of zq) { const n = x => [...d.lots.values()].filter(l => l.sg === x).length, col = d.segs.filter(s => s.kind === 'collector' && s.axis === 'h');
+        const cs = d.segs.map((s, x) => x).filter(x => d.segs[x].kind === 'close'), mine = new Map();
+        for (const x of cs) { if (n(x) > 8) bad.push('over 8 ' + d.name + ' ' + x); const k = d.segs[x].close.key; mine.set(k, (mine.get(k) || 0) + n(x)); }
+        for (const [k, h] of mine) { keys.set(k, h); if (h > 8 && !cs.some(x => { const s = d.segs[x]; return s.close.key === k && s.head && s.axis === 'v' && !col.some(c => s.j1 === c.j0 || s.j0 === c.j1); })) bad.push('no branch ' + k); }
+        if (d.d !== 6 * d.pairs + 4) bad.push('depth ' + d.name); }
+      for (const d of ds) { const fl = d.faces.flatMap(f => f.lots), at = fl.map(l => l.at + ''), inF = new Set(fl);
+        if (new Set(at).size !== at.length || new Set(d.lots.values()).size !== d.lots.size || [...d.lots.values(), ...d.spareLots].some(l => !inF.has(l))) bad.push('lots ' + d.name);
+        for (const l of fl) { const s = d.segs.find(s => { const [a, b, c, e] = cells(s); return l.at[0] < c && l.at[0] + 2 > a && l.at[1] < e && l.at[1] + 2 > b; }); if (s) { bad.push('on a road ' + d.name + ' ' + l.at); break; } }
+        if (!(fill(d) >= .6)) bad.push('fill ' + d.name + ' ' + fill(d)); }
+      return { zq: zq.length, branch: keys.get('XePkg_ZzBranch') || 0, bad, park: +(all.filter(f => f.kind === 'park').length / all.length).toFixed(2) }; })()"""
+    pocket = ev(pg, POCKET, {'zq': 0, 'branch': 0, 'bad': ['error'], 'park': 1})
+    check('pockets: a flat namespace has pocket zones, closes of 8 at most, a branch for every key of 9+, every lot once and off the roads, 60%% fill, park 25%% at most (%s)' % pocket,
+          pocket['zq'] >= 1 and pocket['branch'] == 14 and not pocket['bad'] and pocket['park'] <= .25)
     # #48: a quarter is blocks: pairs of lot rows back to back between streets 6 tiles apart, cross streets between blocks.
     GRID = """(() => { const c = (n, base) => ({ n, chain: [{ n: 'R' }, { n: 'M' }, { n: base }, { n }], external: '', kids: [], p: [] });
       const mk = (N, per) => makeParcel({ name: 'root\\\\G' }, Array.from({ length: N }, (_, k) => c('G_Q' + k, 'G_B' + Math.floor(k / per))), 'G', 'city', true);
