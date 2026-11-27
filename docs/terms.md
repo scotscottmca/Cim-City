@@ -6,7 +6,7 @@ description: "The plain-language terms for using CimCity and its scripts."
 
 CimCity is a free learning tool for exploring the Windows Common Information Model (CIM) and Windows Management Instrumentation (WMI). These terms are in plain language. When you use the site or its scripts, you accept them.
 
-*Last updated November 16, 2026*
+*Last updated November 27, 2026*
 
 ## Provided as is <a href="#provided-as-is" id="provided-as-is"></a>
 
