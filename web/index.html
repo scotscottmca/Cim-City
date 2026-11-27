@@ -1093,26 +1093,30 @@ function makeParcel(ns, surf, name, kind, area) {
   // Pockets (spec 6): a pack quarter's closes on a comb of nc slots a side (upper, lower) of a zone's collector, in close-key
   // order, upper slots west to east, then lower, then the next zone. A close is 8 houses at most; a key of more than 8 is a close
   // of 7 and, on the next slot of the same side, a branch of up to 5 off its head (never wrapping to the next side), then more
-  // closes of 8. Z: zones.
-  const comb = nc => { const closes = []; let s = 0, c = 0;
+  // closes of 8. Keys of 8 or fewer share a close, in order, while it has room (a key is never split): it takes the first's name.
+  // Z: zones.
+  const comb = nc => { const closes = []; let s = 0, c = 0, cur = null;
     const at = n => { if (c + n > nc) { s++; c = 0; } c += n; return { z: s >> 1, lo: s & 1, c: c - n }; };
     for (const [k, l] of keys) { let x = 0;
-      if (l.length > 8) { const p = at(2); closes.push({ k, cls: l.slice(0, 7), ...p, br: 1 }, { k, cls: l.slice(7, 12), ...p, c: p.c + 1, br: 2 }); x = 12; }
+      if (l.length <= 8) { if (cur && cur.cls.length + l.length <= 8) { cur.cls = cur.cls.concat(l); cur.keys.push(k); } else closes.push(cur = { k, keys: [k], cls: l, ...at(1), br: 0 }); continue; }
+      cur = null; const p = at(2); closes.push({ k, cls: l.slice(0, 7), ...p, br: 1 }, { k, cls: l.slice(7, 12), ...p, c: p.c + 1, br: 2 }); x = 12;
       for (; x < l.length; x += 8) closes.push({ k, cls: l.slice(x, x + 8), ...at(1), br: 0 });
     }
     return { closes, Z: Math.ceil((s + (c > 0)) / 2) }; };
   // Blocks about square across; of 4 to 7 lots a face, the width that leaves the fewest lots empty, ties to the wider. A pack
-  // quarter at least 2 slots wide is pockets: the big streets' pairs, then 4 pairs a zone, then the spare faces' pairs.
+  // quarter at least 2 slots wide is pockets: the big streets' pairs, then 4 pairs a zone, then the spare faces' pairs; unless
+  // its houses would fill under 60% of its house-face and zone lots, when it packs as above.
   const plan = bw => {
     const nb = Math.max(1, Math.round(sq / bw)), up = n => Math.ceil(n / bw), spare = up(spareN) * bw, nc = Math.floor((2 * bw * nb + 2 * (nb - 1) - 6) / 6);
-    const bigF = big.reduce((a, s) => a + up(s.cls.length), 0);
-    if (pack && nc >= 2) { const cb = comb(nc), p0 = Math.ceil(bigF / (2 * nb)), sp = Math.ceil(spare / bw / (2 * nb)), pairs = p0 + 4 * cb.Z + sp;
+    const bigF = big.reduce((a, s) => a + up(s.cls.length), 0), cb = pack && nc >= 2 ? comb(nc) : null;
+    if (cb && (big.reduce((a, s) => a + s.cls.length, 0) + small.length) / (bigF * bw + 16 * nc * cb.Z) >= .6) {
+      const p0 = Math.ceil(bigF / (2 * nb)), sp = Math.ceil(spare / bw / (2 * nb)), pairs = p0 + 4 * cb.Z + sp;
       return { bw, nb, pairs, faces: bigF + spare / bw, empty: (p0 + sp) * 2 * nb * bw + 16 * nc * cb.Z - (surf.length + spare), cb, p0, nc }; }
     const faces = bigF + (pack ? up(small.length) : keys.reduce((a, [, l]) => a + up(l.length), 0)) + spare / bw;
     const pairs = Math.max(1, Math.ceil(faces / (2 * nb)));
     return { bw, nb, pairs, faces, empty: pairs * 2 * nb * bw - (surf.length + spare) };
   };
-  let g = plan(7); for (let bw = 6; bw >= 4; bw--) { const p = plan(bw); if (p.empty < g.empty) g = p; }
+  let g = plan(7); for (let bw = 6; bw >= 4; bw--) { const p = plan(bw); if (!p.cb === !g.cb ? p.empty < g.empty : p.cb) g = p; }   // pockets where any width has them
   // A quarter of 8+ blocks gives one block (by name, in neither the first pair nor the last) to a park; its classes move on.
   // A pocket quarter has none: its zones have park enough.
   const { bw, nb, cb, p0 } = g, pk = Math.ceil((g.faces + 2) / (2 * nb)), park = !cb && g.pairs * nb >= 8 && pk >= 3, pairs = park ? pk : g.pairs;
@@ -1155,16 +1159,17 @@ function makeParcel(ns, surf, name, kind, area) {
   // Slot c: its stub at 6c+2, 4 lots a side 2 apart facing it (west 6c, face 0; east 6c+4, face 2), its head at the far end. The
   // lower side mirrors the upper (R). A branch's first close gives its head to a link (r 2-4) along to the next slot's stub, which
   // stops 2 short of the collector; its lots are the ones the link and that gap leave. One face a close, named nth(base Close).
-  if (cb) { const zf = [];
+  if (cb) { const zf = []; let link = null;
     for (const z of zones) { const t = 6 + PAIR * z.p0;
       segs.push({ axis: 'h', i0: 0, j0: t + 10, i1: w - 2, j1: t + 12, ave: false, fixed: true, kind: 'collector' }, { axis: 'v', i0: w - 4, j0: t + 10, i1: w - 2, j1: t + 22, ave: false, fixed: true, kind: 'collector' });
       segs[hs[z.p0 + 4][nb - 1]].fixed = true; }
     for (const q of cb.closes) {
       const t = 6 + PAIR * zones[q.z].p0, x = 6 * q.c, R = (a, b) => q.lo ? [t + 22 - b, t + 22 - a] : [t + a, t + b];
-      const name = nm(base(q.k) + ' Close'), close = { name, key: q.k }, [j0, j1] = R(2, q.br === 2 ? 8 : 10);
+      const name = nm(base(q.k) + ' Close'), close = { name, key: q.k, keys: q.keys || [q.k] }, [j0, j1] = R(2, q.br === 2 ? 8 : 10);
       const sg = segs.push({ axis: 'v', i0: x + 2, j0, i1: x + 4, j1, ave: false, fixed: false, kind: 'close', close, head: q.br !== 1 }) - 1;
-      // the link has no lots of its own, so it is fixed: road from the start, as the branch's way in
-      if (q.br === 1) { const [a, b] = R(2, 4); segs.push({ axis: 'h', i0: x + 2, j0: a, i1: x + 10, j1: b, ave: false, fixed: true, kind: 'close', close, head: false }); }
+      // the link has no lots of its own, so it is fixed: road from the start, as the branch's way in (branch: the branch's stub)
+      if (q.br === 1) { const [a, b] = R(2, 4); segs.push(link = { axis: 'h', i0: x + 2, j0: a, i1: x + 10, j1: b, ave: false, fixed: true, kind: 'close', close, head: false }); }
+      if (q.br === 2) link.branch = sg;
       // lots as [face, r], nearest the collector first (a branch: nearest its link)
       const at = q.br === 2 ? [[2, 2], [0, 4], [2, 4], [0, 6], [2, 6]] : [8, 6, 4, 2].flatMap(r => [[0, r], [2, r]]).filter(([fc, r]) => !(q.br === 1 && fc === 2 && r === 2));
       const ls = q.cls.map((c, n) => { const [fc, r] = at[n], l = { at: [x + 2 * fc, R(r, r + 2)[0]], face: fc, sg }; lots.set(c, l); return l; });

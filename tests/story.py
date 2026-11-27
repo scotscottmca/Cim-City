@@ -83,7 +83,7 @@ with sync_playwright() as p:
     STRESS = """(seed => { let s = seed; const r = () => (s = (s * 1103515245 + 12345) >>> 0) / 4294967296, ns = [];
       for (let t = 0; t < 14; t++) { const n = 1 + Math.floor(r() ** 3 * 900), cls = [];
         for (let k = 0; k < n; k++) cls.push({ n: ['Win32_', 'CIM_', 'MSFT_', 'Vnd' + t + '_'][k % 4] + ['Disk', 'Net', 'Proc', 'Svc', 'Usr'][k % 5] + 'Thing' + k, p: [], m: [], c: Math.floor(r() * 50) });
-        ns.push({ name: t ? 'root\\\\ns' + t : 'root\\\\cimv2', classes: cls }); }
+        ns.push({ name: t ? 'root\\\\ns' + t : 'root\\cimv2', classes: cls }); }
       const data = normalize({ format: 'cimcity/1', namespaces: ns }), d0 = D; D = data; try { return buildModel(data); } finally { D = d0; } })"""
     # ... and every road cell can be reached from every other (one network: a vehicle always has a way on the roads).
     NET = "(m => !!m.net && m.net.bad.length === 0 && m.net.parts === 1 && [...m.net.cells.values()].every(c => ['straight', 'bend', 'T', 'cross', 'end'].includes(c.piece)))"
@@ -179,7 +179,7 @@ with sync_playwright() as p:
     FLAT = """(() => { const W = ['Query', 'Trace', 'Event', 'Setting', 'Counter', 'Provider', 'Session', 'Buffer', 'Worker', 'Column', 'Broker', 'Index'];
       const cls = Array.from({ length: 3000 }, (_, k) => { const n = 'XePkg_' + W[Math.floor(k / 1000)] + W[Math.floor(k / 5) % W.length] + (k % 1000 >= 500 ? 'Ex' : '') + 'N' + k;
         return { n, chain: [{ n: 'B' + (k >> 1) }, { n }], external: '', kids: [], p: [], as: false }; });
-      const T = makeTown({ name: 'root\\\\FlatWmi', classes: cls }), ds = T.estates, all = ds.flatMap(d => d.faces);
+      const T = makeTown({ name: 'root\\FlatWmi', classes: cls }), ds = T.estates, all = ds.flatMap(d => d.faces);
       const fill = """ + FILLD + """;
       return { lowFill: ds.filter(d => !(fill(d) >= .6)).map(d => d.name), 
         park: +(all.filter(f => f.kind === 'park').length / all.length).toFixed(2), deep: Math.max(...ds.map(d => d.pairs)) }; })()"""
@@ -192,19 +192,36 @@ with sync_playwright() as p:
       const cls = [...Array.from({ length: 3000 }, (_, k) => { const n = 'XePkg_' + W[Math.floor(k / 1000)] + W[Math.floor(k / 5) % W.length] + (k % 1000 >= 500 ? 'Ex' : '') + 'N' + k;
         return { n, chain: [{ n: 'B' + (k >> 1) }, { n }], external: '', kids: [], p: [], as: false }; }),
         ...Array.from({ length: 14 }, (_, k) => { const n = 'XePkg_ZzBranchN' + k; return { n, chain: [{ n: 'Zb' + k }, { n }], external: '', kids: [], p: [], as: false }; })];
-      const T = makeTown({ name: 'root\\\\FlatWmi', classes: cls }), ds = T.estates, all = ds.flatMap(d => d.faces), fill = """ + FILLD + """;
+      const T = makeTown({ name: 'root\\FlatWmi', classes: cls }), ds = T.estates, all = ds.flatMap(d => d.faces), fill = """ + FILLD + """;
       const zq = ds.filter(d => d.zones && d.zones.length), bad = [], keys = new Map();
       const cells = s => [Math.ceil(s.i0 / 2) * 2, s.j0, Math.floor(s.i1 / 2) * 2, s.j1];
       for (const d of zq) { const n = x => [...d.lots.values()].filter(l => l.sg === x).length, col = d.segs.filter(s => s.kind === 'collector' && s.axis === 'h');
         const cs = d.segs.map((s, x) => x).filter(x => d.segs[x].kind === 'close'), mine = new Map();
         for (const x of cs) { if (n(x) > 8) bad.push('over 8 ' + d.name + ' ' + x); const k = d.segs[x].close.key; mine.set(k, (mine.get(k) || 0) + n(x)); }
         for (const [k, h] of mine) { keys.set(k, h); if (h > 8 && !cs.some(x => { const s = d.segs[x]; return s.close.key === k && s.head && s.axis === 'v' && !col.some(c => s.j1 === c.j0 || s.j0 === c.j1); })) bad.push('no branch ' + k); }
+        if (d.segs.some(s => s.kind === 'close' && s.axis === 'h' && !(d.segs[s.branch] && d.segs[s.branch].head && d.segs[s.branch].close.key === s.close.key))) bad.push('link ' + d.name);
         if (d.d !== 6 * d.pairs + 4) bad.push('depth ' + d.name); }
       for (const d of ds) { const fl = d.faces.flatMap(f => f.lots), at = fl.map(l => l.at + ''), inF = new Set(fl);
         if (new Set(at).size !== at.length || new Set(d.lots.values()).size !== d.lots.size || [...d.lots.values(), ...d.spareLots].some(l => !inF.has(l))) bad.push('lots ' + d.name);
         for (const l of fl) { const s = d.segs.find(s => { const [a, b, c, e] = cells(s); return l.at[0] < c && l.at[0] + 2 > a && l.at[1] < e && l.at[1] + 2 > b; }); if (s) { bad.push('on a road ' + d.name + ' ' + l.at); break; } }
         if (!(fill(d) >= .6)) bad.push('fill ' + d.name + ' ' + fill(d)); }
       return { zq: zq.length, branch: keys.get('XePkg_ZzBranch') || 0, bad, park: +(all.filter(f => f.kind === 'park').length / all.length).toFixed(2) }; })()"""
+    # root\wmi-shaped keys: mostly 3 to 5 houses (after the 3-house fallback), and one of 14. Closes share among keys, so every
+    # quarter still fills 60%; a quarter that would not falls back to packed rows. Pockets are still used.
+    POCKET2 = """(() => { const F = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo'], a = 'abcdefghijklmnopqrstuvwxyz', cls = [];
+      const mk = (n, base) => ({ n, chain: [{ n: base }, { n }], external: '', kids: [], p: [], as: false });
+      for (let i = 0, k = 0; k < 600; i++) for (let x = 0; x < 3 + i % 3 && k < 600; x++, k++) cls.push(mk('Kq_' + F[i % 5] + 'G' + a[i % 26] + a[(i / 26) | 0] + 'N' + k, 'B' + k));
+      for (let k = 0; k < 14; k++) cls.push(mk('Kq_ZuluBranchN' + k, 'Zb' + k));
+      const ds = makeTown({ name: 'root\\\\Keys', classes: cls }).estates, fill = """ + FILLD + """;
+      return { zq: ds.filter(d => d.zones.length).length, low: ds.filter(d => !(fill(d) >= .6)).map(d => d.name + ' ' + fill(d).toFixed(2)) }; })()"""
+    pocket2 = ev(pg, POCKET2, {'zq': 0, 'low': ['error']})
+    check('pockets: short keys share closes, 60%% fill in every quarter, pockets still used (%s)' % pocket2, pocket2['zq'] >= 1 and not pocket2['low'])
+    FLATNET = """(() => { const W = ['Query', 'Trace', 'Event', 'Setting', 'Counter', 'Provider', 'Session', 'Buffer', 'Worker', 'Column', 'Broker', 'Index'];
+      const cls = Array.from({ length: 600 }, (_, k) => ({ n: 'XePkg_' + W[Math.floor(k / 200)] + W[Math.floor(k / 5) % 12] + 'N' + k, s: 'B' + (k >> 1), p: [] }));
+      const data = normalize({ format: 'cimcity/1', namespaces: [{ name: 'root\\\\cimv2', classes: [{ n: 'Win32_Processor', p: [] }] }, { name: 'root\\\\FlatWmi', classes: cls }] }), d0 = D; D = data;
+      try { const m = buildModel(data); return [m.districts.filter(d => d.zones.length).length, """ + NET + """(m)]; } finally { D = d0; } })()"""
+    flatnet = ev(pg, FLATNET, [0, False])
+    check('pockets: a city with a pocket town is one road network of Kenney pieces (%s)' % flatnet, flatnet[0] >= 1 and flatnet[1])
     pocket = ev(pg, POCKET, {'zq': 0, 'branch': 0, 'bad': ['error'], 'park': 1})
     check('pockets: a flat namespace has pocket zones, closes of 8 at most, a branch for every key of 9+, every lot once and off the roads, 60%% fill, park 25%% at most (%s)' % pocket,
           pocket['zq'] >= 1 and pocket['branch'] == 14 and not pocket['bad'] and pocket['park'] <= .25)
