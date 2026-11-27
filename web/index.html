@@ -1162,13 +1162,14 @@ function makeParcel(ns, surf, name, kind, area) {
   if (cb) { const zf = []; let link = null;
     for (const z of zones) { const t = 6 + PAIR * z.p0;
       segs.push({ axis: 'h', i0: 0, j0: t + 10, i1: w - 2, j1: t + 12, ave: false, fixed: true, kind: 'collector' }, { axis: 'v', i0: w - 4, j0: t + 10, i1: w - 2, j1: t + 22, ave: false, fixed: true, kind: 'collector' });
-      segs[hs[z.p0 + 4][nb - 1]].fixed = true; }
+      // between two zones nothing faces that line: only the leg's way out east is road, not a dead end west of it
+      const out = segs[hs[z.p0 + 4][nb - 1]]; out.fixed = true; if (zones.some(y => y.p0 === z.p0 + 4)) out.i0 = w - 4; }
     for (const q of cb.closes) {
       const t = 6 + PAIR * zones[q.z].p0, x = 6 * q.c, R = (a, b) => q.lo ? [t + 22 - b, t + 22 - a] : [t + a, t + b];
       const name = nm(base(q.k) + ' Close'), close = { name, key: q.k, keys: q.keys || [q.k] }, [j0, j1] = R(2, q.br === 2 ? 8 : 10);
       const sg = segs.push({ axis: 'v', i0: x + 2, j0, i1: x + 4, j1, ave: false, fixed: false, kind: 'close', close, head: q.br !== 1 }) - 1;
-      // the link has no lots of its own, so it is fixed: road from the start, as the branch's way in (branch: the branch's stub)
-      if (q.br === 1) { const [a, b] = R(2, 4); segs.push(link = { axis: 'h', i0: x + 2, j0: a, i1: x + 10, j1: b, ave: false, fixed: true, kind: 'close', close, head: false }); }
+      // the link has no lots of its own: it is road when its branch is (branch: the branch's stub; roadless)
+      if (q.br === 1) { const [a, b] = R(2, 4); segs.push(link = { axis: 'h', i0: x + 2, j0: a, i1: x + 10, j1: b, ave: false, fixed: false, kind: 'close', close, head: false }); }
       if (q.br === 2) link.branch = sg;
       // lots as [face, r], nearest the collector first (a branch: nearest its link)
       const at = q.br === 2 ? [[2, 2], [0, 4], [2, 4], [0, 6], [2, 6]] : [8, 6, 4, 2].flatMap(r => [[0, r], [2, r]]).filter(([fc, r]) => !(q.br === 1 && fc === 2 && r === 2));
@@ -1429,8 +1430,9 @@ function pieceOf(arms) {
 }
 // A segment's own road cells: an east-west one stops at the cross streets it meets (theirs, fixed).
 const cellsOf = r => [Math.ceil(r.i0 / 2) * 2, r.j0, Math.floor(r.i1 / 2) * 2, r.j1];
-// A street with no buildings yet: no road, park (a cross street and the avenue are road from the start).
-const roadless = r => !r.ave && !r.fixed && !(r.d.rowN && r.d.rowN[r.sg]);
+// A street with no buildings yet: no road, park (a cross street and the avenue are road from the start). A close's link is road
+// when the branch it leads to is.
+const roadless = r => !r.ave && !r.fixed && !(r.d.rowN && r.d.rowN[r.d.segs[r.sg].branch ?? r.sg]);
 // The whole network of model m: towns, rows, roads between towns, the depots' roads (their pads count as an arm, not as road).
 function roadNet(m) {
   const set = new Map();
@@ -1499,7 +1501,10 @@ const wrapName = (text, room, fs) => {
   return [...lines, line.trimEnd()].filter(Boolean);
 };
 // A label as painted: its lines one under another along the road, the first raised so two lines still sit on it.
-const textOf = l => { const n = l.lines.length, w = Math.max(...l.lines.map(t => t.length)), [x, y] = P(l.i + .3, l.j + ROW_W / 2 + .12 - (n - 1) * .19 * l.fs / 8.5);
+// A close's (v) runs up its stub (-j), its lines stacked toward +i.
+const textOf = l => { const n = l.lines.length, w = Math.max(...l.lines.map(t => t.length)), o = (n - 1) * .19 * l.fs / 8.5;
+  if (l.v) { const [x, y] = P(l.i + ROW_W / 2 + .12 - o, l.j - .3); return { bb: [x - 10, y - w * 3.5 - 10, x + w * 6 + 10 + n * 4.2, y + 10 + n * 9.4], x, y, lines: l.lines, fs: l.fs, v: true }; }
+  const [x, y] = P(l.i + .3, l.j + ROW_W / 2 + .12 - o);
   return { bb: [x - 10 - n * 4.2, y - 10, x + w * 6 + 10, y + w * 3.5 + 10 + n * 9.4], x, y, lines: l.lines, fs: l.fs }; };
 // A lamp .08 outside each corner of a crossroads or T in estate d between two of its arms (the block corners).
 const crossLamps = (m, d) => { for (const c of m.net.cells.values()) if ((c.piece === 'cross' || c.piece === 'T') && c.i > d.i0 && c.i < d.i1 && c.j > d.j0 && c.j < d.j1)
@@ -1509,18 +1514,20 @@ function fillDistrict(m, d) {
     m.squares.push({ d, i0: d.i0, j0: d.j0, i1: d.i1, j1: d.j0 + SQ });
     // A segment is a row, in world tiles. An east-west one from the west avenue meets it at a zebra; the last line's is the avenue
     // below the estate (ave: no road or crossing of its own); a cross street is road from the start (fixed).
-    const rs = d.segs.map((g, sg) => { const row = { d, sg, axis: g.axis, i0: d.i0 + g.i0, j0: d.j0 + g.j0, i1: d.i0 + g.i1, j1: d.j0 + g.j1, s: null, close: null, ave: g.ave, fixed: g.fixed, hot: false };
+    const rs = d.segs.map((g, sg) => { const row = { d, sg, axis: g.axis, i0: d.i0 + g.i0, j0: d.j0 + g.j0, i1: d.i0 + g.i1, j1: d.j0 + g.j1, s: null, close: g.close || null, kind: g.kind, head: g.head, ave: g.ave, fixed: g.fixed, hot: false };
       m.rows.push(row); if (g.axis === 'h' && !g.ave && !g.i0) m.cross.push({ i: aveC(d).w, j: row.j0, d, mouth: true, row }); return row; });
     const who = new Map([...d.lots].map(([c, l]) => [l, c]));
+    const park = (i, j) => { const h = hsh(d.ns.name + i + ',' + j); m.trees.push({ park: [i, j] }, { i: i + .55, j: j + .6, s: h }, { i: i + 1.45, j: j + .8, s: h >>> 3 }, { i: i + .9, j: j + 1.5, s: h >>> 6 }); };
     for (const f of d.faces) {
       if (f.kind === 'house') rs[f.sg].s = rs[f.sg].s || f.s;
       // One name a class street, on its first face, centred on it; a long name gets smaller type (down to 6 px from 8.5), then wraps.
-      if (f.name) { const room = d.bw * 2 - .6, fs = Math.max(6, Math.min(8.5, 8.5 * room / (f.name.length * .228))), lines = wrapName(f.name, room, fs);
-        m.labels.push({ d, sg: f.sg, i: d.i0 + f.lots[0].at[0] + Math.max(0, (room - Math.max(...lines.map(t => t.length)) * .228 * fs / 8.5) / 2), j: rs[f.sg].j0, lines, fs }); }
+      // A close's (v: its stub runs along j) is along its stub, read from its +j end.
+      if (f.name) { const r = rs[f.sg], v = r.axis === 'v', room = (v ? r.j1 - r.j0 : d.bw * 2) - .6, fs = Math.max(6, Math.min(8.5, 8.5 * room / (f.name.length * .228))), lines = wrapName(f.name, room, fs);
+        const pad = Math.max(0, (room - Math.max(...lines.map(t => t.length)) * .228 * fs / 8.5) / 2);
+        m.labels.push(v ? { d, sg: f.sg, v, i: r.i0, j: r.j1 - pad, lines, fs } : { d, sg: f.sg, i: d.i0 + f.lots[0].at[0] + pad, j: r.j0, lines, fs }); }
       for (const l of f.lots) {
         const c = who.get(l), i = d.i0 + l.at[0], j = d.j0 + l.at[1];
-        if (!c) { const h = hsh(d.ns.name + i + ',' + j);   // a park face, and a lot nobody has yet: park
-          m.trees.push({ park: [i, j] }, { i: i + .55, j: j + .6, s: h }, { i: i + 1.45, j: j + .8, s: h >>> 3 }, { i: i + .9, j: j + 1.5, s: h >>> 6 }); continue; }
+        if (!c) { park(i, j); continue; }   // a park face, and a lot nobody has yet: park
         addBuilding(m, c, d, f.s, l);
         // shrubs in a suburb's front yards, a planter before some city lots: on the side the lot faces
         const [a, b] = ARMS[l.face].map(v => v / 2), at = (u, v) => ({ i: i + 1 - b * u + a * v, j: j + 1 + a * u + b * v });
@@ -1528,11 +1535,20 @@ function fillDistrict(m, d) {
         else if (d.kind === 'city' && hsh(c.n) % 3 === 0) m.trees.push({ ...at(0, .9), s: hsh(c.n), shrub: true });
       }
     }
-    // the column a shelf's last estate gained (makeTown) is park wherever no street line crosses it
-    for (let i = d.i0 + 2 * d.bw * d.nb + 2 * (d.nb - 1); i < d.i1; i += 2) for (let dj = 6; dj < d.d; dj += 2) if (!d.segs.some(s => s.axis === 'h' && s.j0 === dj)) m.trees.push({ park: [i, d.j0 + dj] });
+    // the column a shelf's last estate gained (makeTown) is park wherever no street line crosses it; a pocket quarter is park
+    // wherever it is neither lot nor street (zone gaps, empty slots, the collector leg's column, cells where lines cross no cross street)
+    if (d.zones.length) { const own = new Set(d.faces.flatMap(f => f.lots).map(l => l.at + ''));
+      for (const s of d.segs) { const [a, b, c, e] = cellsOf(s); for (let i = a; i < c; i += 2) for (let j = b; j < e; j += 2) own.add(i + ',' + j); }
+      for (let i = 0; i < d.w; i += 2) for (let j = SQ; j < d.d; j += 2) if (!own.has(i + ',' + j)) park(d.i0 + i, d.j0 + j); }
+    else for (let i = d.i0 + 2 * d.bw * d.nb + 2 * (d.nb - 1); i < d.i1; i += 2) for (let dj = 6; dj < d.d; dj += 2) if (!d.segs.some(s => s.axis === 'h' && s.j0 === dj)) m.trees.push({ park: [i, d.j0 + dj] });
     // a street lamp every 4 tiles from the second cell along each street (between lots; block ends are crossLamps): the upper curb in even blocks, the lower in odd, none on a cross street or beside a shrub
     const bp = 2 * d.bw + 2;
     for (const r of rs) if (r.axis === 'h' && !r.ave && d.rowN && d.rowN[r.sg]) for (let i = cellsOf(r)[0] + 2; i <= r.i1; i += 4) { const x = i - d.i0, k = Math.floor(x / bp); const j = k % 2 ? r.j1 + .08 : r.j0 - .08; if (x - k * bp < 2 * d.bw && !m.trees.some(t => t.shrub && Math.hypot(t.i - i, t.j - j) < .3)) m.trees.push({ i, j, s: i - r.i0, lamp: true }); }
+    // and along a pocket's collector, on both curbs: across, at the seams between comb slots; down its leg, every 4 tiles (crossLamps
+    // light its corners)
+    for (const r of rs) if (r.kind === 'collector') { const v = r.axis === 'v';
+      for (let u = v ? r.j0 + 4 : r.i0 + 6; u < (v ? r.j1 : r.i1) - 2; u += v ? 4 : 6) for (const s of v ? [r.i0 - .08, r.i1 + .08] : [r.j0 - .08, r.j1 + .08]) {
+        const [i, j] = v ? [s, u] : [u, s]; if (!m.trees.some(t => t.shrub && Math.hypot(t.i - i, t.j - j) < .3)) m.trees.push({ i, j, s: u, lamp: true }); } }
     // The square: paving (renderWorld) with a shrub every other tile round its edge.
     for (let i = d.i0 + 1; i < d.i1; i += 2) m.trees.push({ i, j: d.j0 + .35, s: hsh(d.name) + i, shrub: true }, { i, j: d.j0 + 2.65, s: hsh(d.name) + i + 1, shrub: true });
     // Landmark: the estate's most-inherited-from class (structure, not counts, so live counts never move it).
@@ -2413,7 +2429,7 @@ function draw(c, sc, tx, ty, px, lite, band) {
   }
   if (text && !lite) {
     ctx.font = '600 8.5px "IBM Plex Mono", monospace'; ctx.lineWidth = 2.4; ctx.strokeStyle = '#2B2F36'; ctx.fillStyle = '#fff'; ctx.lineJoin = 'round';
-    for (const l of M.texts) if (on(l)) { ctx.save(); ctx.translate(l.x, l.y); ctx.rotate(.4636); if (l.fs !== 8.5) ctx.scale(l.fs / 8.5, l.fs / 8.5); l.lines.forEach((t, k) => { ctx.strokeText(t, 0, k * 9.4); ctx.fillText(t, 0, k * 9.4); }); ctx.restore(); }
+    for (const l of M.texts) if (on(l)) { ctx.save(); ctx.translate(l.x, l.y); ctx.rotate(l.v ? -.4636 : .4636); if (l.fs !== 8.5) ctx.scale(l.fs / 8.5, l.fs / 8.5); l.lines.forEach((t, k) => { ctx.strokeText(t, 0, k * 9.4); ctx.fillText(t, 0, k * 9.4); }); ctx.restore(); }
   }
   ctx.globalAlpha = under ? .13 : 1;
   const gold = shade(GOLD, TM.face), mk = Math.max(1, 1 / px / 3);   // masts grow when zoomed out, so a radio quarter reads from afar
