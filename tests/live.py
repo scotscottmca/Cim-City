@@ -468,6 +468,7 @@ def configmgr_desk_case(new, check, until):
     pg.click('#interior [data-call=RequestRefresh]')
     until(pg, has('SMS_Collection.RequestRefresh on LAB00014: ReturnValue 0.'), 'cm desk: the refresh result is shown')
     check('cm desk: RequestRefresh POSTs the collection’s key', inv(h)[-1]['q'] == {'ns': SITE, 'class': 'SMS_Collection', 'method': 'RequestRefresh', 'key.CollectionID': 'LAB00014', 'in.includesubcollections': 'true'})
+    check('cm desk: a collection has no client notification (#49)', pg.evaluate("!document.querySelector('#interior [data-ntype], #interior [data-notify]')") and not pg.evaluate(has('Client notification to this device')))
     pg.click('#inBack'); pg.evaluate(ENTER, 'SMS_R_System'); until(pg, FLOORS, 'cm desk: a device', arg=1)
     pg.click('#interior [data-r="0"]')
     until(pg, "!!document.querySelector('#interior [data-notify]')", 'cm desk: a device offers a client notification')
