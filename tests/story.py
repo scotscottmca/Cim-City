@@ -101,6 +101,7 @@ with sync_playwright() as p:
       const bs = M.blds.filter(b => !b.gone && b.c.chain.length > 1);
       const along = pts => pts.flatMap((p, k) => { if (!k) return [p]; const q = pts[k - 1], n = Math.max(1, Math.ceil(Math.hypot(p[0] - q[0], p[1] - q[1]))); return Array.from({ length: n }, (_, s) => [q[0] + (p[0] - q[0]) * (s + 1) / n, q[1] + (p[1] - q[1]) * (s + 1) / n]); });
       return LANE === .5 && bs.every(b => along(cabPlan(b).pts.map(t)).every(on) && along(crewPath(b).map(t)).every(on) && along(routePoints(routeStops(b))).every(on) && along(vanPath(b).slice(1).map(t)).every(on)); })()"""))
+    check('route: every leg is on a road, to a corner-lot building too', pg.evaluate("(() => { const b = M.blds.find(b => b.d.segs[b.sg].axis === 'v' && routeStops(b).length >= 2) || M.blds.find(b => routeStops(b).length >= 2); const pts = routePoints(routeStops(b)); return pts.slice(1, -1).every(p => M.net.cells.has(ckey(Math.floor(p[0] / 2) * 2, Math.floor(p[1] / 2) * 2))); })()"))
     # Were a road ever cut, a drive still keeps to the roads (ends at the nearest road it can reach) and says so; it never draws a
     # line across the map. The cut here is made by hand, for the test.
     check('roads: with a road cut, a drive still keeps to the roads and reports it', ev(pg, """(() => {

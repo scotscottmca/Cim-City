@@ -2901,25 +2901,8 @@ function routeStops(b) { return b.c.chain.map(c => M.by.get(b.d.ns.name + '|' + 
 // one town: a class's base classes are all in its namespace.
 const gateOf = t => [ringC(t).w, ringC(t).n];
 function routePoints(stops) {
-  const [gi] = gateOf(stops[0].d.town), pts = [gateOf(stops[0].d.town)];
-  let cur = null, curD = null;
-  for (const s of stops) {
-    const d = s.d, [fi, fj] = s.front, gap = aveC(d).w;
-    if (cur && curD === d) {
-      if (Math.abs(cur[1] - fj) < .01) pts.push([fi, fj]);
-      else pts.push([gap, cur[1]], [gap, fj], [fi, fj]);
-    } else {
-      if (cur) {
-        const cg = aveC(curD).w;
-        pts.push([cg, cur[1]], [cg, aveC(curD).n]);
-        if (curD.j0 !== d.j0) pts.push([gi, aveC(curD).n]);
-      }
-      if (!cur || curD.j0 !== d.j0) pts.push([gi, aveC(d).n]);
-      pts.push([gap, aveC(d).n], [gap, fj], [fi, fj]);
-    }
-    cur = [fi, fj]; curD = d;
-  }
-  return pts;
+  const g = gateOf(stops[0].d.town);
+  return stops.reduce((pts, s, k) => [...pts, ...drive(k ? stops[k - 1].front : g, s.front).slice(k ? 1 : 0)], [g]).filter((p, k, l) => !k || p !== l[k - 1]);
 }
 function showRoute(b, quiet) {   // quiet: drawn again in place (a theme change), nothing to say
   sel = b; markSel(b); clearRoute();
