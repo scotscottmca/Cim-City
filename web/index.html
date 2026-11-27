@@ -1162,8 +1162,11 @@ function makeParcel(ns, surf, name, kind, area) {
   if (cb) { const zf = []; let link = null;
     for (const z of zones) { const t = 6 + PAIR * z.p0;
       segs.push({ axis: 'h', i0: 0, j0: t + 10, i1: w - 2, j1: t + 12, ave: false, fixed: true, kind: 'collector' }, { axis: 'v', i0: w - 4, j0: t + 10, i1: w - 2, j1: t + 22, ave: false, fixed: true, kind: 'collector' });
-      // between two zones nothing faces that line: only the leg's way out east is road, not a dead end west of it
-      const out = segs[hs[z.p0 + 4][nb - 1]]; out.fixed = true; if (zones.some(y => y.p0 === z.p0 + 4)) out.i0 = w - 4; }
+      // Between two zones nothing faces that line: only the leg's way out east is road, not a dead end west of it. Above and below the
+      // zones the lines are streets through, so the cross streets from the pairs there meet them in a T, not in dead ends.
+      const out = segs[hs[z.p0 + 4][nb - 1]];
+      if (zones.some(y => y.p0 === z.p0 + 4)) Object.assign(out, { fixed: true, i0: w - 4 }); else for (const x of hs[z.p0 + 4]) segs[x].fixed = true;
+      if (z.p0 && !inZ(z.p0 - 1)) for (const x of hs[z.p0]) segs[x].fixed = true; }
     for (const q of cb.closes) {
       const t = 6 + PAIR * zones[q.z].p0, x = 6 * q.c, R = (a, b) => q.lo ? [t + 22 - b, t + 22 - a] : [t + a, t + b];
       const name = nm(base(q.k) + ' Close'), close = { name, key: q.k, keys: q.keys || [q.k] }, [j0, j1] = R(2, q.br === 2 ? 8 : 10);
