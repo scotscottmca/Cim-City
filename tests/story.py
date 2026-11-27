@@ -150,20 +150,24 @@ with sync_playwright() as p:
       home(); anim++; setVB(); return out; })()"""   # anim++: stop the view the cab set flying, so the scenes after start still
     check('cab: call (no controls, headlights on), a stop lights its line, closing the directions ends the ride', pg.evaluate(CTL) == [True] * 4)
     check('quarters: neighbourhood names never end in Close or Square', pg.evaluate("LOTS.every(n => !/ (Close|Square)$/.test(n))"))
+    # The landmark (X_Long0, the one with a kid) is on the 40-class street, so that street comes before the bigger 50-class one.
     LONG = """(() => { const c = (n, base) => ({ n, chain: [{ n: 'R' }, { n: 'M' }, { n: base }, { n }], external: '', kids: [], p: [] });
-      const p = makeParcel({ name: 'root\\\\T' }, [...Array.from({ length: 40 }, (_, k) => c('X_Long' + k, 'X_Base')), ...Array.from({ length: 5 }, (_, k) => c('X_Ab' + k, 'X_B' + k))], 'T', 'city', true);
+      const ls = Array.from({ length: 40 }, (_, k) => c('X_Long' + k, 'X_Base')); ls[0].kids = [1];
+      const p = makeParcel({ name: 'root\\\\T' }, [...ls, ...Array.from({ length: 50 }, (_, k) => c('X_Aa' + k, 'X_Abase')), ...Array.from({ length: 5 }, (_, k) => c('X_Ab' + k, 'X_B' + k))], 'T', 'city', true);
       const p2 = makeParcel({ name: 'root\\\\T' }, Array.from({ length: 12 }, (_, k) => c('X_Ab' + k, 'X_B' + k)), 'T', 'city', true);
-      const ok = q => { const seen = new Set(); for (const [i, j] of [...q.lots.values(), ...q.spareLots]) { const k = i + ',' + j; if (seen.has(k) || j % PITCH || j < PITCH || i >= q.w || j >= q.d) return false; seen.add(k); } return true; };
-      return [p.bands.filter(b => b.kind === 'street').length >= 2, ok(p), p2.bands.every(b => b.kind !== 'street'), ok(p2), p.spare >= 3]; })()"""
+      const ok = q => { const seen = new Set(); for (const { at: [i, j] } of [...q.lots.values(), ...q.spareLots]) { const k = i + ',' + j; if (seen.has(k) || i % 2 || j % 2 || j < 6 || i >= q.w || j + 2 > q.d) return false; seen.add(k); } return true; };
+      const mine = p.faces.filter(f => f.kind === 'house' && f.s.base === 'X_Base');
+      return [mine.length >= 2 && ls.every(x => mine.some(f => f.lots.includes(p.lots.get(x)))) && mine.every(f => f.lots.every(l => [...p.lots].every(([x, v]) => v !== l || streetOf(x) === 'X_Base'))),
+        p.faces[0].kind === 'house' && p.faces[0].s.base === 'X_Base' && p.faces[0].lots.includes(p.lots.get(ls[0])), ok(p), ok(p2), p.spare >= 3]; })()"""
     long = ev(pg, LONG, [False])
-    check('quarters: a long street takes rows of its own, a quarter of only closes lines up (%s)' % long, all(long))
+    check('quarters: a long street takes faces of its own, the landmark\'s street first, every lot once and on the grid (%s)' % long, all(long))
     check('quarters: every lamp stands on a curb beside a road, never on one', pg.evaluate("M.trees.some(t => t.lamp) && M.trees.filter(t => t.lamp).every(t => { const on = (i, j) => M.net.cells.has(ckey(Math.floor(i / 2) * 2, Math.floor(j / 2) * 2)); return !on(t.i, t.j) && [[.3, 0], [-.3, 0], [0, .3], [0, -.3]].some(([a, b]) => on(t.i + a, t.j + b)); })"))
     check('quarters: crossroads and Ts have a lamp at every block corner', pg.evaluate("(() => { const cs = [...M.net.cells.values()].filter(c => (c.piece === 'cross' || c.piece === 'T') && M.districts.some(d => c.i > d.i0 && c.i < d.i1 && c.j > d.j0 && c.j < d.j1)); return cs.length > 0 && cs.every(c => [0, 1, 2, 3].every(k => !(c.arms[k] && c.arms[(k + 1) % 4]) || M.trees.some(t => t.lamp && Math.abs(t.i - (c.i + 1 + [1.08, -1.08, -1.08, 1.08][k])) < .15 && Math.abs(t.j - (c.j + 1 + [1.08, 1.08, -1.08, -1.08][k])) < .15))); })()"))
     check('quarters: street lamps take the upper curb in even blocks, the lower in odd', pg.evaluate("(() => { let n = 0; const ok = M.rows.every(r => { if (r.axis !== 'h' || r.ave) return true; const d = r.d; return M.trees.filter(t => t.lamp && Number.isInteger(t.i) && (t.i - r.i0) % 4 === 0 && t.i >= r.i0 && t.i <= r.i1 && (Math.abs(t.j - (r.j0 - .08)) < .01 || Math.abs(t.j - (r.j1 + .08)) < .01)).every(t => { n++; return Math.abs(t.j - (Math.floor((t.i - d.i0) / (2 * d.bw + 2)) % 2 ? r.j1 + .08 : r.j0 - .08)) < .01; }); }); return n > 0 && ok; })()"))
     check('quarters: radio masts stand on their square', pg.evaluate("M.districts.every(d => (([i, j], s) => i >= s.i0 && i <= s.i1 && j >= s.j0 && j <= s.j1)(mastOf(d), M.squares.find(s => s.d === d))) && M.masts.every(([i, j]) => M.squares.some(s => i >= s.i0 && i <= s.i1 && j >= s.j0 && j <= s.j1))"))
     check('labels: no street name is cut short; every line fits its row', pg.evaluate("M.labels.length > 0 && M.labels.every(l => l.lines.every(t => !t.endsWith('…')) && l.lines.join('').length >= 3)") and ev(pg, "M.labels.every(l => M.rows.some(r => r.d === l.d && r.sg === l.sg) && l.lines.every(t => t.length * .228 * l.fs / 8.5 <= 2 * l.d.bw))"))
     check('labels: a very long one-word name wraps into lines that each fit, none lost', pg.evaluate("(n => { const l = wrapName(n, 3.4, 6); return l.length > 1 && l.join('').replace(/ /g, '') === n.replace(/ /g, '') && l.every(t => t.length * .228 * 6 / 8.5 <= 3.4); })('MSFT_NetAdapterEncapsulatedPacketTaskOffloadCapabilities Close')") and pg.evaluate("wrapName('Win32 Close', 20, 8.5)") == ['Win32 Close'] and pg.evaluate("wrapName('MSFT_NetAdapterRss St.', 2.5, 6)") == ['MSFT_NetAdapter', 'Rss St.'])
-    FILL = "M.districts.map(d => { const b = d.bands.filter(b => b.kind === 'street' || b.kind === 'close'); return [d.name, b.reduce((a, x) => a + x.n, 0) / (b.length * d.wl)]; })"
+    FILL = "M.districts.map(d => { const h = new Set(d.lots.values()), f = d.faces.filter(f => f.kind === 'house'); return [d.name, f.reduce((a, x) => a + x.lots.filter(l => h.has(l)).length, 0) / f.reduce((a, x) => a + x.lots.length, 0)]; })"
     fill = ev(pg, FILL, [['error', 0]])
     check('quarters: rows are mostly houses, 60%% at least in every quarter (%s)' % [x for x in fill if x[1] < .6], all(f >= .6 for _, f in fill))
     check('quarters: a quarter of short streets is not a sliver (at least half of square wide)', pg.evaluate("(() => { const c = (n, base) => ({ n, chain: [{ n: 'R' }, { n: 'M' }, { n: base }, { n }], external: '', kids: [], p: [] }); const p = makeParcel({ name: 'root\\\\T' }, Array.from({ length: 300 }, (_, k) => c('X_Q' + k, 'X_B' + (k >> 2))), 'T', 'city', true); return p.w >= 20; })()"))
@@ -172,13 +176,13 @@ with sync_playwright() as p:
     FLAT = """(() => { const W = ['Query', 'Trace', 'Event', 'Setting', 'Counter', 'Provider', 'Session', 'Buffer', 'Worker', 'Column', 'Broker', 'Index'];
       const cls = Array.from({ length: 3000 }, (_, k) => { const n = 'XePkg_' + W[Math.floor(k / 1000)] + W[Math.floor(k / 5) % W.length] + (k % 1000 >= 500 ? 'Ex' : '') + 'N' + k;
         return { n, chain: [{ n: 'B' + (k >> 1) }, { n }], external: '', kids: [], p: [], as: false }; });
-      const T = makeTown({ name: 'root\\\\FlatWmi', classes: cls }), ds = T.estates, all = ds.flatMap(d => d.bands);
-      const fill = d => { const b = d.bands.filter(b => b.kind === 'street' || b.kind === 'close'); return b.reduce((a, x) => a + x.n, 0) / (b.length * d.wl); };
-      return { lowFill: ds.filter(d => fill(d) < .6).map(d => d.name), closes: all.filter(b => b.kind === 'close').length,
-        park: +(all.filter(b => b.kind === 'park').length / all.length).toFixed(2), deep: Math.max(...ds.map(d => d.rows)) }; })()"""
+      const T = makeTown({ name: 'root\\\\FlatWmi', classes: cls }), ds = T.estates, all = ds.flatMap(d => d.faces);
+      const fill = d => { const h = new Set(d.lots.values()), f = d.faces.filter(f => f.kind === 'house'); return f.reduce((a, x) => a + x.lots.filter(l => h.has(l)).length, 0) / f.reduce((a, x) => a + x.lots.length, 0); };
+      return { lowFill: ds.filter(d => !(fill(d) >= .6)).map(d => d.name), closes: 0,   // PR 1 has no closes
+        park: +(all.filter(f => f.kind === 'park').length / all.length).toFixed(2), deep: Math.max(...ds.map(d => d.pairs)) }; })()"""
     flat = ev(pg, FLAT, {'lowFill': ['error'], 'closes': 0, 'park': 1})
-    check('quarters: a flat namespace (#48) is through rows, 60%% houses in every quarter, little park padding (%s)' % flat,
-          not flat['lowFill'] and flat['closes'] <= 10 and flat['park'] <= .25)
+    check('quarters: a flat namespace (#48) is blocks, 60%% houses in every quarter, little park padding (%s)' % flat,
+          not flat['lowFill'] and flat['park'] <= .25)
     # #48: a quarter is blocks: pairs of lot rows back to back between streets 6 tiles apart, cross streets between blocks.
     GRID = """(() => { const c = (n, base) => ({ n, chain: [{ n: 'R' }, { n: 'M' }, { n: base }, { n }], external: '', kids: [], p: [] });
       const mk = (N, per) => makeParcel({ name: 'root\\\\G' }, Array.from({ length: N }, (_, k) => c('G_Q' + k, 'G_B' + Math.floor(k / per))), 'G', 'city', true);
