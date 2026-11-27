@@ -1214,10 +1214,10 @@ function estatesOf(ns, cls) {
   }
   return out;
 }
-// Park pairs above estate d's last pair until it is `to` tiles deep, one park with no street through it. The last pair moves
-// down with its lots (spare lots too) and the avenue line under it, and gets a copy of its street line above it (the pair over
-// the park keeps facing the old one); the cross streets run on through the park. Segments are only added or moved: lots and
-// faces know theirs by index.
+// Park pairs above estate d's last pair until it is `to` tiles deep, one park with no street through it: park faces on every
+// row of it, the would-be street rows between the pairs too. The last pair moves down with its lots (spare lots too) and the
+// avenue line under it, and gets a copy of its street line above it (the pair over the park keeps facing the old one); the
+// cross streets run on through the park. Segments are only added or moved: lots and faces know theirs by index.
 function padParcel(d, to) {
   const n = (to - d.d) / PAIR, k = d.pairs - 1, cut = 4 + PAIR * k, dy = PAIR * n;
   if (!n) return;
@@ -1227,7 +1227,7 @@ function padParcel(d, to) {
   for (const f of last) { if (copy.has(f.sg) && f.lots[0].at[1] === cut + 2) f.sg = copy.get(f.sg);
     for (const l of f.lots) { if (l.at[1] === cut + 2 && copy.has(l.sg)) l.sg = copy.get(l.sg); l.at[1] += dy; } }
   const park = [];
-  for (let p = 0; p < 2 * n; p++) for (let b = 0; b < d.nb; b++) { const sg = k * d.nb + b, x0 = b * (2 * d.bw + 2);
+  for (let p = 0; p < 3 * n - 1; p++) for (let b = 0; b < d.nb; b++) { const sg = k * d.nb + b, x0 = b * (2 * d.bw + 2);
     park.push({ sg, kind: 'park', lots: Array.from({ length: d.bw }, (_, x) => ({ at: [x0 + 2 * x, cut + 2 + 2 * p], face: 3, sg })) }); }
   d.faces.splice(2 * k * d.nb, 0, ...park);
   d.pairs += n; d.rows = d.pairs; d.d = to;
@@ -1477,8 +1477,8 @@ function fillDistrict(m, d) {
         else if (d.kind === 'city' && hsh(c.n) % 3 === 0) m.trees.push({ ...at(0, .9), s: hsh(c.n), shrub: true });
       }
     }
-    // the column a shelf's last estate gained (makeTown) is park beside its lot rows
-    for (let i = d.i0 + 2 * d.bw * d.nb + 2 * (d.nb - 1); i < d.i1; i += 2) for (let dj = 6; dj < d.d; dj += 2) if ((dj - 4) % PAIR) m.trees.push({ park: [i, d.j0 + dj] });
+    // the column a shelf's last estate gained (makeTown) is park wherever no street line crosses it
+    for (let i = d.i0 + 2 * d.bw * d.nb + 2 * (d.nb - 1); i < d.i1; i += 2) for (let dj = 6; dj < d.d; dj += 2) if (!d.segs.some(s => s.axis === 'h' && s.j0 === dj)) m.trees.push({ park: [i, d.j0 + dj] });
     // a street lamp at every other lot corner along each street, on the curb between two buildings
     for (const r of rs) if (r.axis === 'h' && !r.ave && d.rowN && d.rowN[r.sg]) for (let i = r.i0; i <= r.i1; i += 4) m.trees.push({ i, j: r.j0 - .08, s: i - r.i0, lamp: true });
     // The square: paving (renderWorld) with a shrub every other tile round its edge.

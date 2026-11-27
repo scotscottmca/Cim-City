@@ -205,9 +205,20 @@ with sync_playwright() as p:
     check('parks: after padding, every lot fronts its segment', ev(pg, """(() => { const c = (n, base) => ({ n, chain: [{ n: 'R' }, { n: 'M' }, { n: base }, { n }], external: '', kids: [], p: [] });
       const mk = (N, per) => makeParcel({ name: 'root\\\\G' }, Array.from({ length: N }, (_, k) => c('G_Q' + k, 'G_B' + Math.floor(k / per))), 'G', 'city', true);
       const fronts = p => p.faces.filter(f => f.kind !== 'park').flatMap(f => f.lots).every(l => { const s = p.segs[l.sg], [fi, fj] = frontOf({ i0: 0, j0: 0 }, l); return fi >= s.i0 && fi <= s.i1 && fj >= s.j0 && fj <= s.j1; });
-      const once = p => new Set(p.faces.flatMap(f => f.lots).map(l => l.at + '')).size === p.faces.length * p.bw && p.faces.length === 2 * p.nb * p.pairs;
+      const once = p => new Set(p.faces.flatMap(f => f.lots).map(l => l.at + '')).size === p.faces.length * p.bw;
       return [[300, 12, 18], [6, 6, 12], [40, 5, 6], [1, 1, 24]].every(([N, per, pad]) => { const p = mk(N, per); padParcel(p, p.d + pad); return fronts(p) && once(p) && p.d === 6 * p.pairs + 4 && p.segs.every(s => s.ave ? s.j0 === p.d : s.j1 <= p.d); }); })()"""))
-    check('blocks: every street segment with houses has houses on both sides, or is a quarter edge', ev(pg, """M.rows.filter(r => r.axis === 'h' && !r.ave && r.j0 > r.d.j0 + 4 && M.blds.some(b => b.d === r.d && b.sg === r.sg)).every(r => { const bs = M.blds.filter(b => b.d === r.d && b.sg === r.sg); return bs.some(b => b.front[1] < b.j0) && bs.some(b => b.front[1] > b.j1) || M.blds.filter(b => b.d === r.d).length < 2 * r.d.bw; })"""))
+    # padded by 3 pairs, and a column wider (makeTown): every 2 x 2 tile of the padding is park, a lot or a cross street cell,
+    # the would-be street rows between the park pairs and the column included
+    check('parks: padding is park all through, no bare strip', ev(pg, """(() => { const c = (n, base) => ({ n, chain: [{ n: 'R' }, { n: 'M' }, { n: base }, { n }], external: '', kids: [], p: [] });
+      const p = makeParcel({ name: 'root\\\\G' }, Array.from({ length: 300 }, (_, k) => c('G_Q' + k, 'G_B' + Math.floor(k / 12))), 'G', 'city', true), cut = 4 + 6 * (p.pairs - 1);
+      padParcel(p, p.d + 18); for (const s of p.segs) if (s.i1 === p.w) s.i1 += 2; p.w += 2;
+      Object.assign(p, { i0: 0, j0: 0, i1: p.w, j1: p.d });
+      const m = { rows: [], cross: [], labels: [], trees: [], squares: [], blds: [], by: new Map() }; fillDistrict(m, p);
+      const park = new Set(m.trees.filter(t => t.park).map(t => t.park + '')), lot = new Set(p.faces.filter(f => f.kind !== 'park').flatMap(f => f.lots).map(l => l.at + ''));
+      const cross = (i, j) => p.segs.some(s => s.axis === 'v' && i >= s.i0 && i < s.i1 && j >= s.j0 && j < s.j1), bad = [];
+      for (let i = 0; i < p.w; i += 2) for (let j = cut + 2; j < cut + 18; j += 2) if (!park.has(i + ',' + j) && !lot.has(i + ',' + j) && !cross(i, j)) bad.push(i + ',' + j);
+      return bad; })()""", ['error']) == [])
+    check('blocks: every street segment with houses has houses on both sides, or is a quarter edge', ev(pg, """M.rows.filter(r => r.axis === 'h' && !r.ave && r.j0 > r.d.j0 + 4 && M.blds.some(b => b.d === r.d && b.sg === r.sg)).every(r => { const bs = M.blds.filter(b => b.d === r.d && b.sg === r.sg); return bs.some(b => b.front[1] < b.j0) && bs.some(b => b.front[1] > b.j1) || M.blds.filter(b => b.d === r.d).length < 2 * r.d.bw || r.d.faces.some(f => f.sg === r.sg && f.kind !== 'house'); })"""))
     check('blocks: a quarter 2+ blocks wide has crossroads', ev(pg, "M.districts.filter(d => d.nb >= 2).every(d => [...M.net.cells.values()].some(c => (c.piece === 'cross' || c.piece === 'T') && c.i > d.i0 && c.i < d.i1 && c.j > d.j0 && c.j < d.j1))"))
     check('blocks: the road network is one part, all Kenney pieces', ev(pg, "M.net.bad.length === 0"))
     check('quarters: a class added live goes to the quarter of its family, not by alphabet', pg.evaluate("(() => { const c = n => ({ n, chain: [{ n }], external: '', kids: [], p: [], as: false }); const T = makeTown({ name: 'root\\\\Fam', classes: [...Array.from({ length: 150 }, (_, k) => c(String.fromCharCode(65 + k % 26) + 'v' + k + '_Q' + k)), ...Array.from({ length: 100 }, (_, k) => c('Acme_WidgetThing' + k))] }); const has = d => d.streets.some(s => s.cls.some(x => x.n.startsWith('Acme_'))); return T.estates.length === 2 && ['Acme_WidgetZebra', 'Acme_WidgetAAA'].every(n => has(estatesFor(T, c(n))[0])); })()"))
@@ -224,11 +235,23 @@ with sync_playwright() as p:
     pg.wait_for_timeout(150)
     check('create: a building was added, not inserted', pg.evaluate('M.blds.length') == n0 + 1 and pg.evaluate("M.by.has(D.namespaces[0].name + '|Win32_DemoOne')"))
     check('create: it stands in a spare lot, which is no park any more', pg.evaluate("(b => !!b.lot && !M.lc.some(o => o.park && o.at[0] === b.lot[0] && o.at[1] === b.lot[1]))(M.by.get(D.namespaces[0].name + '|Win32_DemoOne'))"))
-    check('create: the first building on a face makes its street a road, joined, its park strip gone', ev(pg, "(b => !!M.net.cells.get(ckey(Math.floor(b.front[0] / 2) * 2, Math.floor(b.front[1] / 2) * 2)) && M.net.bad.length === 0 && !M.lc.some(o => o.strip && o.row.d === b.d && o.row.sg === b.sg))(M.blds[M.blds.length - 1])"))
     check('create: the crew is on the road', pg.evaluate("document.querySelectorAll('#life g').length") >= 1 and pg.evaluate("crewN") == 1)
     check('create: the crew starts at the yard and ends at the building', pg.evaluate("(b => { const p = crewPath(b), y = P(...M.yardRoad.pts[M.yardRoad.pts.length - 1]), f = P(...b.front); return p[0][0] === y[0] && p[0][1] === y[1] && p[p.length - 1][0] === f[0] && p[p.length - 1][1] === f[1]; })(M.by.get(D.namespaces[0].name + '|Win32_DemoOne'))"))
     check('create: it is said in the live region', 'New building in' in pg.text_content('#liveSay') and 'Win32_DemoOne' in pg.text_content('#liveSay'))
     pg.wait_for_timeout(500); pg.screenshot(path=str(out / 'story-1-crew.png'))
+    # Grown into an empty spare lot whose street is no road yet (the placement rule steered there for the test): before, its
+    # segment is roadless and park; after, a road joined to the network, with its park strip gone.
+    GROW = """(() => { const T = M.towns.find(t => t.ns.name === D.namespaces[0].name), rowOf = (d, sg) => M.rows.find(r => r.d === d && r.sg === sg);
+      const d = T.estates.find(d => d.slots.some((g, k) => !g.length && d.segs[d.spareLots[k].sg].axis === 'h' && roadless(rowOf(d, d.spareLots[k].sg)))); if (!d) return ['no such lot'];
+      const k = d.slots.findIndex((g, k) => !g.length && d.segs[d.spareLots[k].sg].axis === 'h' && roadless(rowOf(d, d.spareLots[k].sg))), r = rowOf(d, d.spareLots[k].sg);
+      const before = roadless(r) && M.lc.some(o => o.strip && o.row === r) && ![...M.net.cells.values()].some(c => c.row === r);
+      const ef = estatesFor, fs = freeSlot; estatesFor = () => [d]; freeSlot = () => k;
+      try { demo.create(D.namespaces[0].name, 'Win32_GrowRoad', 'Win32_Service'); } finally { estatesFor = ef; freeSlot = fs; }
+      const b = M.by.get(D.namespaces[0].name + '|Win32_GrowRoad');
+      return [before, !!b && b.d === d && b.slot === k && b.sg === r.sg, !roadless(r), !!M.net.cells.get(ckey(Math.floor(b.front[0] / 2) * 2, Math.floor(b.front[1] / 2) * 2)) && [...M.net.cells.values()].some(c => c.row === r),
+        M.net.bad.length === 0 && M.net.parts === 1, !M.lc.some(o => o.strip && o.row === r)]; })()"""
+    grow = ev(pg, GROW, ['error'])
+    check('create: the first building on a face whose street is no road yet makes it a road, joined, its park strip gone (%s)' % grow, grow == [True] * 6)
     pg.wait_for_function("(b => b.frame && b.h > 0)(M.by.get(D.namespaces[0].name + '|Win32_DemoOne'))", timeout=10000)
     check('create: it goes up as a building site, no crane', not pg.evaluate("document.querySelector('#life path[stroke=\"#E8A33D\"]')"))
     pg.screenshot(path=str(out / 'story-1b-frame.png'))
