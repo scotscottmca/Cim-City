@@ -1482,9 +1482,9 @@ function fillDistrict(m, d) {
     }
     // the column a shelf's last estate gained (makeTown) is park wherever no street line crosses it
     for (let i = d.i0 + 2 * d.bw * d.nb + 2 * (d.nb - 1); i < d.i1; i += 2) for (let dj = 6; dj < d.d; dj += 2) if (!d.segs.some(s => s.axis === 'h' && s.j0 === dj)) m.trees.push({ park: [i, d.j0 + dj] });
-    // a street lamp every 4 tiles along each street: the upper curb in even blocks, the lower in odd, none where a cross street runs
+    // a street lamp every 4 tiles from the second cell along each street (between lots; block ends are crossLamps): the upper curb in even blocks, the lower in odd, none on a cross street or beside a shrub
     const bp = 2 * d.bw + 2;
-    for (const r of rs) if (r.axis === 'h' && !r.ave && d.rowN && d.rowN[r.sg]) for (let i = r.i0; i <= r.i1; i += 4) { const x = i - d.i0, k = Math.floor(x / bp); if (x - k * bp < 2 * d.bw) m.trees.push({ i, j: k % 2 ? r.j1 + .08 : r.j0 - .08, s: i - r.i0, lamp: true }); }
+    for (const r of rs) if (r.axis === 'h' && !r.ave && d.rowN && d.rowN[r.sg]) for (let i = cellsOf(r)[0] + 2; i <= r.i1; i += 4) { const x = i - d.i0, k = Math.floor(x / bp); const j = k % 2 ? r.j1 + .08 : r.j0 - .08; if (x - k * bp < 2 * d.bw && !m.trees.some(t => t.shrub && Math.hypot(t.i - i, t.j - j) < .3)) m.trees.push({ i, j, s: i - r.i0, lamp: true }); }
     // The square: paving (renderWorld) with a shrub every other tile round its edge.
     for (let i = d.i0 + 1; i < d.i1; i += 2) m.trees.push({ i, j: d.j0 + .35, s: hsh(d.name) + i, shrub: true }, { i, j: d.j0 + 2.65, s: hsh(d.name) + i + 1, shrub: true });
     // Landmark: the estate's most-inherited-from class (structure, not counts, so live counts never move it).
@@ -2902,7 +2902,7 @@ function routeStops(b) { return b.c.chain.map(c => M.by.get(b.d.ns.name + '|' + 
 const gateOf = t => [ringC(t).w, ringC(t).n];
 function routePoints(stops) {
   const g = gateOf(stops[0].d.town);
-  return stops.reduce((pts, s, k) => [...pts, ...drive(k ? stops[k - 1].front : g, s.front).slice(k ? 1 : 0)], [g]).filter((p, k, l) => !k || p !== l[k - 1]);
+  return stops.reduce((pts, s, k) => [...pts, ...drive(k ? stops[k - 1].front : g, s.front).slice(1)], [g]);
 }
 // The steps of a route, each at a point of its line: a district's step at the first point inside the avenues round it, from the last step on.
 function routeSteps(b, stops, pts) {
