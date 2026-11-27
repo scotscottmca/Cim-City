@@ -2897,23 +2897,32 @@ function selectBuilding(b, quiet) {
 // ---------- route ----------
 function clearRoute() { endRide(); routeSet = new Set(); $('#route').innerHTML = $('#pins').innerHTML = ''; document.body.classList.remove('routing'); }
 function routeStops(b) { return b.c.chain.map(c => M.by.get(b.d.ns.name + '|' + c.n)).filter(Boolean); }
-// Roads only: west gap of each estate, the avenue above its shelf, and the town's ring road (gi). A route stays in
+// A route drives the road network (drive) from the town's gate (on its ring road) to each stop's front in turn. A route stays in
 // one town: a class's base classes are all in its namespace.
 const gateOf = t => [ringC(t).w, ringC(t).n];
 function routePoints(stops) {
   const g = gateOf(stops[0].d.town);
   return stops.reduce((pts, s, k) => [...pts, ...drive(k ? stops[k - 1].front : g, s.front).slice(k ? 1 : 0)], [g]).filter((p, k, l) => !k || p !== l[k - 1]);
 }
-function showRoute(b, quiet) {   // quiet: drawn again in place (a theme change), nothing to say
-  sel = b; markSel(b); clearRoute();
-  const stops = routeStops(b), pts = routePoints(stops);
+// The steps of a route, each at a point of its line: a district's step at the first point inside the avenues round it, from the last step on.
+function routeSteps(b, stops, pts) {
   const steps = [{ title: 'Start at the ' + b.d.town.name + ' gate', sub: 'Connect to ' + D.machine, at: gateOf(b.d.town) }];
-  let prev = null;
+  let prev = null, from = 0;
   for (const s of stops) {
-    if (s.d !== prev) steps.push({ title: 'Drive to ' + s.d.name, sub: (s.d.area ? 'Neighborhood in ' : 'Namespace ') + s.d.ns.name, at: [aveC(s.d).w, aveC(s.d).n], mono: true });
+    if (s.d !== prev) {
+      const a = aveC(s.d), k = pts.findIndex((p, k) => k >= from && p[0] >= a.w && p[0] <= a.e && p[1] >= a.n && p[1] <= a.s);   // s.front is one such point
+      steps.push({ title: 'Drive to ' + s.d.name, sub: (s.d.area ? 'Neighborhood in ' : 'Namespace ') + s.d.ns.name, at: pts[k], mono: true });
+      from = k;
+    }
     steps.push({ b: s, at: s.front });
+    from = Math.max(from, pts.findIndex((p, k) => k >= from && p[0] === s.front[0] && p[1] === s.front[1]));
     prev = s.d;
   }
+  return steps;
+}
+function showRoute(b, quiet) {   // quiet: drawn again in place (a theme change), nothing to say
+  sel = b; markSel(b); clearRoute();
+  const stops = routeStops(b), pts = routePoints(stops), steps = routeSteps(b, stops, pts);
   const dpath = 'M' + pts.map(p => pt(P(p[0], p[1])).replace(',', ' ')).join('L');
   let fx = `<path d="${dpath}" stroke="#1E2A3A" stroke-width="9" fill="none" stroke-linejoin="round" opacity=".55"/><path id="route-path" d="${dpath}" stroke="#F4D35E" stroke-width="5" fill="none" stroke-linejoin="round"/>`;
   if (!reduced()) fx += `<g><rect x="-6" y="-4" width="12" height="8" rx="2" fill="${RED}" stroke="#fff" stroke-width="1.5"/><animateMotion dur="${Math.max(4, pts.length * .9)}s" repeatCount="indefinite" rotate="auto" path="${dpath}"/></g>`;
