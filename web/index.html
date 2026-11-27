@@ -1071,9 +1071,14 @@ function makeParcel(ns, surf, name, kind, area) {
   for (const c of surf) { const st = streetOf(c); if (!groups.has(st)) groups.set(st, []); groups.get(st).push(c); }
   const streets = [...groups].map(([base, cls]) => ({ base, cls: cls.sort((a, b) => a.chain.length - b.chain.length || a.n.localeCompare(b.n)) }));
   const lm = landmarkOf(surf), lmSt = lm && streetOf(lm);
-  const big = streets.filter(s => s.cls.length >= 3).sort((a, b) => (b.base === lmSt) - (a.base === lmSt) || b.cls.length - a.cls.length || a.base.localeCompare(b.base));
+  const sq = Math.max(4, Math.min(120, Math.ceil(Math.sqrt((surf.length + streets.length) * 1.3)))), cs = w => Math.min(8, w - 2);
+  // A quarter with more than two rows' worth of 1- and 2-class streets (a namespace with little inheritance, such as root\wmi)
+  // packs them, and its streets under a quarter of a row, into full through rows in close-key order: hundreds of 5-house closes
+  // and 3-house rows made a sliver of dead ends a fifth houses (#48).
+  const pack = streets.reduce((a, s) => a + (s.cls.length < 3 ? s.cls.length : 0), 0) > 2 * sq, minRow = pack ? Math.max(3, Math.ceil(sq / 4)) : 3;
+  const big = streets.filter(s => s.cls.length >= minRow).sort((a, b) => (b.base === lmSt) - (a.base === lmSt) || b.cls.length - a.cls.length || a.base.localeCompare(b.base));
   // Closes: a close key with under 3 houses falls back to the family key, then the vendor, then one corner close.
-  const keyed = new Map(streets.filter(s => s.cls.length < 3).flatMap(s => s.cls).sort((a, b) => a.n.localeCompare(b.n)).map(c => [c, closeKey(c.n)]));
+  const keyed = new Map(streets.filter(s => s.cls.length < minRow).flatMap(s => s.cls).sort((a, b) => a.n.localeCompare(b.n)).map(c => [c, closeKey(c.n)]));
   for (const key of [familyKey, vendorOf, () => '']) {
     const n = new Map(); for (const k of keyed.values()) n.set(k, (n.get(k) || 0) + 1);
     for (const [c, k] of keyed) if (n.get(k) < 3) keyed.set(c, key(c.n));
@@ -1082,16 +1087,20 @@ function makeParcel(ns, surf, name, kind, area) {
   const keys = [...byKey].sort((a, b) => (a[0] === '') - (b[0] === '') || a[0].localeCompare(b[0]));
   // Width: of the widths from half of ~square to all of it (narrower is a sliver), the one whose rows are most houses, ties to the
   // wider. A close holds up to 8 houses, never more than its row has room for beside its turning head and a park lot.
-  const sq = Math.max(4, Math.min(120, Math.ceil(Math.sqrt((surf.length + streets.length) * 1.3)))), cs = w => Math.min(8, w - 2);
-  const plotsAt = w => w * (big.reduce((a, s) => a + Math.ceil(s.cls.length / w), 0) + keys.reduce((a, [, l]) => a + Math.ceil(l.length / cs(w)), 0));
+  const small = keys.flatMap(([, l]) => l);
+  const plotsAt = w => w * (big.reduce((a, s) => a + Math.ceil(s.cls.length / w), 0) + (pack ? Math.ceil(small.length / w) : keys.reduce((a, [, l]) => a + Math.ceil(l.length / cs(w)), 0)));
   let wl = sq; for (let w = sq - 1; w >= Math.max(4, Math.ceil(sq / 2)); w--) if (plotsAt(w) < plotsAt(wl)) wl = w;
-  const named = new Map(), closes = [];
-  for (const [k, l] of keys) {
+  const named = new Map(), closes = [], packed = [];
+  if (pack) for (let x = 0; x < small.length; x += wl) {
+    const k = keyed.get(small[x]), [v, w] = nameWords(k);
+    packed.push({ base: w.length ? k.slice(v.length + 1) : k || 'Corner', cls: small.slice(x, x + wl) });
+  }
+  for (const [k, l] of pack ? [] : keys) {
     const [v, w] = nameWords(k), base = (w.length ? k.slice(v.length + 1) : k || 'Corner') + ' Close';
     for (let x = 0; x < l.length; x += cs(wl)) { const n = named.get(base) || 0; named.set(base, n + 1); closes.push({ name: nth([base], n), key: k, houses: l.slice(x, x + cs(wl)) }); }
   }
   const bands = [{ kind: 'square' }], lots = new Map(), at = lotAt;
-  for (const s of big) for (let x = 0; x < s.cls.length; x += wl) { const b = bands.push({ kind: 'street', s, n: Math.min(wl, s.cls.length - x) }) - 1; s.cls.slice(x, x + wl).forEach((c, k) => lots.set(c, at(b, k))); }
+  for (const s of [...big, ...packed]) for (let x = 0; x < s.cls.length; x += wl) { const b = bands.push({ kind: 'street', s, n: Math.min(wl, s.cls.length - x) }) - 1; s.cls.slice(x, x + wl).forEach((c, k) => lots.set(c, at(b, k))); }
   for (const cl of closes) { const b = bands.push({ kind: 'close', close: cl, n: cl.houses.length }) - 1; cl.houses.forEach((c, k) => lots.set(c, at(b, k))); }
   // Spare lots: 15% of the classes, at least 3, in whole rows, parks until a class takes one (see growCity). The crews'
   // yard is not in a town: one for the region, on open ground (placeYard).
@@ -1198,7 +1207,7 @@ function makeTown(ns) {
   const area = es.reduce((s, d) => s + (d.w + AVE) * (d.d + AVE), 0), maxW = Math.max(...es.map(d => d.w), Math.ceil(Math.sqrt(area) * 1.15));
   let x = 0, y = 0, shelfH = 0, w = 0;
   const shelves = [[]];
-  for (const d of es) {
+  for (const d of [...es].sort((a, b) => b.d - a.d || b.count - a.count || a.name.localeCompare(b.name))) {   // deepest first: a shelf's estates are about as deep, so little park pads them (#48)
     if (x > 0 && x + d.w > maxW) { x = 0; y += shelfH + AVE; shelfH = 0; shelves.push([]); }
     d.i0 = x; d.j0 = y; x += d.w + AVE; shelfH = Math.max(shelfH, d.d); w = Math.max(w, d.i0 + d.w); shelves[shelves.length - 1].push(d);
   }

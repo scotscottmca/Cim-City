@@ -158,6 +158,18 @@ with sync_playwright() as p:
     FILL = "M.districts.map(d => { const b = d.bands.filter(b => b.kind === 'street' || b.kind === 'close'); return [d.name, b.reduce((a, x) => a + x.n, 0) / (b.length * d.wl)]; })"
     check('quarters: rows are mostly houses, 60%% at least in every quarter (%s)' % [x for x in pg.evaluate(FILL) if x[1] < .6], all(f >= .6 for _, f in pg.evaluate(FILL)))
     check('quarters: a quarter of short streets is not a sliver (at least half of square wide)', pg.evaluate("(() => { const c = (n, base) => ({ n, chain: [{ n: 'R' }, { n: 'M' }, { n: base }, { n }], external: '', kids: [], p: [] }); const p = makeParcel({ name: 'root\\\\T' }, Array.from({ length: 300 }, (_, k) => c('X_Q' + k, 'X_B' + (k >> 2))), 'T', 'city', true); return p.wl >= 10; })()"))
+    # #48: a namespace with little inheritance (root\wmi: 7,000 classes, most on a base class of 1 or 2) was hundreds of 5-house
+    # closes, 18% houses and 17 times deeper than wide, padded with thousands of park bands. Shaped like it: 3,000 classes, 2 a base.
+    FLAT = """(() => { const W = ['Query', 'Trace', 'Event', 'Setting', 'Counter', 'Provider', 'Session', 'Buffer', 'Worker', 'Column', 'Broker', 'Index'];
+      const cls = Array.from({ length: 3000 }, (_, k) => { const n = 'XePkg_' + W[Math.floor(k / 1000)] + W[Math.floor(k / 5) % W.length] + (k % 1000 >= 500 ? 'Ex' : '') + 'N' + k;
+        return { n, chain: [{ n: 'B' + (k >> 1) }, { n }], external: '', kids: [], p: [], as: false }; });
+      const T = makeTown({ name: 'root\\\\FlatWmi', classes: cls }), ds = T.estates, all = ds.flatMap(d => d.bands);
+      const fill = d => { const b = d.bands.filter(b => b.kind === 'street' || b.kind === 'close'); return b.reduce((a, x) => a + x.n, 0) / (b.length * d.wl); };
+      return { lowFill: ds.filter(d => fill(d) < .6).map(d => d.name), closes: all.filter(b => b.kind === 'close').length,
+        park: +(all.filter(b => b.kind === 'park').length / all.length).toFixed(2), deep: Math.max(...ds.map(d => d.rows)) }; })()"""
+    flat = pg.evaluate(FLAT)
+    check('quarters: a flat namespace (#48) is through rows, 60%% houses in every quarter, little park padding (%s)' % flat,
+          not flat['lowFill'] and flat['closes'] <= 10 and flat['park'] <= .25)
     check('quarters: a class added live goes to the quarter of its family, not by alphabet', pg.evaluate("(() => { const c = n => ({ n, chain: [{ n }], external: '', kids: [], p: [], as: false }); const T = makeTown({ name: 'root\\\\Fam', classes: [...Array.from({ length: 150 }, (_, k) => c(String.fromCharCode(65 + k % 26) + 'v' + k + '_Q' + k)), ...Array.from({ length: 100 }, (_, k) => c('Acme_WidgetThing' + k))] }); const has = d => d.streets.some(s => s.cls.some(x => x.n.startsWith('Acme_'))); return T.estates.length === 2 && ['Acme_WidgetZebra', 'Acme_WidgetAAA'].every(n => has(estatesFor(T, c(n))[0])); })()"))
     check('labels: one name a street or close, on its first row (no name stacked down a 1-house row)', pg.evaluate("M.labels.length === new Set(M.rows.filter(r => r.close || r.s).map(r => r.close || r.s)).size && M.labels.every(l => l.lines.length <= 3)"))
     check('quarters: family and close keys', pg.evaluate("[familyKey('MSFT_NetAdapterRssElementSetting'), closeKey('MSFT_NetAdapterRssElementSetting'), familyKey('CIM_PolicySet'), familyKey('Win32_Process'), familyKey('EventTrace'), closeKey('Prov03_Ev2'), familyKey('__Something')]") == ['MSFT_Net', 'MSFT_NetAdapter', 'CIM_Policy', 'Win32_Process', 'EventTrace', 'Prov03_Ev2', '__Something'])
