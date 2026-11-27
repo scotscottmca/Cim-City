@@ -38,7 +38,7 @@ CimCity isn't affiliated with, endorsed by, or sponsored by Microsoft. Microsoft
 
 CimCity's code is released under the [MIT License](/LICENSE.txt). You can use, copy, change, and share it, as long as the license text comes with it. It comes with no warranty.
 
-The map's buildings, vehicles, people and building sites are drawn from [Kenney](https://kenney.nl)'s City Kits, Car Kit and Mini Characters, which are public domain (CC0). Credit isn't required, but it's given gladly.
+The map's art (its buildings, roads, vehicles, people and building sites) is made from [Kenney](https://kenney.nl)'s game assets, which are public domain (CC0). Credit isn't required, but it's given gladly: thank you, Kenney.
 
 ## Changes and questions <a href="#changes-and-questions" id="changes-and-questions"></a>
 
