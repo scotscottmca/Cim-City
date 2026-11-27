@@ -317,25 +317,182 @@ check('route: every leg is on a road, to a corner-lot building too', pg.evaluate
 
 ---
 
-## PR 2: Pockets (outline, to be planned in detail after PR 1 merges)
+## PR 2: pockets and wide bends (one PR, at the owner's request, 2026-11-27)
 
-- **Where pockets go.** In `makeParcel`, when `pack` is true, the small-street groups go to a pocket zone, not to faces.
-  - The zone sits after the big streets' pairs and before the spare faces.
-  - Its depth is `2 + 8 + 2 + 8 + 2` tiles, snapped up to whole 6-tile pairs with park.
-- **Collector and closes.**
-  - New segment kinds: `collector`, and `close` with `head: true` on its last cell.
-  - Closes take `nth` names by close key, as they did before step 1.
-- **Close off a close.** A key with more than 8 houses branches into the next comb slot.
-- **Tests:**
-  - restore story.py 153 (close heads are end pieces) and ROADS[4];
-  - FLAT asserts pockets are present, and that every key with more than 8 houses branches;
-  - no turning head sits next to another road.
-- **Before the PR:** render `root\wmi`.
+**Branch:** `feat/48-pockets-bends`. It is cut from `feat/48-town-blocks` while PR #57 auto-merges. Once #57 is on main, rebase onto main with `git rebase --onto main feat/48-town-blocks`.
 
-## PR 3: Wide bends (outline)
+**Owner decision:** cul-de-sacs (spec §6) and wide bends (spec §7) ship together.
 
-- **The piece.** In `roadPaint`, a `wide` piece drawn over the L of 3 cells at the ring-road corners (`townCells`) and at collector corners.
-  - It is an annulus of radius 2–4 about the L's inner corner.
-  - The fourth cell's lot is park.
-- **Cars.** `drive()` interpolates its points along the arc through `wide` cells.
-- **Tests:** each town has 4 wide corners, and a drive round one keeps every sampled point within the annulus.
+### Pocket geometry (Tasks 7 and 8 use these numbers)
+
+A **pocket zone** takes 4 whole pairs, from street line `p0` to street line `p0 + 4`. Inside it, `r` is the distance down from the zone's top: `r = dj − (6 + 6·p0)`. The zone is `6·4 − 2 = 22` tiles deep.
+
+**Rows, top to bottom** (`r`):
+
+| r | What |
+|---|---|
+| 0–2 | park gap |
+| 2–10 | upper closes |
+| 10–12 | collector |
+| 12–20 | lower closes |
+| 20–22 | park gap |
+
+The zone drops the east–west street lines `p0+1 … p0+3`, and drops the cross segments of pairs `p0 … p0+3`. Cross streets above and below the zone end in a T at lines `p0` and `p0+4`.
+
+**The collector** is a `fixed` segment, `kind: 'collector'`. It has two parts:
+- **Across:** `i 0 … w−2`, `r 10–12`. It meets the west avenue.
+- **Down:** `i w−4 … w−2`, `r 10 … 22`. It meets street line `p0+4`.
+
+The corner cell `(w−4, r 10)` is a bend. The 2-tile column `w−2 … w` beside the down leg is park, so the leg never runs beside the east avenue. Whatever street segment the leg meets on line `p0+4` becomes `fixed`.
+
+**Comb slots.** There are `nc = floor((w − 6) / 6)` slots. For slot `c`:
+- **Stub** (a close's road), `i 6c+2 … 6c+4`:
+  - upper close: `r 2 … 10`, head (end piece) at `r 2–4`;
+  - lower close: `r 12 … 20`, head at `r 18–20`.
+- **Lots:** 4 on each side of the stub, 2 tiles apart in `r`.
+  - West side: `at[0] = 6c`, `face 0`.
+  - East side: `at[0] = 6c + 4`, `face 2`.
+  - `sg` is the stub's segment.
+
+Upper and lower stubs line up, so the collector gets cross pieces there.
+
+**A close** is up to 8 houses on one stub. It is a segment with `kind: 'close'`, `close: { name, key }` and `head: true`. Like any east–west street, a close's segment becomes road only once a building faces it (`rowN`).
+
+**Order.** Close keys come in close-key order, with today's fallback (close key, then family, then vendor, then corner). They fill:
+1. upper slots west to east;
+2. then lower slots;
+3. then the next zone.
+
+**A close off a close.** A key with more than 8 houses takes two slots, `c` and `c+1`, on the same side.
+- **Link:** a `close` segment at `r 2–4` (upper; `r 18–20` for lower) from `i 6c+2` to `6c+10`. It joins stub `c`'s top to stub `c+1`.
+- **Stub `c+1` (the branch):** runs `r 2 … 8` from the link, with its head at `r 6–8` (upper). It never reaches the collector, which leaves a 2-tile park gap at `r 8–10`.
+- **First close** (stub `c`): its 4 west lots, plus its east lots at `r 4–10`, so 7 houses.
+- **Branch:** its east lots at `r 2–8` (3), plus its west lots at `r 4–8` (2), so 5 houses. It is named `nth([base + ' Close'], 1)`.
+- **More houses:** a key with more than 12 houses carries on in new 8-house closes.
+
+**Where pockets apply.** A quarter gets pockets when `pack` is true (step 1's condition).
+- The big streets' faces come first, filling pairs `0 … p0−1`.
+- Then the zones, then the spare faces.
+- `pairs` counts the zone pairs.
+- A partly filled pair before a zone has its remaining faces as park.
+
+Fill counts zone lots: zone houses ÷ zone lots, plus the house faces as before. It must stay at least 0.6.
+
+**Labels.** One per close, on its stub. Use the existing label code with a vertical variant, or the head-end text centred over the stub. That choice is the builder's.
+
+### Wide bend geometry (Task 9)
+
+**Where.** A bend cell `C` gets a wide bend when all three hold:
+- Both of its arm neighbours `A` and `B` are `straight` cells continuing along the arms.
+- The fourth cell `D` (diagonal to `C`, inside the L) is not road.
+- No building lot overlaps `D`.
+
+The three cells `A`, `C` and `B` get `wide: { cx, cy }`. That is the arc centre: the corner of `D` farthest from `C`.
+
+**Painting.** `roadPaint` draws one annulus between radius 2 and radius 4 about `(cx, cy)`, over 90°, in place of the three cells' asphalt. It adds:
+- gutter and kerb bands on both rims, as the existing `bend` branch does;
+- centre dashes along radius 3.
+
+Cells that aren't wide are drawn unchanged.
+
+**Corner lots.** Every estate gives up its two bottom outer corner lots to park:
+- the down row's lot at `at[0] = 0`;
+- the down row's lot at `at[0] = w − 2`.
+
+These are the `D` cells of a town's bottom ring corners. A town's top corners have the square in `D`, so they are free. `makeParcel` holds both lots, like the interior park, and fill stays at least 0.6.
+
+**Driving.** Where `drive()` passes through `A`, `C` and `B`, it replaces `C`'s centre point with 3 points on the radius-3 arc, at 22.5°, 45° and 67.5°. Every point stays on asphalt.
+
+---
+
+### Task 7: Pocket geometry in `makeParcel`
+
+**Files:**
+- Modify: `web/index.html`, `makeParcel` (~1071-1148).
+- Test: `tests/story.py`, next to GRID.
+
+**Interfaces:**
+- Produces: segment kinds `'collector' | 'close'` on `segs` entries, plus `close: { name, key }` and `head: bool`.
+- Produces: `d.zones: [{ p0, nc }]`.
+- Produces: lots in zones, shaped `{ at, face, sg }` as elsewhere.
+- Produces: `faces` entries of `kind: 'close'`, one per close, holding its lots (houses) and `name`.
+- `pack === false` quarters are unchanged.
+
+- [ ] **Step 1: Write the failing test.** POCKET uses the FLAT fixture (3,000 `XePkg_` classes), passed to `makeTown`, and adds one key of 14 houses: 14 classes `XePkg_ZzBranchN0…13`, each on its own base. It asserts:
+  - at least one quarter has `zones.length >= 1`;
+  - every close segment has 8 lots or fewer;
+  - every key with more than 8 houses has a branch, that is, a close segment whose `head` is not on the collector line;
+  - every lot is used once;
+  - no lot overlaps a segment's cells;
+  - every zone quarter has `d === 6·pairs + 4`;
+  - fill is at least 0.6 in every quarter;
+  - park share is at most 0.25.
+- [ ] **Step 2: See it fail.**
+- [ ] **Step 3: Implement the geometry exactly as in the table above.**
+- [ ] **Step 4: See it pass.** The GRID, PADS and FLAT checks must still pass.
+- [ ] **Step 5: Commit.** `feat(map): pockets of closes off a collector (#48)`
+
+### Task 8: Pockets on the map
+
+**Files:**
+- Modify: `web/index.html`:
+  - `fillDistrict` (world rows for collector and close segments);
+  - `roadNet` (fixed collector);
+  - labels;
+  - park trees in the zone gaps and unused slots;
+  - lamps along the collector, on both curbs.
+- Test: `tests/story.py`.
+
+**Interfaces:**
+- Consumes: Task 7.
+- Rows carry `kind` and `close`, as other segments do.
+- `roadless(r)` is unchanged: a close needs a building, and the collector is `fixed`.
+
+- [ ] **Step 1: Write the failing tests.** Run them on a model that includes a pocket quarter. Push a POCKET-shaped namespace into the data before `buildModel`, the way the new-town tests add one.
+  - `M.net.bad` is empty and the network is one part.
+  - Every close with a building ends in an `end` piece.
+  - No end piece sits beside another road.
+  - Each close has one label.
+  - A branch's road connects to its parent close's road, not to the collector.
+  - Restore the old check "a close road ends at its turning head in an end piece".
+  - Restore the LONG "a quarter of only closes" part as "a pocket quarter's closes fill slots in close-key order".
+- [ ] **Step 2: See them fail.**
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: See them pass.** The whole of story.py and zoom.py must pass.
+- [ ] **Step 5: Commit.** `feat(map): pockets drawn, named and lit (#48)`
+
+### Task 9: Wide bends
+
+**Files:**
+- Modify: `web/index.html`:
+  - `makeParcel` (hold the two bottom corner lots);
+  - `roadNet` (mark `wide`);
+  - `roadPaint` (the annulus);
+  - `drive` (arc points).
+- Test: `tests/story.py`.
+
+**Interfaces:**
+- Produces: `net.cells` entries gain `wide: { cx, cy } | undefined`.
+- Produces: `drive()` points through a wide corner sit on the radius-3 arc.
+
+- [ ] **Step 1: Write the failing tests.**
+  - Every town's 4 ring-road corners are wide: the corner cell of the ring has `wide`.
+  - Every pocket collector corner is wide.
+  - No building overlaps the annulus. Test the building footprint corners against `2 ≤ dist(cx, cy) ≤ 4` within the 90° sector.
+  - A `drive()` from just before to just after a ring corner has every point within `[2, 4]` of the arc centre while in the corner's cells.
+  - The FILL check still passes, and FLAT still passes.
+- [ ] **Step 2: See them fail.**
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: See them pass.** The whole of story.py and zoom.py must pass.
+- [ ] **Step 5: Commit.** `feat(map): wide bends on town corners and collectors (#48)`
+
+### Task 10: Render, suites, PR
+
+- [ ] **Step 1: Render.** Render `root\wmi` and the sample city at town and close zoom, as in Task 6, with the scripts in the session scratchpad `render/` folder. Look at:
+  - the pockets (closes off a curving collector, a close off a close);
+  - the wide corners;
+  - the lamps;
+  - the labels.
+- [ ] **Step 2: Run the suites.** story.py and zoom.py, one at a time. Never run live.py locally.
+- [ ] **Step 3: Commit, push and open the PR.** The controller does this. Title: `feat(map): cul-de-sac pockets and wide bends (#48)`. The body has the renders and `Closes #48`.
+

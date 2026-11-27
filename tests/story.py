@@ -91,9 +91,44 @@ with sync_playwright() as p:
     check('roads: the same on 20 generated regions', pg.evaluate(f"[...Array(20).keys()].every(k => {NET}({STRESS}(k + 1)))"))
     # Drawn as City Kit Roads pieces: no yellow avenue dashes, white centre dashes on straights only, a street with no
     # buildings yet is no road (park, no junction into it), and a hot row is drawn hot in traffic.
-    check('roads: drawn from the pieces, dashes on straights only', pg.evaluate("!('avenue' in TM) && !!M.roadPaint && M.roadPaint.every(o => !o.dash || o.c.piece === 'straight') && M.roadPaint.some(o => o.dash)"))
-    check('roads: a street with no buildings yet, and a park face, are painted park', ev(pg, "M.rows.filter(r => !r.ave && !r.fixed && !(r.d.rowN && r.d.rowN[r.sg])).every(r => M.lc.some(o => o.strip && o.row === r)) && M.districts.every(d => d.faces.every(f => f.kind !== 'park' || f.lots.every(l => M.lc.some(o => o.park && o.at[0] === d.i0 + l.at[0] && o.at[1] === d.j0 + l.at[1]))))"))
-    check('roads: a street with no buildings yet is no road', ev(pg, "M.rows.filter(r => !r.ave && !r.fixed && !(r.d.rowN && r.d.rowN[r.sg])).every(r => ![...M.net.cells.values()].some(c => c.row === r))"))
+    check('roads: drawn from the pieces, dashes on straights (and wide bends) only', pg.evaluate("!('avenue' in TM) && !!M.roadPaint && M.roadPaint.every(o => !o.dash || o.c.piece === 'straight' || o.c.wide) && M.roadPaint.some(o => o.dash)"))
+    check('roads: a street with no buildings yet, and a park face, are painted park', ev(pg, "M.rows.filter(roadless).every(r => M.lc.some(o => o.strip && o.row === r)) && M.districts.every(d => d.faces.every(f => f.kind !== 'park' || f.lots.every(l => M.lc.some(o => o.park && o.at[0] === d.i0 + l.at[0] && o.at[1] === d.j0 + l.at[1]))))"))
+    NOROAD = "M.rows.filter(roadless).every(r => ![...M.net.cells.values()].some(c => c.row === r))"
+    check('roads: a street with no buildings yet is no road', ev(pg, NOROAD))
+    # #48 (spec 7): wide bends. Every town's 4 ring-road corners and every pocket collector corner are a radius-3 arc over three
+    # cells (wide: the arc's centre), no building stands on the annulus (2 to 4 from the centre, in its quarter), and a drive round
+    # a ring corner keeps to it: its points in the corner's cells are on the annulus, 3 of them on the arc.
+    WIDE = """(m => { const o = { ring: [], col: [], over: [], n: 0, other: 0 }, cs = m.net.cells, at = (i, j) => cs.get(ckey(i, j)), C = [];
+      for (const t of m.towns) for (const [i, j] of [[t.i0 + 1, t.j0 + 1], [t.i1 - 3, t.j0 + 1], [t.i0 + 1, t.j1 - 3], [t.i1 - 3, t.j1 - 3]]) { C.push(i + ',' + j); if (!(at(i, j) && at(i, j).wide)) o.ring.push(t.name + ' ' + i + ',' + j); }
+      for (const d of m.districts) for (const s of d.segs.filter(s => s.kind === 'collector' && s.axis === 'v')) { const i = d.i0 + s.i0, j = d.j0 + s.j0; C.push(i + ',' + j); if (!(at(i, j) && at(i, j).wide)) o.col.push(d.name + ' ' + i + ',' + j); }
+      for (const c of cs.values()) if (c.wide && c.piece === 'bend') { o.n++; if (!C.includes(c.i + ',' + c.j)) o.other++;
+        const { cx, cy } = c.wide, sx = Math.sign(c.i + 1 - cx), sy = Math.sign(c.j + 1 - cy), on = ([x, y]) => (x - cx) * sx >= 0 && (y - cy) * sy >= 0 && Math.hypot(x - cx, y - cy) >= 2 && Math.hypot(x - cx, y - cy) <= 4;
+        for (const b of m.blds) if (!b.gone && [[b.i0, b.j0], [b.i1, b.j0], [b.i1, b.j1], [b.i0, b.j1]].some(on)) o.over.push(b.c.n);
+        for (const t of m.trees) if (!t.park && on([t.i, t.j])) o.over.push((t.lamp ? 'lamp ' : 'tree ') + t.i + ',' + t.j);
+        const di = c.i < cx ? cx - 2 : cx, dj = c.j < cy ? cy - 2 : cy;   // a street with no buildings yet (park) is not D
+        if (m.rows.some(r => roadless(r) && (([a, b, e, f]) => di >= a && di < e && dj >= b && dj < f)(cellsOf(r)))) o.over.push('strip ' + di + ',' + dj); }
+      for (const b of m.bridges || []) if (at(b.i, b.j) && at(b.i, b.j).wide) o.over.push('bridge ' + b.i + ',' + b.j);
+      return o; })"""
+    wide = ev(pg, WIDE + '(M)', {})
+    print('  wide bends:', wide)
+    check('bends: every ring-road corner is a wide bend, no building, tree, lamp or park strip on its annulus (%s)' % wide, wide.get('n', 0) > 0 and wide.get('ring') == [] and wide.get('over') == [])
+    check('bends: the park inside a wide bend is a quarter disc, off its road', ev(pg, "[...M.net.cells.values()].filter(c => c.wide && c.piece === 'bend').every(c => { const { cx, cy } = c.wide, at = [c.i < cx ? cx - 2 : cx, c.j < cy ? cy - 2 : cy]; return M.lc.filter(o => o.park && o.at[0] === at[0] && o.at[1] === at[1]).every(o => o.cv.length === 10); }) && M.lc.some(o => o.park && o.cv.length === 10)"))
+    DRIVE = """(() => { const bad = [];
+      for (const t of M.towns) for (const [i, j] of [[t.i0 + 1, t.j0 + 1], [t.i1 - 3, t.j0 + 1], [t.i0 + 1, t.j1 - 3], [t.i1 - 3, t.j1 - 3]]) { const c = M.net.cells.get(ckey(i, j));
+        if (!c || !c.wide) { bad.push('not wide ' + i + ',' + j); continue; }
+        const [a, b] = ARMS[c.rot], [e, f] = ARMS[(c.rot + 1) % 4], { cx, cy } = c.wide, mine = [ckey(i, j), ckey(i + a, j + b), ckey(i + e, j + f)], r = q => Math.hypot(q[0] - cx, q[1] - cy);
+        const p = drive([i + 2 * a + 1, j + 2 * b + 1], [i + 2 * e + 1, j + 2 * f + 1]), inC = p.filter(q => mine.includes(ckey(Math.floor(q[0] / 2) * 2, Math.floor(q[1] / 2) * 2)));
+        if (!inC.every(q => r(q) >= 2 - 1e-9 && r(q) <= 4 + 1e-9) || inC.filter(q => Math.abs(r(q) - 3) < 1e-9).length !== 3) bad.push(t.name + ' ' + i + ',' + j + ' ' + JSON.stringify(p)); }
+      return bad; })()"""
+    check('bends: no bridge on a wide bend, on 20 generated regions', ev(pg, f"[...Array(20).keys()].every(k => (m => m.bridges.every(b => !(m.net.cells.get(ckey(b.i, b.j)) || {{}}).wide))({STRESS}(k + 1)))"))
+    DRY = "(m => { const rail = new Set(m.rail ? routeCells(m.rail.pts, []) : []), rv = new Set(m.river ? m.river.cells : []); return [...m.net.cells.values()].filter(c => c.wide && c.piece === 'bend').every(c => { const { cx, cy } = c.wide, i = c.i < cx ? cx - 2 : cx, j = c.j < cy ? cy - 2 : cy, k = ckey(i, j); return !rv.has(k) && !rail.has(k) && !m.hills.some(h => Math.hypot(h.i - i - 1, h.j - j - 1) < h.r * 1.32 + 1.42); }); })"
+    check('bends: no wide bend round the river, the rail or a hill, on 20 generated regions', ev(pg, f"[...Array(20).keys()].every(k => {DRY}({STRESS}(k + 1)))"))
+    # traffic: a hot row on a wide bend's arm draws the arc hot; a drive starting in a wide corner starts on its arc
+    check('bends: a hot arm of a wide bend draws its arc hot', ev(pg, "(() => { const c = [...M.net.cells.values()].find(c => c.wide && c.piece === 'bend'), A = c.wide.arms[0], was = A.row; A.row = { hot: true }; try { return roadHot(M.roadPaint.find(o => o.c === c)) === true; } finally { A.row = was; } })()"))
+    check('bends: a drive from a wide corner\'s cell starts on its arc', ev(pg, "(() => { const c = [...M.net.cells.values()].find(c => c.wide && c.piece === 'bend'), A = c.wide.arms[0], p = drive([c.i + 1, c.j + 1], [A.i + 2 * (A.i - c.i) + 1, A.j + 2 * (A.j - c.j) + 1]); return p.length > 2 && p.slice(1, -1).every(q => { const r = Math.hypot(q[0] - c.wide.cx, q[1] - c.wide.cy); return r >= 2 - 1e-9 && r <= 4 + 1e-9; }); })()"))
+    check("bends: a route's gate (the ring's corner) is on its arc", ev(pg, "M.towns.every(t => { const g = gateOf(t), c = M.net.cells.get(ckey(Math.floor(g[0] / 2) * 2, Math.floor(g[1] / 2) * 2)); return c && c.wide && Math.abs(Math.hypot(g[0] - c.wide.cx, g[1] - c.wide.cy) - 3) < 1e-9; })"))
+    dr = ev(pg, DRIVE, ['error'])
+    check('bends: a drive round a ring corner keeps to the annulus, on the arc (%s)' % dr[:2], dr == [])
     # Everything that drives keeps to the roads: every point of the cab's ride, a crew's trip, a van's and the directions' route
     # is on a road cell (or a depot's pad), and vehicles keep to the right-hand lane of a 2-wide road.
     check('roads: every trip and route point is on a road, and the lane is half a tile', pg.evaluate("""(() => { const t = ([x, y]) => [(x / W + y / H) / 2, (y / H - x / W) / 2];
@@ -140,7 +175,8 @@ with sync_playwright() as p:
       const t = ([x, y]) => [(x / W + y / H) / 2, (y / H - x / W) / 2], e = (u, v) => Math.abs(u - v) < .01;
       const edge = (a, b) => M.towns.some(T => [[0, T.i0], [0, T.i1], [1, T.j0], [1, T.j1]].some(([c, v]) => e(a[c], v) && e(b[c], v) && !e(a[1 - c], b[1 - c]) &&
         Math.max(a[1 - c], b[1 - c]) > [T.i0, T.j0][1 - c] + .01 && Math.min(a[1 - c], b[1 - c]) < [T.i1, T.j1][1 - c] - .01));
-      const bad = pts => pts.map(t).some((p, k, q) => k && (edge(q[k - 1], p) || !e(p[0], q[k - 1][0]) && !e(p[1], q[k - 1][1])));   // nor across a town
+      const wd = [...M.net.cells.values()].filter(c => c.wide).map(c => c.wide), arc = (a, b) => wd.some(w => [a, b].every(p => Math.hypot(p[0] - w.cx, p[1] - w.cy) <= 4 + .01 && Math.hypot(p[0] - w.cx, p[1] - w.cy) >= 2 - .01));
+      const bad = pts => pts.map(t).some((p, k, q) => k && (edge(q[k - 1], p) || !e(p[0], q[k - 1][0]) && !e(p[1], q[k - 1][1]) && !arc(q[k - 1], p)));   // nor across a town (but round a wide bend)
       return !M.blds.filter(b => !b.gone && b.c.chain.length > 1).some(b => bad(cabPlan(b).pts) || bad(crewPath(b))); })()"""))
     CTL = """(() => { const b = M.blds.find(b => b.c.n === 'Win32_Processor'); showRoute(b); const out = [!!side.querySelector('#cab [data-act=cab]')];
       callCab(sel); out.push(!!cab && !side.querySelector('#cab [data-act^="cab-"], #cab input') && !!cab.el.querySelector('.beam'));
@@ -161,14 +197,19 @@ with sync_playwright() as p:
         p.faces[0].kind === 'house' && p.faces[0].s.base === 'X_Base' && p.faces[0].lots.includes(p.lots.get(ls[0])), ok(p), ok(p2), p.spare >= 3]; })()"""
     long = ev(pg, LONG, [False])
     check('quarters: a long street takes faces of its own, the landmark\'s street first, every lot once and on the grid (%s)' % long, all(long))
-    check('quarters: every lamp stands on a curb beside a road, never on one', pg.evaluate("M.trees.some(t => t.lamp) && M.trees.filter(t => t.lamp).every(t => { const on = (i, j) => M.net.cells.has(ckey(Math.floor(i / 2) * 2, Math.floor(j / 2) * 2)); return !on(t.i, t.j) && [[.3, 0], [-.3, 0], [0, .3], [0, -.3]].some(([a, b]) => on(t.i + a, t.j + b)); })"))
-    check('quarters: crossroads and Ts have a lamp at every block corner', pg.evaluate("(() => { const cs = [...M.net.cells.values()].filter(c => (c.piece === 'cross' || c.piece === 'T') && M.districts.some(d => c.i > d.i0 && c.i < d.i1 && c.j > d.j0 && c.j < d.j1)); return cs.length > 0 && cs.every(c => [0, 1, 2, 3].every(k => !(c.arms[k] && c.arms[(k + 1) % 4]) || M.trees.some(t => t.lamp && Math.abs(t.i - (c.i + 1 + [1.08, -1.08, -1.08, 1.08][k])) < .15 && Math.abs(t.j - (c.j + 1 + [1.08, 1.08, -1.08, -1.08][k])) < .15))); })()"))
-    check('quarters: street lamps take the upper curb in even blocks, the lower in odd', pg.evaluate("(() => { let n = 0; const ok = M.rows.every(r => { if (r.axis !== 'h' || r.ave) return true; const d = r.d; return M.trees.filter(t => t.lamp && Number.isInteger(t.i) && (t.i - cellsOf(r)[0] - 2) % 4 === 0 && t.i >= r.i0 && t.i <= r.i1 && (Math.abs(t.j - (r.j0 - .08)) < .01 || Math.abs(t.j - (r.j1 + .08)) < .01)).every(t => { n++; return Math.abs(t.j - (Math.floor((t.i - d.i0) / (2 * d.bw + 2)) % 2 ? r.j1 + .08 : r.j0 - .08)) < .01; }); }); return n > 0 && ok; })()"))
-    check('quarters: no lamp stands within .3 of a shrub or planter, or inside a building', pg.evaluate("M.trees.some(t => t.lamp) && M.trees.filter(t => t.lamp).every(l => !M.trees.some(t => t.shrub && Math.hypot(t.i - l.i, t.j - l.j) < .3) && !M.blds.some(b => l.i > b.i0 && l.i < b.i1 && l.j > b.j0 && l.j < b.j1))"))
+    # lamps and labels, on the sample city here and on a city with a pocket town (PM) below: the collector's lamps are on both curbs
+    LAMPS = [
+        ('quarters: every lamp stands on a curb beside a road, never on one', "M.trees.some(t => t.lamp) && M.trees.filter(t => t.lamp).every(t => { const on = (i, j) => M.net.cells.has(ckey(Math.floor(i / 2) * 2, Math.floor(j / 2) * 2)); return !on(t.i, t.j) && [[.3, 0], [-.3, 0], [0, .3], [0, -.3]].some(([a, b]) => on(t.i + a, t.j + b)); })"),
+        ('quarters: crossroads and Ts have a lamp at every block corner', "(() => { const cs = [...M.net.cells.values()].filter(c => (c.piece === 'cross' || c.piece === 'T') && M.districts.some(d => c.i > d.i0 && c.i < d.i1 && c.j > d.j0 && c.j < d.j1)); return cs.length > 0 && cs.every(c => [0, 1, 2, 3].every(k => !(c.arms[k] && c.arms[(k + 1) % 4]) || M.trees.some(t => t.lamp && Math.abs(t.i - (c.i + 1 + [1.08, -1.08, -1.08, 1.08][k])) < .15 && Math.abs(t.j - (c.j + 1 + [1.08, 1.08, -1.08, -1.08][k])) < .15))); })()"),
+        ('quarters: street lamps take the upper curb in even blocks, the lower in odd', "(() => { let n = 0; const ok = M.rows.every(r => { if (r.axis !== 'h' || r.ave || r.kind === 'collector') return true; const d = r.d; return M.trees.filter(t => t.lamp && Number.isInteger(t.i) && (t.i - cellsOf(r)[0] - 2) % 4 === 0 && t.i >= r.i0 && t.i <= r.i1 && (Math.abs(t.j - (r.j0 - .08)) < .01 || Math.abs(t.j - (r.j1 + .08)) < .01)).every(t => { n++; return Math.abs(t.j - (Math.floor((t.i - d.i0) / (2 * d.bw + 2)) % 2 ? r.j1 + .08 : r.j0 - .08)) < .01; }); }); return n > 0 && ok; })()"),
+        ('quarters: no lamp stands within .3 of a shrub or planter, or inside a building', "M.trees.some(t => t.lamp) && M.trees.filter(t => t.lamp).every(l => !M.trees.some(t => t.shrub && Math.hypot(t.i - l.i, t.j - l.j) < .3) && !M.blds.some(b => l.i > b.i0 && l.i < b.i1 && l.j > b.j0 && l.j < b.j1))"),
+        ('labels: no street name is cut short; every line fits its row', "M.labels.length > 0 && M.labels.every(l => l.lines.every(t => !t.endsWith('…')) && l.lines.join('').length >= 3) && M.labels.every(l => { const r = M.rows.find(r => r.d === l.d && r.sg === l.sg); return r && l.lines.every(t => t.length * .228 * l.fs / 8.5 <= (l.v ? r.j1 - r.j0 : 2 * l.d.bw)); })")]
+    for n, e in LAMPS: check(n, ev(pg, e))
     check('quarters: radio masts stand on their square', pg.evaluate("M.districts.every(d => (([i, j], s) => i >= s.i0 && i <= s.i1 && j >= s.j0 && j <= s.j1)(mastOf(d), M.squares.find(s => s.d === d))) && M.masts.every(([i, j]) => M.squares.some(s => i >= s.i0 && i <= s.i1 && j >= s.j0 && j <= s.j1))"))
-    check('labels: no street name is cut short; every line fits its row', pg.evaluate("M.labels.length > 0 && M.labels.every(l => l.lines.every(t => !t.endsWith('…')) && l.lines.join('').length >= 3)") and ev(pg, "M.labels.every(l => M.rows.some(r => r.d === l.d && r.sg === l.sg) && l.lines.every(t => t.length * .228 * l.fs / 8.5 <= 2 * l.d.bw))"))
     check('labels: a very long one-word name wraps into lines that each fit, none lost', pg.evaluate("(n => { const l = wrapName(n, 3.4, 6); return l.length > 1 && l.join('').replace(/ /g, '') === n.replace(/ /g, '') && l.every(t => t.length * .228 * 6 / 8.5 <= 3.4); })('MSFT_NetAdapterEncapsulatedPacketTaskOffloadCapabilities Close')") and pg.evaluate("wrapName('Win32 Close', 20, 8.5)") == ['Win32 Close'] and pg.evaluate("wrapName('MSFT_NetAdapterRss St.', 2.5, 6)") == ['MSFT_NetAdapter', 'Rss St.'])
-    FILL = "M.districts.map(d => { const h = new Set(d.lots.values()), f = d.faces.filter(f => f.kind === 'house'); return [d.name, f.reduce((a, x) => a + x.lots.filter(l => h.has(l)).length, 0) / f.reduce((a, x) => a + x.lots.length, 0)]; })"
+    # a quarter's fill: its houses over its house-face lots plus every comb slot's 8 lots a side in its pocket zones (#48)
+    FILLD = "(d => { const h = new Set(d.lots.values()), f = d.faces.filter(f => f.kind === 'house' || f.kind === 'close'); return f.reduce((a, x) => a + x.lots.filter(l => h.has(l)).length, 0) / (f.filter(f => f.kind === 'house').reduce((a, x) => a + x.lots.length, 0) + 16 * (d.zones || []).reduce((a, z) => a + z.nc, 0)); })"
+    FILL = "M.districts.map(d => [d.name, " + FILLD + "(d)])"
     fill = ev(pg, FILL, [['error', 0]])
     check('quarters: rows are mostly houses, 60%% at least in every quarter (%s)' % [x for x in fill if x[1] < .6], all(f >= .6 for _, f in fill))
     check('quarters: a quarter of short streets is not a sliver (at least half of square wide)', pg.evaluate("(() => { const c = (n, base) => ({ n, chain: [{ n: 'R' }, { n: 'M' }, { n: base }, { n }], external: '', kids: [], p: [] }); const p = makeParcel({ name: 'root\\\\T' }, Array.from({ length: 300 }, (_, k) => c('X_Q' + k, 'X_B' + (k >> 2))), 'T', 'city', true); return p.w >= 20; })()"))
@@ -178,12 +219,121 @@ with sync_playwright() as p:
       const cls = Array.from({ length: 3000 }, (_, k) => { const n = 'XePkg_' + W[Math.floor(k / 1000)] + W[Math.floor(k / 5) % W.length] + (k % 1000 >= 500 ? 'Ex' : '') + 'N' + k;
         return { n, chain: [{ n: 'B' + (k >> 1) }, { n }], external: '', kids: [], p: [], as: false }; });
       const T = makeTown({ name: 'root\\\\FlatWmi', classes: cls }), ds = T.estates, all = ds.flatMap(d => d.faces);
-      const fill = d => { const h = new Set(d.lots.values()), f = d.faces.filter(f => f.kind === 'house'); return f.reduce((a, x) => a + x.lots.filter(l => h.has(l)).length, 0) / f.reduce((a, x) => a + x.lots.length, 0); };
+      const fill = """ + FILLD + """;
       return { lowFill: ds.filter(d => !(fill(d) >= .6)).map(d => d.name), 
         park: +(all.filter(f => f.kind === 'park').length / all.length).toFixed(2), deep: Math.max(...ds.map(d => d.pairs)) }; })()"""
     flat = ev(pg, FLAT, {'lowFill': ['error'], 'park': 1})
-    check('quarters: a flat namespace (#48) is blocks, 60%% houses in every quarter, little park padding (%s)' % flat,
+    check('quarters: a flat namespace (#48) is blocks, 60%% houses in every quarter, a quarter of its faces park at most (%s)' % flat,
           not flat['lowFill'] and flat['park'] <= .25)
+    # #48 (spec 6): a quarter of many tiny streets is pockets: closes of 8 houses at most on stubs off a collector, a key of
+    # more than 8 a close off its close (a branch: a stub whose head end is away from the collector). FLAT, plus a key of 14.
+    POCKET = """(() => { const W = ['Query', 'Trace', 'Event', 'Setting', 'Counter', 'Provider', 'Session', 'Buffer', 'Worker', 'Column', 'Broker', 'Index'];
+      const cls = [...Array.from({ length: 3000 }, (_, k) => { const n = 'XePkg_' + W[Math.floor(k / 1000)] + W[Math.floor(k / 5) % W.length] + (k % 1000 >= 500 ? 'Ex' : '') + 'N' + k;
+        return { n, chain: [{ n: 'B' + (k >> 1) }, { n }], external: '', kids: [], p: [], as: false }; }),
+        ...Array.from({ length: 14 }, (_, k) => { const n = 'XePkg_ZzBranchN' + k; return { n, chain: [{ n: 'Zb' + k }, { n }], external: '', kids: [], p: [], as: false }; })];
+      const T = makeTown({ name: 'root\\\\FlatWmi', classes: cls }), ds = T.estates, all = ds.flatMap(d => d.faces), fill = """ + FILLD + """;
+      const zq = ds.filter(d => d.zones && d.zones.length), bad = [], keys = new Map();
+      const cells = s => [Math.ceil(s.i0 / 2) * 2, s.j0, Math.floor(s.i1 / 2) * 2, s.j1];
+      for (const d of zq) { const n = x => [...d.lots.values()].filter(l => l.sg === x).length, col = d.segs.filter(s => s.kind === 'collector' && s.axis === 'h');
+        const cs = d.segs.map((s, x) => x).filter(x => d.segs[x].kind === 'close'), mine = new Map();
+        for (const x of cs) { if (n(x) > 8) bad.push('over 8 ' + d.name + ' ' + x); const k = d.segs[x].close.key; mine.set(k, (mine.get(k) || 0) + n(x)); }
+        for (const [k, h] of mine) { keys.set(k, h); if (h > 8 && !cs.some(x => { const s = d.segs[x]; return s.close.key === k && s.head && s.axis === 'v' && !col.some(c => s.j1 === c.j0 || s.j0 === c.j1); })) bad.push('no branch ' + k); }
+        if (d.segs.some(s => s.kind === 'close' && s.axis === 'h' && !(d.segs[s.branch] && d.segs[s.branch].head && d.segs[s.branch].close.key === s.close.key))) bad.push('link ' + d.name);
+        if (d.d !== 6 * d.pairs + 4) bad.push('depth ' + d.name); }
+      for (const d of ds) { const fl = d.faces.flatMap(f => f.lots), at = fl.map(l => l.at + ''), inF = new Set(fl);
+        if (new Set(at).size !== at.length || new Set(d.lots.values()).size !== d.lots.size || [...d.lots.values(), ...d.spareLots].some(l => !inF.has(l))) bad.push('lots ' + d.name);
+        for (const l of fl) { const s = d.segs.find(s => { const [a, b, c, e] = cells(s); return l.at[0] < c && l.at[0] + 2 > a && l.at[1] < e && l.at[1] + 2 > b; }); if (s) { bad.push('on a road ' + d.name + ' ' + l.at); break; } }
+        if (!(fill(d) >= .6)) bad.push('fill ' + d.name + ' ' + fill(d)); }
+      return { zq: zq.length, branch: keys.get('XePkg_ZzBranch') || 0, bad, park: +(all.filter(f => f.kind === 'park').length / all.length).toFixed(2) }; })()"""
+    # root\wmi-shaped keys: mostly 3 to 5 houses (after the 3-house fallback), and one of 14. Closes share among keys, so every
+    # quarter still fills 60%; a quarter that would not falls back to packed rows. Pockets are still used.
+    POCKET2 = """(() => { const F = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo'], a = 'abcdefghijklmnopqrstuvwxyz', cls = [];
+      const mk = (n, base) => ({ n, chain: [{ n: base }, { n }], external: '', kids: [], p: [], as: false });
+      for (let i = 0, k = 0; k < 600; i++) for (let x = 0; x < 3 + i % 3 && k < 600; x++, k++) cls.push(mk('Kq_' + F[i % 5] + 'G' + a[i % 26] + a[(i / 26) | 0] + 'N' + k, 'B' + k));
+      for (let k = 0; k < 14; k++) cls.push(mk('Kq_ZuluBranchN' + k, 'Zb' + k));
+      const ds = makeTown({ name: 'root\\\\Keys', classes: cls }).estates, fill = """ + FILLD + """;
+      return { zq: ds.filter(d => d.zones.length).length, low: ds.filter(d => !(fill(d) >= .6)).map(d => d.name + ' ' + fill(d).toFixed(2)) }; })()"""
+    pocket2 = ev(pg, POCKET2, {'zq': 0, 'low': ['error']})
+    NAMES = """(() => { const a = 'abcdefghijklmnopqrstuvwxyz', up = x => x[0].toUpperCase() + x.slice(1);
+      const cls = Array.from({ length: 600 }, (_, k) => { const n = 'Vx_' + up(a[k % 26] + a[(k / 26 | 0) % 26]) + up(a[(k * 7) % 26] + 'q') + 'N' + k; return { n, chain: [{ n: 'B' + k }, { n }], external: '', kids: [], p: [], as: false }; });
+      const fs = makeTown({ name: 'root\\\\Vend', classes: cls }).estates.flatMap(d => d.faces.filter(f => f.kind === 'close')), nb = new Map();
+      for (const f of fs) { const b = f.name.replace(/ \\d+$/, ''); if (!nb.has(b)) nb.set(b, []); nb.get(b).push(closeKey(f.s.cls[0].n)); }
+      return [fs.length, [...nb].filter(([, ks]) => ks.length > 3 && new Set(ks).size > 1).map(([b, ks]) => b + ' x' + ks.length)]; })()"""
+    names = ev(pg, NAMES, [0, ['error']])
+    check('pockets: a close is named after its first class\'s own close key, never a vendor fallback repeated (%s)' % [names[0], names[1][:3]], names[0] > 0 and names[1] == [])
+    check('pockets: short keys share closes, 60%% fill in every quarter, pockets still used (%s)' % pocket2, pocket2['zq'] >= 1 and not pocket2['low'])
+    # PM: a city with a 600-class flat town; PM2: the same plus a street of 20 on one base in a pocket quarter, so a pair comes before
+    # its zones (part filled, the rest park) and a street line runs along a zone's top
+    FLATNET = """(big => { const W = ['Query', 'Trace', 'Event', 'Setting', 'Counter', 'Provider', 'Session', 'Buffer', 'Worker', 'Column', 'Broker', 'Index'];
+      const cls = [...Array.from({ length: 600 }, (_, k) => ({ n: 'XePkg_' + W[Math.floor(k / 200)] + W[Math.floor(k / 5) % 12] + 'N' + k, s: 'B' + (k >> 1), p: [] })), ...Array.from({ length: big }, (_, k) => ({ n: 'XePkg_TraceAaBigN' + k, s: 'BigB', p: [] }))];
+      const data = normalize({ format: 'cimcity/1', namespaces: [{ name: 'root\\\\cimv2', classes: [{ n: 'Win32_Processor', p: [] }] }, { name: 'root\\\\FlatWmi', classes: cls }] }), d0 = D; D = data;
+      try { const m = buildModel(data); return [m, m.districts.filter(d => d.zones.length).length, m.districts.filter(d => d.zones.length && d.zones[0].p0 > 0).length, """ + NET + """(m)]; } finally { D = d0; } })"""
+    flatnet = ev(pg, "(() => { const [a, ...x] = " + FLATNET + "(0), [b, ...y] = " + FLATNET + "(20); window.PM = a; window.PM2 = b; return [...x, ...y]; })()", [0, 0, False, 0, 0, False])
+    check('pockets: a city with a pocket town is one road network of Kenney pieces, with a street above a zone too (%s)' % flatnet, flatnet[0] >= 1 and flatnet[2] and flatnet[4] >= 1 and flatnet[5])
+    # #48 (spec 6) on the map, on both cities (PM, PM2): a close road ends at its head in an end piece, and in a pocket quarter only a close
+    # head is an end piece, none beside another road; one label a close, along its stub; a branch's road joins its link to its
+    # close, never the collector, and is road exactly when the link is; closes fill the slots in close-key order; no bare ground.
+    POCKETMAP = """(m => { const o = { closes: 0, links: 0, heads: [], ends: [], beside: [], labels: [], branch: [], order: [], bare: [], lamps: [], headLamps: [], names: [] };
+      const zq = m.districts.filter(d => d.zones.length), rows = m.rows.filter(r => zq.includes(r.d)), cell = (i, j) => m.net.cells.get(ckey(i, j));
+      // a close's head: at the end away from the collector (j0 above it, j1 - 2 below), a branch's at the end away from its link
+      const headJ = r => { const col = rows.find(c => c.d === r.d && c.kind === 'collector' && c.axis === 'h' && c.j0 - 10 <= r.j0 && r.j1 <= c.j1 + 10), br = r.d.segs.some(s => s.branch === r.sg);
+        return (r.j1 <= col.j0) !== br ? r.j0 : r.j1 - 2; };
+      const mine = r => [...m.net.cells.values()].filter(c => c.row === r), nbr = r => mine(r).flatMap(c => ARMS.filter((_, k) => c.arms[k]).map(([a, b]) => cell(c.i + a, c.j + b))).filter(Boolean).map(c => c.row);
+      for (const r of rows.filter(r => r.kind === 'close' && r.axis === 'v' && !roadless(r))) { o.closes++; const e = mine(r).filter(c => c.piece === 'end');
+        if (r.head ? !(e.length === 1 && e[0].j === headJ(r)) : e.length) o.heads.push(r.close.name); }
+      for (const c of m.net.cells.values()) if (c.piece === 'end' && zq.some(d => c.i >= d.i0 && c.i < d.i1 && c.j >= d.j0 && c.j < d.j1)) {
+        if (!(c.row && c.row.kind === 'close' && c.row.head)) o.ends.push(c.i + ',' + c.j);
+        for (const a of [-2, 0, 2]) for (const b of [-2, 0, 2]) if ((a || b) && !(ARMS[c.rot][0] === a && ARMS[c.rot][1] === b) && cell(c.i + a, c.j + b)) o.beside.push(c.i + ',' + c.j); }
+      for (const d of zq) for (const f of d.faces.filter(f => f.kind === 'close')) { const ls = m.labels.filter(l => l.d === d && l.sg === f.sg), r = rows.find(r => r.d === d && r.sg === f.sg);
+        if (ls.length !== 1 || !ls[0].v || ls[0].lines.some(t => t.endsWith('…') || t.length * .228 * ls[0].fs / 8.5 > r.j1 - r.j0 - .6)) o.labels.push(f.name); }
+      for (const L of rows.filter(r => r.kind === 'close' && r.axis === 'h')) { o.links++;
+        const B = rows.find(r => r.d === L.d && r.sg === L.d.segs[L.sg].branch), F = rows.find(r => r.d === L.d && r.axis === 'v' && r.close === L.close && !r.head);
+        const n = B && L.d.rowN[B.sg]; if (B) delete L.d.rowN[B.sg]; const off = roadless(L); if (B) L.d.rowN[B.sg] = n;   // its branch's houses gone: no road
+        if (!B || !F || !off || roadless(L) !== roadless(B) || nbr(B).some(x => x && x.kind === 'collector') || !nbr(B).includes(L) || !nbr(L).includes(F)) o.branch.push(L.close.name); }
+      for (const d of zq) { const col = d.segs.filter(s => s.kind === 'collector' && s.axis === 'h'), at = s => { const z = col.findIndex(c => s.j0 >= c.j0 - 10 && s.j1 <= c.j1 + 10); return [z, s.j0 > col[z].j0 ? 1 : 0, s.i0]; };
+        const cs = d.segs.filter(s => s.kind === 'close' && s.axis === 'v').map(s => [at(s), s.close.key]).sort((a, b) => a[0][0] - b[0][0] || a[0][1] - b[0][1] || a[0][2] - b[0][2]);
+        for (let k = 1; k < cs.length; k++) { const a = cs[k - 1][1], b = cs[k][1]; if (((a === '') - (b === '') || a.localeCompare(b)) > 0) o.order.push(d.name + ' ' + a + ' > ' + b); } }
+      const park = new Set(m.trees.filter(t => t.park).map(t => t.park + ''));
+      for (const d of zq) { const bl = new Set(m.blds.filter(b => b.d === d).map(b => Math.floor(b.i0 / 2) * 2 + ',' + Math.floor(b.j0 / 2) * 2)), strip = new Set();
+        for (const r of m.rows.filter(r => r.d === d && roadless(r))) { const [a, b, c, e] = cellsOf(r); for (let i = a; i < c; i += 2) for (let j = b; j < e; j += 2) strip.add(i + ',' + j); }
+        for (let i = d.i0; i < d.i1; i += 2) for (let j = d.j0 + SQ; j < d.j1; j += 2) { const k = i + ',' + j; if (!park.has(k) && !bl.has(k) && !strip.has(k) && !m.net.cells.has(k)) o.bare.push(d.name + ' ' + (i - d.i0) + ',' + (j - d.j0)); } }
+      for (const r of rows.filter(r => r.kind === 'collector')) { const v = r.axis === 'v';   // seam lamps on both curbs (a crossLamps corner lamp is off the seams)
+        for (let u = v ? r.j0 + 4 : r.i0 + 6; u < (v ? r.j1 : r.i1) - 2; u += v ? 4 : 6) for (const s of v ? [r.i0 - .08, r.i1 + .08] : [r.j0 - .08, r.j1 + .08]) {
+          const [i, j] = v ? [s, u] : [u, s]; if (!m.trees.some(t => t.lamp && Math.abs(t.i - i) < .01 && Math.abs(t.j - j) < .01)) o.lamps.push(r.d.name + ' ' + r.axis + ' ' + u); } }
+      for (const r of rows.filter(r => r.kind === 'close' && r.axis === 'v' && r.head && !roadless(r))) { const top = headJ(r) === r.j0, j = top ? r.j0 - .08 : r.j1 + .08;
+        if (!m.trees.some(t => t.lamp && Math.abs(t.i - (r.i0 + 1)) < .01 && Math.abs(t.j - j) < .01)) o.headLamps.push(r.close.name); }
+      // a close is named after its own first class's close key (a vendor fallback key is not a name): no base name on more than 3
+      // closes whose first classes' close keys differ
+      const nb = new Map(); for (const d of zq) for (const f of d.faces.filter(f => f.kind === 'close')) { const b = f.name.replace(/ \\d+$/, ''); if (!nb.has(b)) nb.set(b, []); nb.get(b).push(closeKey(f.s.cls[0].n)); }
+      for (const [b, ks] of nb) if (ks.length > 3 && new Set(ks).size > 1) o.names.push(b + ' x' + ks.length);
+      return o; })"""
+    pms = [ev(pg, POCKETMAP + '(%s)' % m, {}) for m in ('PM', 'PM2')]
+    pm = {k: (sum(x.get(k, 0) for x in pms) if k in ('closes', 'links') else [e for x in pms for e in x.get(k, [])]) for k in pms[0]} if all(pms) else {}
+    print('  pocket map (PM and PM2):', {k: (v if isinstance(v, int) else v[:4]) for k, v in pm.items()})
+    check('pockets: every close road ends at its turning head in an end piece; in a pocket quarter only close heads are end pieces, none beside another road',
+          pm.get('closes', 0) > 0 and pm.get('heads') == [] and pm.get('ends') == [] and pm.get('beside') == [])
+    check('pockets: each close has one label, along its stub, that fits it', pm.get('closes', 0) > 0 and pm.get('labels') == [])
+    check('pockets: no close base name on more than 3 closes of different close keys', pm.get('closes', 0) > 0 and pm.get('names') == [])
+    check('pockets: a branch\'s road joins its link to its close, never the collector, and is road exactly when the link is', pm.get('links', 0) > 0 and pm.get('branch') == [])
+    check('pockets: a pocket quarter\'s closes fill slots in close-key order', pm.get('closes', 0) > 0 and pm.get('order') == [])
+    check('pockets: no bare ground in a pocket quarter (zone gaps, empty slots, the leg\'s column, where lines cross are park)', pm.get('closes', 0) > 0 and pm.get('bare') == [])
+    check('pockets: lamps along the collector on both curbs, at every seam across and every 4 tiles down the leg', pm.get('closes', 0) > 0 and pm.get('lamps') == [])
+    check('pockets: a lamp beside every close\'s turning head', pm.get('closes', 0) > 0 and pm.get('headLamps') == [])
+    for n, e in LAMPS: check(n + ' (cities with pocket towns)', ev(pg, "[PM, PM2].every(M => " + e + ")"))
+    # a suburb (front-yard shrubs) of several blocks, so crossroads: no corner lamp beside a shrub
+    SUB = """(() => { const cls = Array.from({ length: 400 }, (_, k) => ({ n: 'MSFT_Disk' + ['Aa', 'Bb', 'Cc', 'Dd', 'Ee'][k % 5] + 'N' + k, s: 'Base' + (k >> 3), p: [] }));
+      const data = normalize({ format: 'cimcity/1', namespaces: [{ name: 'root\\\\cimv2', classes: [{ n: 'Win32_Processor', p: [] }] }, { name: 'root\\\\Microsoft\\\\Windows\\\\Storage', classes: cls }] }), d0 = D; D = data;
+      try { window.SUB = buildModel(data); return SUB.districts.filter(d => d.kind === 'suburb' && d.nb > 1).length; } finally { D = d0; } })()"""
+    check('lamps: a suburb of several blocks is built', (ev(pg, SUB, 0) or 0) > 0)
+    for n, e in LAMPS[:4]: check(n + ' (a suburb with crossroads)', ev(pg, "(M => " + e + ")(SUB)"))
+    check('roads: on the cities with pocket towns too, a street with no buildings yet is no road, and a park face is park', ev(pg, "[PM, PM2].every(M => " + NOROAD + " && M.districts.every(d => d.faces.every(f => f.kind !== 'park' || f.lots.every(l => M.trees.some(t => t.park && t.park[0] === d.i0 + l.at[0] && t.park[1] === d.j0 + l.at[1])))))"))
+    wides = [ev(pg, WIDE + '(%s)' % m, {}) for m in ('PM', 'PM2')]
+    print('  wide bends (PM, PM2):', wides)
+    check('bends: on the cities with pocket towns, every ring corner and every collector corner is wide, nothing on an annulus',
+          all(w.get('n', 0) > 0 and w.get('ring') == [] and w.get('col') == [] and w.get('over') == [] for w in wides))
+    pocket = ev(pg, POCKET, {'zq': 0, 'branch': 0, 'bad': ['error'], 'park': 1})
+    check('pockets: a flat namespace has pocket zones, closes of 8 at most, a branch for every key of 9+, every lot once and off the roads, 60%% fill, park faces 25%% at most (%s)' % pocket,
+          pocket['zq'] >= 1 and pocket['branch'] == 14 and not pocket['bad'] and pocket['park'] <= .25)
     # #48: a quarter is blocks: pairs of lot rows back to back between streets 6 tiles apart, cross streets between blocks.
     GRID = """(() => { const c = (n, base) => ({ n, chain: [{ n: 'R' }, { n: 'M' }, { n: base }, { n }], external: '', kids: [], p: [] });
       const mk = (N, per) => makeParcel({ name: 'root\\\\G' }, Array.from({ length: N }, (_, k) => c('G_Q' + k, 'G_B' + Math.floor(k / per))), 'G', 'city', true);
@@ -230,7 +380,9 @@ with sync_playwright() as p:
     check('blocks: a quarter 2+ blocks wide has crossroads', ev(pg, "M.districts.filter(d => d.nb >= 2).every(d => [...M.net.cells.values()].some(c => (c.piece === 'cross' || c.piece === 'T') && c.i > d.i0 && c.i < d.i1 && c.j > d.j0 && c.j < d.j1))"))
     check('blocks: the road network is one part, all Kenney pieces', ev(pg, "M.net.bad.length === 0"))
     check('quarters: a class added live goes to the quarter of its family, not by alphabet', pg.evaluate("(() => { const c = n => ({ n, chain: [{ n }], external: '', kids: [], p: [], as: false }); const T = makeTown({ name: 'root\\\\Fam', classes: [...Array.from({ length: 150 }, (_, k) => c(String.fromCharCode(65 + k % 26) + 'v' + k + '_Q' + k)), ...Array.from({ length: 100 }, (_, k) => c('Acme_WidgetThing' + k))] }); const has = d => d.streets.some(s => s.cls.some(x => x.n.startsWith('Acme_'))); return T.estates.length === 2 && ['Acme_WidgetZebra', 'Acme_WidgetAAA'].every(n => has(estatesFor(T, c(n))[0])); })()"))
-    check('labels: one name a class street, on its first face (no name stacked down a 1-house row)', ev(pg, "M.labels.length === M.districts.reduce((a, d) => a + new Set(d.faces.filter(f => f.kind === 'house').map(f => f.s)).size, 0) && M.labels.every(l => l.lines.length <= 3)"))
+    ONENAME = "M.labels.length === M.districts.reduce((a, d) => a + new Set(d.faces.filter(f => f.kind === 'house' || f.kind === 'close').map(f => f.s)).size, 0) && M.labels.every(l => l.lines.length <= 3)"
+    check('labels: one name a class street, on its first face (no name stacked down a 1-house row)', ev(pg, ONENAME))
+    check('labels: the same on the cities with pocket towns, a close a name', ev(pg, "[PM, PM2].every(M => " + ONENAME + ")"))
     check('quarters: family and close keys', pg.evaluate("[familyKey('MSFT_NetAdapterRssElementSetting'), closeKey('MSFT_NetAdapterRssElementSetting'), familyKey('CIM_PolicySet'), familyKey('Win32_Process'), familyKey('EventTrace'), closeKey('Prov03_Ev2'), familyKey('__Something')]") == ['MSFT_Net', 'MSFT_NetAdapter', 'CIM_Policy', 'Win32_Process', 'EventTrace', 'Prov03_Ev2', '__Something'])
     check('layout: one construction yard for the region, apart from every town, none in an estate', pg.evaluate('M.yards.length === 1 && M.yards[0] === M.yard && !M.districts.some(d => d.yard) && ' + APART))
     check('layout: the yard has a road of its own to a town, not counted among the roads between towns', pg.evaluate('!!M.yardRoad && M.yardRoad.a === M.yard.town && M.yardRoad.b === M.yard && !M.roads.includes(M.yardRoad)'))
