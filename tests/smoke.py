@@ -355,7 +355,7 @@ with sync_playwright() as p:
     for path in SITE:
         mp.goto(base + path)
         cur, foot, *same[path] = mp.evaluate('''[[...document.querySelectorAll('[aria-current=page]')].map(a => a.closest('.site-top, .site-foot') && a.getAttribute('href')),
-            [...document.querySelectorAll('.site-foot a')].map(a => a.getAttribute('href')),
+            [...document.querySelectorAll('.site-foot nav a')].map(a => a.getAttribute('href')),
             ...[...document.querySelectorAll('.site-top, .site-foot')].map(n => n.outerHTML.replaceAll(' aria-current="page"', ''))]''')
         if cur != [path] * (1 if path == '/' else 2): errs.append(f'{path}: aria-current="page" is on {cur}')   # '/': the logo; others: menu and footer
         if foot != FOOT: errs.append(f'{path}: footer links {foot}')
@@ -560,6 +560,7 @@ with sync_playwright() as p:
     links = pg.evaluate("[...document.querySelectorAll('a[href]')].map(a => a.getAttribute('href'))"); main = pg.evaluate("[...document.querySelectorAll('main a')].map(a => a.getAttribute('href'))")
     got = pg.evaluate(PAGE404); print('/404.html:', r.status, got, 'main links', main, '| links on the page:', len(links))
     if r.status != 200 or got != [1, 1, 0, True, True, 'Page not found'] or main != ['/', '/docs/', '/learn/cim/']: errs.append(f'/404.html: status {r.status}, {got}, main links {main}')
+    links = [h for h in links if not h.startswith('https://')]   # credits off the site (Kenney): not ours to load
     if [h for h in links if h[0] not in '/#']: errs.append(f'/404.html: links that depend on the path: {[h for h in links if h[0] not in "/#"]}')
     for href in sorted({h.split('#')[0] for h in links} - {''}): fetch(href)
     pg.route('**/old/deep/link/', lambda route: route.fulfill(status=404, content_type='text/html', body=fetch('/404.html')))
