@@ -418,6 +418,13 @@ try { const t = localStorage.getItem('cimcity-theme'), h = new Date().getHours()
       <h3 style="font-size:16px">See your own machine live</h3>
       <p style="margin:0;line-height:1.5">The <a href="https://cimcity.app/docs/#live-mode" style="color:var(--link)">CimCity desktop app</a> for Windows 10 or 11 opens your own city live, read-only. In a browser tab, use the export script below.</p>
     </div>
+    <form class="card" id="gate" style="display:flex;flex-direction:column;gap:8px">
+      <h3 style="font-size:16px" id="gateTitle">City Gate: open another machine</h3>
+      <p style="margin:0;line-height:1.5" id="gateHint">Type a computer name or IP address. CimCity asks first, then signs in to it as you over WinRM (or DCOM) and reads it, read-only. If it refuses your account, Windows asks for another one. The Services desk stays on this PC.</p>
+      <div class="row"><input id="gateName" list="gateRecent" autocomplete="off" spellcheck="false" maxlength="253" aria-labelledby="gateTitle" aria-describedby="gateHint" placeholder="Computer name" style="flex:1;min-width:0;min-height:40px;border:1px solid var(--edge);border-radius:10px;padding:0 12px;background:var(--field)"><button class="btn primary" type="submit" id="gateOpen">Open</button><button class="btn" type="button" id="gateHome">This PC</button></div>
+      <datalist id="gateRecent"></datalist>
+      <p id="gateMsg" role="status" style="margin:0;white-space:pre-line;overflow-wrap:anywhere"></p>
+    </form>
     <ol class="nolive" style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;line-height:1.5">
       <li>Copy or save the export script <code>Export-CimCity.ps1</code>.</li>
       <li id="dlgStep"></li>
@@ -3275,6 +3282,29 @@ $('#resetSample').addEventListener('click', () => {
   if (liveTab()) { if (confirmLeave()) { leaveLive(); dlg.close(); } return; }
   DATA[tab] = null; showTab(tab); dlg.close();
 });
+// The City Gate (desktop app only): /api/connect asks the app to open another machine, or this PC with no name. The app
+// asks the user first and does any sign-in itself; the page only sends a name. The last 8 names are kept here, names only.
+const GATE_KEY = 'cimcity-machines';
+const gateRecent = () => { try { return (JSON.parse(store(GATE_KEY) || '[]') || []).filter(x => typeof x === 'string').slice(0, 8); } catch (e) { return []; } };
+const gateList = () => { $('#gateRecent').innerHTML = gateRecent().map(n => `<option value="${esc(n)}">`).join(''); };
+if (!(window.chrome && window.chrome.webview)) $('#gate').style.display = 'none'; else gateList();   // tests/a11y.py shows it
+async function gateGo(name) {
+  const msg = $('#gateMsg'), btns = [$('#gateOpen'), $('#gateHome')];
+  msg.textContent = name ? `Opening ${name}… The app asks first.` : 'Opening this PC…';
+  btns.forEach(b => b.disabled = true);
+  try {
+    const r = await api('/api/connect?machine=' + encodeURIComponent(name), true);
+    if (name) store(GATE_KEY, JSON.stringify([name, ...gateRecent().filter(n => n.toLowerCase() !== name.toLowerCase())].slice(0, 8)));
+    gateList(); msg.textContent = ''; dlg.close();
+    watchStop(); leaveLive('', false); liveToken = 'desktop';
+    liveStart();
+    toast(`Opening ${r && r.machine || name || 'this PC'}.`);
+  } catch (e) {
+    msg.textContent = e.code === 'declined' ? 'Not opened.' : e.code === 'denied' ? 'Access denied. ' + e.detail : e.detail || 'Couldn’t open it.';
+  } finally { btns.forEach(b => b.disabled = false); }
+}
+$('#gate').addEventListener('submit', e => { e.preventDefault(); const n = $('#gateName').value.trim(); if (n) gateGo(n); else $('#gateName').focus(); });
+$('#gateHome').addEventListener('click', () => gateGo(''));
 
 // ---------- misc ----------
 let toastT;
@@ -3441,6 +3471,7 @@ async function liveStart() {
   LIVE.lanes = Math.min(Math.max(Math.floor(+info.countLanes) || 1, 1), COUNT_WV);   // background counts at once (the host says: countLanes)
   LIVE.siteRole = info.siteRole !== false;
   LIVE.unlocked = info.unlocked === true;   // the Services desk, unlocked earlier in this run of the app
+  LIVE.remote = info.remote === true;   // another machine, opened at the City Gate: no Services desk
   LIVE.ns = arr(info.namespaces).filter(n => n && n.name).map(n => ({ name: String(n.name), st: '' }));
   LIVE.tabs = [...new Set(LIVE.ns.map(n => tabOf(n.name)))];
   if (!LIVE.tabs.length) LIVE.tabs = ['windows'];
@@ -3541,6 +3572,7 @@ function hostGone() {
 // Interiors: one request per building in flight; a reply paints only if that building is still open.
 // What a problem means, in the page's words, for the codes it knows (a building, a ride, more residents, one resident).
 const problemText = (e, ns) => ({ denied: isSite(ns.name) ? 'Access denied. Use an account that has a role in Configuration Manager with read access to this site.'
+      : LIVE && LIVE.remote ? `Access denied. Open ${LIVE.machine} with an account that is an administrator there to see residents here.`
       : `Access denied. Run ${window.chrome?.webview ? 'CimCity' : 'PowerShell'} as administrator to see residents here.`,
     timeout: `This provider didn’t answer in ${LIVE ? LIVE.timeoutSec : 5} s. Retry, or restart with -TimeoutSec 15.`,
     skipped: 'This building isn’t read live: reading it is slow or has side effects.',

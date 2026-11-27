@@ -72,6 +72,7 @@ The token goes in the `X-CimCity-Key` header, never in the URL. Namespace names 
 - The names also choose the city, the same way an import does: `root\SMS` and everything under it (the site namespace `root\SMS\site_<code>`) is the **ConfigMgr** city, and every other namespace is the **Windows CIM** city. A host that lists both kinds fills both cities in one session; a city with no namespaces keeps its sample or import. Nothing else in the contract is specific to Configuration Manager: classes, counts, residents, events, and errors work the same in a site namespace.
 - `timeoutSec` and `maxInstances` echo the host's read timeout and resident limit, so the page can word its messages.
 - `countLanes` (optional) is how many `/api/count` requests the host answers at once: the page sends up to that many, and 1 when it is missing. The PowerShell host sent `countLanes: 3`; the desktop app doesn't send it.
+- `remote: true` and `transport` (`WinRM` or `DCOM`) are present when the desktop app shows another machine, opened at the [City Gate](#city-gate); `machine` is then the name the user typed. The class list says the same as on that machine itself: over WinRM a subclass of a system event class carries its parent's `Abstract` qualifier, marked ToSubclass, and the host doesn't count that one, so `a` is only for a class that declares it. That session has no `invoke` capability and answers `/api/unlock` and `/api/invoke` with `locked`, and `siteRole` is never `false` (the SMS Admins group is on that machine, so it isn't checked).
 - `siteRole` is present, and `false`, only when the session serves a site namespace and the account isn't in the local SMS Admins group (see **Starting a session**). The page then says on the ConfigMgr city that the account probably has no role. On every live ConfigMgr city the page says that it shows what the account's role, security scopes, and collections allow.
 
 ### `GET /api/classes?ns=`
@@ -220,6 +221,17 @@ The export's `perf` snapshot, read now: one read each of `Win32_PerfFormattedDat
 ```
 - The page asks only while **Traffic** is on: every 2 s, one request at a time, and never while the tab is hidden or **Pause** in the legend is pressed. It repaints only buildings whose tint changed, and the open building's residents in place.
 
+### `POST /api/connect?machine=` (desktop app only) <a href="#city-gate" id="city-gate"></a>
+
+The **City Gate**: the desktop app opens another Windows machine, or this PC again with an empty `machine`. It isn't a capability: only the desktop app has it, and the page shows the gate only there.
+
+- `machine` is a computer name or an IPv4 address (`^[A-Za-z0-9][A-Za-z0-9-]{0,62}(\.[A-Za-z0-9-]{1,63})*$`, at most 253 characters), else 400 `bad_param`. So is a second connect while one is under way.
+- Before it signs in anywhere, the app asks in its own Yes/No (No by default), naming the machine and the account; No answers 403 `declined`. A script in the page can send a name but can't answer the dialog.
+- It tries WinRM (WS-Man) first, then DCOM, each checked with one read of `root\cimv2:__SystemClass` (15 s). The first that answers serves the session; its sessions are kept for that machine until another is opened or the app closes.
+- If the machine refuses the account (WinRM's access denied, or DCOM's `0x8007052E`, a wrong user name or password), the app shows the Windows credential prompt and tries once more with what was typed there. The password goes from that prompt into the MI credential, in memory only: never through the page, a log or the disk. Cancelled or refused again: 403 `denied`.
+- Neither transport answers: 502 [`unreachable`](#unreachable), with what each answered.
+- 200 `{ "machine": "<name>" }`: the new machine is ready. The page then starts over with `/api/namespaces`, which the new host answers from its own probe. Every cache (classes, failed counts, key crashes, new namespaces, subscriptions) belongs to one machine's host and goes with it.
+
 ### The Services desk (capability `invoke`) <a href="#services-desk" id="services-desk"></a>
 
 The one way to change the machine: call a CIM method. Three routes, all with the same validation as the reads (`missing_param`, `bad_class`, `ns_not_allowed`, a parameter sent twice is `bad_param`). The desktop app offers them; a page shows methods read-only without the capability.
@@ -299,9 +311,10 @@ Each code, its status, and when it happens:
 - [timeout](#timeout), 504: the CIM operation timed out
 - [internal](#internal), 500: an unexpected exception in the host
 - [locked](#locked), 403: `/api/invoke` while the Services desk is locked, or an unlock the user didn't confirm
-- [declined](#declined), 403: the user said No to a call in the app's dialog
+- [declined](#declined), 403: the user said No to a call in the app's dialog, or to opening another machine
+- [unreachable](#unreachable), 502: the City Gate couldn't reach the machine over WinRM or DCOM
 
-CIM errors are mapped from `CimException.NativeErrorCode` (AccessDenied, InvalidNamespace, InvalidClass, NotFound) and the HRESULT in its `ErrorData` (`error_Code`), never from localized message text. An access-denied HRESULT, `0x80041003` (WBEM_E_ACCESS_DENIED) or `0x80070005` (E_ACCESSDENIED), is `denied` whatever the result says, so a provider that wraps its refusal in a generic failure still answers `denied`. A timeout is the code in the error (`0x80338029`, `0x800705B4`, or `0x00040004` WBEM_S_TIMEDOUT, the status a call returns when it reaches its limit with no answer) or a read that ran its full limit; both hosts answer `timeout` for it. `0x00040004` is what the SMS Provider crash looked like (see [skipped](#skipped), never read by key), and also what a 2 s background count of a big site class answers (`SMS_OSDeploymentKitWinPEOptionalComponent` on a ConfigMgr lab site), so the code alone doesn't mean a crash.
+CIM errors are mapped from `CimException.NativeErrorCode` (AccessDenied, InvalidNamespace, InvalidClass, NotFound) and the HRESULT in its `ErrorData` (`error_Code`), never from localized message text. An access-denied HRESULT, `0x80041003` (WBEM_E_ACCESS_DENIED) or `0x80070005` (E_ACCESSDENIED), or WinRM's `5` (ERROR_ACCESS_DENIED), is `denied` whatever the result says, so a provider that wraps its refusal in a generic failure still answers `denied`. A timeout is the code in the error (`0x80338029`, `0x800705B4`, or `0x00040004` WBEM_S_TIMEDOUT, the status a call returns when it reaches its limit with no answer) or a read that ran its full limit; both hosts answer `timeout` for it. `0x00040004` is what the SMS Provider crash looked like (see [skipped](#skipped), never read by key), and also what a 2 s background count of a big site class answers (`SMS_OSDeploymentKitWinPEOptionalComponent` on a ConfigMgr lab site), so the code alone doesn't mean a crash.
 
 ### declined <a href="#declined" id="declined"></a>
 
@@ -311,7 +324,7 @@ What to do: nothing. Call again and say Yes if you meant it.
 
 ### locked <a href="#locked" id="locked"></a>
 
-**403.** `/api/invoke` while the Services desk is locked, or `/api/unlock?on=1` when the user said No in the app's dialog. Nothing was called.
+**403.** `/api/invoke` while the Services desk is locked, or `/api/unlock?on=1` when the user said No in the app's dialog. On another machine (opened at the City Gate) both always answer `locked`: the desk only calls methods on this PC. Nothing was called.
 
 What to do: unlock the desk for this session (see [The Services desk](#services-desk)).
 
@@ -423,11 +436,17 @@ What to do: Retry. If it keeps failing, the provider is likely broken or busy; `
 
 ### timeout
 
-**504.** The provider didn't answer in time: 5 s for each read of instances or a count, 10 s for a class list.
+**504.** The provider didn't answer in time: 5 s for each read of instances or a count, 10 s for a class list (30 s on another machine opened at the City Gate).
 
 Each CIM read is also bounded by the host itself, in case a hung provider ignores the CIM timeout: The app gives up on a request 2 s after the sum of its reads' timeouts and cancels it: two reads for a count or a list of residents, three for one resident by key or a filtered list, and for Traffic five plus two for each site. An events request has 19 s: one class read, two tries to subscribe, the wait for events, and the read that tells `denied` from `failed`.
 
 What to do: Retry. Some providers are slow on first use and fast after. A count that timed out answers `timeout` for the rest of the session. Enter the building to read it again with the full timeout.
+
+### unreachable <a href="#unreachable" id="unreachable"></a>
+
+**502.** The City Gate couldn't open the machine: neither WinRM nor DCOM answered. When WinRM says the name can't be resolved (`0x803381B9`), `detail` says so. On a PC outside a domain WinRM opens only machines in its TrustedHosts list (`0x803380E4`, before the name is even looked up), and `detail` says how to add one. Otherwise it says what each transport answered, such as `0x80338126` (WinRM: no connection) or `0x800706BA` (DCOM: the RPC server is unavailable).
+
+What to do: check the name. On that machine, turn on WinRM (`winrm quickconfig`, as administrator), or allow **Windows Management Instrumentation (WMI-In)** in its firewall for DCOM.
 
 ### internal
 
@@ -456,6 +475,7 @@ The app runs as you, often elevated, and CIM data is sensitive: process command 
 - **No listener.** The app opens no port; the page and the app talk over WebView2 messages inside one process.
 - **One write path, locked by default.** `/api/invoke` answers only after the user unlocks the Services desk in the app's own dialog (not the page's), for that run of the app only. It calls one method the class declares, on a resident named by its keys, with only declared `In` parameters of declared types, and logs every call to `%LOCALAPPDATA%\CimCity\invoke.log`. Every call is confirmed by the host too: the app's own Yes/No, after its checks, naming exactly what it will call. A script in the page can send a request but can't answer either dialog, so nothing is called without the user's Yes.
 - **Read-only and allowlisted.** Read-only calls, namespaces limited to the startup allowlist (which grows only with a namespace the host itself sees created under `root`, plain names only, at most 20, never from a request), class names validated, no WQL from the client. The one filter (`prop`, `value`) is built by the app from a property the class has and a typed, escaped value.
+- **Another machine only on the user's Yes.** The City Gate signs in to a machine the page names only after the app's own Yes/No, so a script can't make the app authenticate somewhere. A password is typed only into the Windows credential prompt. On another machine the session is read-only: no Services desk.
 - **Command lines hidden.** The page shows `CommandLine` values as "Hidden (may contain secrets)" until you click Show.
 
 The HTTP form had more to defend: localhost-only binding, a per-session token in `X-CimCity-Key`, a `Host` check against DNS rebinding, no CORS headers, and no logging of the token. The page still implements the client side of it.

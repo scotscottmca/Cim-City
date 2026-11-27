@@ -83,7 +83,7 @@ dotnet publish desktop/CimCity.Desktop -c Release -r win-x64 -o out   # or win-a
 .\out\CimCity.Desktop.exe                  # .\out\selftest.cmd reads this machine headless: one line per check, exit 0/1
 ```
 
-`dotnet build` also works on macOS and Linux; the app only runs on Windows. The page is served from `https://cimcity.example/` (a WebView2 virtual host mapped to the `web` folder) and its live calls go over `chrome.webview.postMessage` to an in-process handler that answers the [live contract](docs/live-contract.md) with the shapes, skip list and error codes it describes. Read-only, this machine only.
+`dotnet build` also works on macOS and Linux; the app only runs on Windows. The page is served from `https://cimcity.example/` (a WebView2 virtual host mapped to the `web` folder) and its live calls go over `chrome.webview.postMessage` to an in-process handler that answers the [live contract](docs/live-contract.md) with the shapes, skip list and error codes it describes. Read-only; this machine, or another one opened at the City Gate over WinRM or DCOM.
 
 **Releases and signing.** `.github/workflows/desktop.yml` builds both zips on every PR, each on a runner of its own architecture (`windows-latest`, `windows-11-arm`) that runs the self-test on it. Pushing a `v*` tag also attaches both to a GitHub Release. The version is written once, in `<Version>` in `desktop/CimCity.Desktop/CimCity.Desktop.csproj`; a tag build takes the tag instead (`v1.1.0` gives 1.1.0). The app reports it as `hostVersion`, with the short commit after a `+` when GitHub Actions builds them (`1.0.0+abc1234`). A tag build Authenticode-signs the exe with `signtool` when these repository secrets exist; every other build is unsigned:
 
@@ -122,7 +122,7 @@ Sample instances can contain user names, serial numbers and paths, so review the
 
 ## Roadmap
 
-Tracked as [GitHub issues](../../issues): signed releases, remote machines, a Services desk for CIM methods, the ConfigMgr client side and more.
+Tracked as [GitHub issues](../../issues): signed releases, a Services desk for CIM methods, the ConfigMgr client side and more.
 
 ## License
 

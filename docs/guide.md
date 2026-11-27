@@ -137,7 +137,7 @@ A few things in a live Configuration Manager city are the way they are on purpos
 
 Live mode shows your own machine right now. The landmark buildings show real counts, and every building you enter gets its live residents. It runs in the desktop app, which is the same page in a Windows window, live from the start, with no script, browser, or token. The desktop app is in development and isn't released yet; for now you build it yourself (see the README). In a browser tab, use [the exporter](#export-your-machine) and load the file with **Data**.
 
-The app reads only the machine it runs on, read-only, through the Microsoft Management Infrastructure (MI) .NET API. It needs Windows 11 or Windows 10 with the Microsoft Edge WebView2 runtime, which is built into Windows 11, on x64 or ARM64: take `CimCity-win-arm64.zip` on an ARM PC (Settings > System > About > System type says "ARM-based processor") and `CimCity-win-x64.zip` on any other. It's self-contained, so you don't need to install .NET.
+The app reads the machine it runs on, or another one you open at the [City Gate](#city-gate), read-only, through the Microsoft Management Infrastructure (MI) .NET API. It needs Windows 11 or Windows 10 with the Microsoft Edge WebView2 runtime, which is built into Windows 11, on x64 or ARM64: take `CimCity-win-arm64.zip` on an ARM PC (Settings > System > About > System type says "ARM-based processor") and `CimCity-win-x64.zip` on any other. It's self-contained, so you don't need to install .NET.
 
 Start as a standard user. Buildings that need more rights say "Access denied", and running the app as administrator fills them in.
 
@@ -155,6 +155,12 @@ In a live site you can also do the following:
 Turn on **Traffic** to see live load: CPU, processes, disks, network, and memory, read about every 2 seconds. Busy buildings and their streets glow, and inside `Win32_Process` each process shows its CPU %. To stop reading, select **Pause** in the legend. Reading also stops while **Traffic** is off or the window is hidden.
 
 The app only reads, unless you unlock the Services desk (below). The page can call allowlisted routes and can't send its own queries. To follow an ID, the page sends a property name and a value, and the app builds the filter. For the routes and their error codes, see the [CimCity live contract](live-contract.md).
+
+### Open another machine at the City Gate <a href="#city-gate" id="city-gate"></a>
+
+To see another Windows machine live, open **Data**, type its name or IP address under **City Gate: open another machine**, and then select **Open**. CimCity asks first, in its own dialog, and then signs in to it as you, over WinRM, or over DCOM if WinRM doesn't answer. If that machine refuses your account, Windows asks for another one: type an account that's an administrator there. The password goes to Windows only, never to the page, and isn't saved. The last 8 names you opened are offered as you type. Select **This PC** to come back.
+
+Another machine is read-only: the Services desk stays on this PC. The machine needs WinRM turned on (`winrm quickconfig`, as administrator) or the firewall rule **Windows Management Instrumentation (WMI-In)** allowed. If it can't be reached, CimCity says which transport answered what.
 
 ### Call a method at the Services desk <a href="#services-desk" id="services-desk"></a>
 

@@ -134,6 +134,16 @@ ${seen || 'no CimCity or WebView2 process'}`);
   await sleep(2000);
   check('a navigation off cimcity.example is cancelled', (await ev('location.href')).startsWith('https://cimcity.example/'));
 
+  // The City Gate (#4): a name the host refuses answers in the gate, before any dialog; This PC swaps in a new host for
+  // this machine, with no dialog, and the city goes live again. Another machine asks in a native Yes/No: not driven here.
+  await click('#tData');
+  check('the City Gate shows in the Data dialog', await until(`document.querySelector('#gate')?.checkVisibility()`, 5000));
+  await ev(`document.querySelector('#gateName').value = 'not a name'`);
+  await click('#gateOpen');
+  check('the City Gate refuses a bad name', await until(`document.querySelector('#gateMsg').textContent.includes('computer name')`, 5000), await ev(`document.querySelector('#gateMsg').textContent`));
+  await click('#gateHome');
+  check('This PC reopens the city live', await until(`!document.querySelector('#dataDlg').open && document.querySelector('#sourceText').textContent.startsWith('Live: ')`), await ev(`document.querySelector('#sourceText').textContent`));
+
   if (site) {
     await ev('__resetHeights()');
     await click('a[data-tab=configmgr]');
