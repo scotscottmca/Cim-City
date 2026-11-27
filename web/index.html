@@ -3394,7 +3394,7 @@ const TABS = {
       <p><a href="https://cimcity.app/docs/#export-your-machine" style="color:var(--link)">Export your machine</a> · <a href="https://cimcity.app/docs/#live-mode" style="color:var(--link)">Run live mode</a></p>` },
     how: ['<b>Town</b> = a namespace, such as Downtown (root\\cimv2). Roads join the towns; zoomed out, each town has a numbered board, listed below.',
       '<b>Neighborhood</b> = part of a big town: its classes grouped by name, such as Network Docks (MSNdis_*) or the Radio Tower Quarter (event classes).',
-      '<b>Street / block</b> = a base class. Every building on CIM_LogicalDevice Ave. is built on CIM_LogicalDevice.',
+      '<b>Street / block</b> = a base class. Every building on CIM_LogicalDevice Ave. is built on CIM_LogicalDevice. A town with little inheritance, such as root\\wmi, gathers its small class families into <b>closes</b>: cul-de-sacs off a curving street, each named after its classes.',
       '<b>Building</b> = a class. Height shows how many residents live there.',
       '<b>Rooms / residents</b> = instances: the real CPU, disk or process. Enter a building to meet them.',
       '<b>Underground</b> = association classes, drawn as subway lines between buildings.',
