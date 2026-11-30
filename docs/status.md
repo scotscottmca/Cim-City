@@ -1,25 +1,32 @@
 ---
-description: "Where CimCity stands as of November 27, 2026: what's shipped, what's open, and the recommended next steps."
+description: "Where CimCity stands as of November 30, 2026: what's shipped, what's open, and the recommended next steps."
 ---
 
 # Project status
 
-**November 27, 2026.** This repository started fresh on November 24 from the archive repository's main. The archive keeps the full history, the old issue numbers (#1 to #184) and the long status notes with every measurement.
+**November 30, 2026.** This repository started fresh on November 24 from the archive repository's main. The archive keeps the full history, the old issue numbers (#1 to #184) and the long status notes with every measurement.
 
 **The owner's rule for now:** no performance or device testing until feature work is done. Functional suites (smoke, live, zoom, a11y, story) still run on every PR.
 
 ## Shipped
 
+November 27 to 30:
+- **#54, #57, #65** (issue #48, closed): towns are city blocks, not rows of dead-end streets. A flat namespace gets through rows, towns get blocks with crossings, and closes cluster in pockets off a collector street with wide bends.
+- **#66** (issue #48): the site's screenshots and the map legend show the blocks, closes and wide bends.
+- **#52** (issue #49, closed): the client notification control shows on device residents only.
+- **#63:** the site credits Kenney in the footer and the terms.
+- **#47:** a Markdown-only PR reports both required desktop checks. **#67:** Claude browses with the built-in browser; the Learn and context7 MCP servers are added.
+
 November 26 and 27:
 - **#45** (issue #4, closed): the City Gate in the Data dialog opens another machine by name over WinRM, falling back to DCOM. Windows sign-in first, the Windows credential box on a refusal, no passwords stored, eight recent names, and plain errors for a wrong name, TrustedHosts, WinRM off and access denied. Remote cities are read-only; the Services desk stays on this PC.
-- **#44** (issue #17): CI builds, self-tests and releases a win-arm64 zip on an arm64 runner.
+- **#44** (issue #17, closed): CI builds, self-tests and releases a win-arm64 zip on an arm64 runner.
 
 November 25:
 - **#27** (issue #14): day and night can follow the clock, 07:00 to 19:00, beside fixed Day and Night. Night stays the default.
 - **#28** (issue #7): city services. Police = access denied, healthcare = failed reads, public transport = transit lines, garbage = deleted classes. A panel lists them; with Life on, vehicles drive out.
 - **#29** (issue #19): CPU as the sky (clear, cloud, smog, storm) and memory as a water tower in the Traffic legend. `/api/traffic` gains memory `used` and `total`.
 - **#30** (issue #13): hills, a river, bridges, a rail line and roads around towns in the way, all seeded from names.
-- **#32** (issue #15): the client's `root\ccm` namespaces as towns in the Windows CIM tab, with rides to their site objects when the ConfigMgr city is loaded.
+- **#32** (issue #15, closed): the client's `root\ccm` namespaces as towns in the Windows CIM tab, with rides to their site objects when the ConfigMgr city is loaded.
 - **#33** (issues #5 and #16, with #34): the Services desk. A session unlock and a native Yes/No box before every call, enforced by the host and logged to `invoke.log`. In ConfigMgr namespaces only four methods can be called: `RequestRefresh`, a one-device client notification (types 8 to 12), and two `CCM_ClientUtilities` methods.
 - **#38, #42** (issue #13): a town added live keeps off the river and hills, its roads get bridges, and the river at night zoomed far out no longer reads as a road.
 - **#39** (issue #19): the weather text is in the side panel too, and the exporter writes memory `used` and `total`.
@@ -32,29 +39,51 @@ The machine this is developed on is a ConfigMgr site server with the client inst
 
 ## Recommended next steps
 
-1. **The owner's real-site checks for #16:** RequestRefresh on a test collection, a machine-policy notification to a test device, `DetermineIfRebootPending` locally, a No, and a refused type 17. The list is on the issue.
-2. **A real ride for #15:** deploy one application or update to the lab client and follow it to the site.
-3. **Close #17** once the owner is happy with the arm64 zip from #44.
-4. **Then the performance phase:** #8, #9, #10, and the performance boxes left on #13, #14 and #19.
+The owner bought the Kenney All-in-1 pack on November 27 (CC0, 59 3D kits). Most of the new map issues bake from it, so the bake comes first.
+
+1. **Bake from the pack (#64):** a `KENNEY_PACK=<zip>` option in `tools/art/bake.mjs`, which today only downloads six pinned kits. CI doesn't bake, so nothing changes there.
+2. **Trees (#59), then grass (#60):** one shared Nature Kit bake. #60 needs a render of each option (tiled grass or scattered props) before picking.
+3. **River, coast and bridges (#58):** the same kit, on the road lattice the river already follows.
+4. **Industrial variety (#62):** a wider `artFor` pool and the 17 Industrial models not baked yet.
+5. **Always-on traffic (#61):** cars between linked classes, congestion on busy links, and no Traffic toggle. Associations and references only, unless the owner adds base-class links.
+6. **Search shows the building first (#55):** small and independent of the art work, so it fits anywhere.
+7. **Polish in the gaps:** the app icon (#56), methods as buttons (#51), themed host dialogs (#50).
+8. **Then the performance phase:** #8, #9, #10, and the performance boxes left on #7, #13, #14 and #19.
+
+**Waiting on the owner:**
+- **#16 and #5:** the REMOTEUI visit in the week of November 30, to fix the client (inactive since July) and tick the client-side box.
+- **#53:** a way into DevTools; the remote-debugging port on the issue needs no keys.
+- **#6:** the signing choice (Azure Trusted Signing or a Key Vault signer) and its secrets.
+- **#61:** whether base-class links count as traffic.
+- **#64:** the rail line (Train Kit) and the port (Watercraft Pack) have no issues of their own yet.
 
 ## Open issues
 
 | # | Priority | Issue | Left |
 |---|---|---|---|
-| #6 | P3 | Desktop: packaging and signing | The signing secrets. |
+| #55 | P2 | Search: building first, then directions | All of it; small. |
+| #58 | P2 | Map: river and coast from water tiles | After the Nature Kit bake. |
+| #59 | P2 | Map: proper tree sprites | The first use of the Nature Kit bake. |
+| #61 | P2 | Map: always-on traffic and congestion | All of it; the largest. The owner's call on base-class links. |
+| #62 | P2 | Map: the whole Industrial kit | A wider model pool and the unbaked models. |
+| #64 | P2 | Art: the Kenney All-in-1 pack across the map | The bake option first; rail and port not filed yet. |
+| #6 | P3 | Desktop: packaging and signing | The signing choice and secrets. |
 | #8 | P3 | Map: rendering slow with hundreds of buildings | Performance phase. |
-| #9 | P3 | WMI provider host grows to 1 GiB | Performance phase: read the watcher's CSV. |
+| #9 | P3 | WMI provider host grows to 1 GiB (bug) | Performance phase: read the watcher's CSV. |
 | #10 | P3 | Live city from WMI events | Performance phase: the `WmiPrvSE` budget. |
-| #5 | P4 | Services desk | The owner's call on a test instance. |
+| #50 | P3 | Desktop: themed confirmation dialogs | All of it; the dialogs stay host-owned. |
+| #51 | P3 | Services desk: methods as buttons | All of it. |
+| #56 | P3 | Desktop: the app icon | All of it; the `.ico` already exists. |
+| #60 | P3 | Map: textured grass ground | A render of each option, then pick. |
+| #5 | P4 | Services desk | The owner's call on a test instance, at the REMOTEUI visit. |
 | #7 | P4 | City services | Performance only. |
-| #13 | P4 | Region terrain | Performance only. |
-| #14 | P4 | Day/night cycle | Performance only. |
-| #15 | P4 | ConfigMgr phase 2: client side | A real ride; policy as administrator. |
-| #16 | P4 | ConfigMgr phase 3: actions | The owner's real-site checks. |
-| #19 | P4 | CPU and memory in the city | Performance only. |
 | #11 | P4 | ConfigMgr grouping reviewed by an expert | Needs an expert. |
 | #12 | P4 | ConfigMgr live on a large site | Needs a larger lab. |
-| #17 | P4 | Desktop: win-arm64 zip | Built by #44; the owner's close. |
-| #24 | P4 | Housekeeping after the test rounds | Lab logs, archive branches, Mac worktree. |
+| #13 | P4 | Region terrain | Performance only. |
+| #14 | P4 | Day/night cycle | Performance only. |
+| #16 | P4 | ConfigMgr phase 3: actions | The client-side box, at the REMOTEUI visit. |
+| #19 | P4 | CPU and memory in the city | Performance only. |
+| #24 | P4 | Housekeeping after the test rounds | The second test machine and the Mac. |
+| #53 | P4 | Services desk: hand-made request checks | A way into DevTools. |
 
-15 open. Closed since the move: #4 (remote machines), #18 (OpenStreetMap investigation, not planned).
+24 open. Closed since the move: #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).
