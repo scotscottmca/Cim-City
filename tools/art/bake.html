@@ -14,10 +14,9 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 // at elevation 30 degrees from +i +j gives that 2:1 view: a tile's side spans 20 map units across, a tile of height 24.49 up.
 // S sprite pixels per map unit, so a sprite drawn at 1/S its size lands on the map's own scale.
 const S = 3, K = 20 * S / Math.SQRT1_2, UP = K * Math.cos(Math.PI / 6) / S;   // UP: map units per tile of height (24.49)
-const KIT = { com: 'kits/kenney_city-kit-commercial_2.1', sub: 'kits/kenney_city-kit-suburban_2.0', ind: 'kits/kenney_city-kit-industrial_2.0',
-  road: 'kits/kenney_city-kit-roads_2.2', car: 'kits/kenney_car-kit_3.1', ppl: 'kits/kenney_mini-characters_2.0' };
+// A kit is kits/<name>: its .glb models and their Textures, as bake.mjs unpacks them from Kenney's zips (com, sub, ind, road, car, ppl, nat).
 const loader = new GLTFLoader(), cache = new Map();
-const load = (kit, name) => { const k = kit + name; if (!cache.has(k)) cache.set(k, loader.loadAsync(`${KIT[kit]}/Models/GLB format/${name}.glb`).then(g => g.scene)); return cache.get(k); };
+const load = (kit, name) => { const k = kit + name; if (!cache.has(k)) cache.set(k, loader.loadAsync(`kits/${kit}/${name}.glb`).then(g => g.scene)); return cache.get(k); };
 const img = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
 
 // Palettes. Kenney colours each kit from one colormap: walls are the grey and white cells, glass the blue ones. A zone repaints
@@ -27,7 +26,7 @@ const GLASS = { com: [[256, 128, 128, 128]], sub: [[320, 128, 64, 128]], ind: [[
 const pals = new Map();
 async function palette(kit, zone, glow) {
   const key = kit + zone + glow; if (pals.has(key)) return pals.get(key);
-  const base = await img(`${KIT[kit]}/Models/GLB format/Textures/colormap.png`), c = document.createElement('canvas'); c.width = base.width; c.height = base.height;
+  const base = await img(`kits/${kit}/Textures/colormap.png`), c = document.createElement('canvas'); c.width = base.width; c.height = base.height;
   const x = c.getContext('2d'); x.drawImage(base, 0, 0); const f = base.width / 512;
   if (zone) for (const [a, b, w, h] of WALLS) { const g = x.createLinearGradient(0, b * f, 0, (b + h) * f); g.addColorStop(0, new THREE.Color(zone).lerp(new THREE.Color('#fff'), .45).getStyle()); g.addColorStop(1, zone); x.fillStyle = g; x.fillRect(a * f, b * f, w * f, h * f); }
   if (glow) { x.fillStyle = '#000'; x.fillRect(0, 0, c.width, c.height); for (const [a, b, w, h] of GLASS[kit] || []) { x.fillStyle = '#FFC870'; x.fillRect(a * f, b * f, w * f, h * f); } }
@@ -61,6 +60,7 @@ async function model(kit, name, { fit = 0, s = 1, h = 0, rot = 0, zone = '', nig
   const k = h ? h / sz.y : fit ? fit / Math.max(sz.x, sz.z) : s;
   m.scale.setScalar(k);
   const map = zone ? await palette(kit, zone, false) : null, glow = night && GLASS[kit] ? await palette(kit, '', true) : null;
+  if (kit === 'nat') m.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.metalness = 0; if (LEAF[o.material.name]) o.material.color.set(LEAF[o.material.name]); } });   // the kit's materials are all metal, which renders near black
   m.traverse(o => { if (!o.isMesh) return; o.castShadow = o.receiveShadow = true; if (map || glow) { o.material = o.material.clone(); if (map) o.material.map = map; if (glow) { o.material.emissive = new THREE.Color('#fff'); o.material.emissiveMap = glow; o.material.emissiveIntensity = .9; } } });
   const b2 = new THREE.Box3().setFromObject(m, true), c = b2.getCenter(new THREE.Vector3());
   m.position.set(-c.x, -b2.min.y, -c.z);
@@ -91,11 +91,24 @@ function pack(items) {
 const COM = [...'abcdefghijklmn'].map(x => 'building-' + x).concat([...'abcde'].map(x => 'building-skyscraper-' + x));
 const SUB = [...'abcdefghijklmnopqrstu'].map(x => 'building-type-' + x);
 const IND = [...'abcdefghijklmnopqrst'].map(x => 'building-' + x);
+// The Industrial kit's other models, at the buildings' scale (a building is about two units wide, so half a tile a unit): what stands in an estate's yards.
+const INDP = ['chimney-basic', 'chimney-large', 'chimney-medium', 'chimney-small', 'detail-tank-large', 'detail-tank', 'shipping-container-a', 'shipping-container-b', 'shipping-container-c',
+  'solar-panel-flat', 'solar-panel-landscape-group', 'solar-panel-landscape', 'solar-panel-portrait-group', 'solar-panel-portrait', 'water-tower', 'windmill-low', 'windmill'];
 // Walls by zone (ZONES and PAL in web/index.html): CIM grey, Win32 brick and sand, MSFT blue, vendor teal, SMS violet, inventory pink.
 const ZONE = { core: '#A7AEB8', win: '#C9705A', win2: '#E8B77D', msft: '#86AEDD', vend: '#7FB7A9', sms: '#9B7BD6', inv: '#D9608F' };
 // Vehicles: [model, length in tiles]. Heading 0..3 is +i, +j, -i, -j; the kit's cars face +Z (j).
 const VEH = { crew: ['truck-flat', .62], van: ['delivery', .6], sedan: ['sedan', .5], taxi: ['taxi', .5], police: ['police', .52], ambulance: ['ambulance', .62], garbage: ['garbage-truck', .7], suv: ['suv', .52] };
 const ROT = [Math.PI / 2, 0, -Math.PI / 2, Math.PI];
+// The Nature Kit, all at one scale (NAT_S of a tile a model unit) so a pine stays taller than an oak: trees for towns and parks,
+// pines for the woods, bushes for the shrubs, and the small things scattered over open ground. The kit has no colormap: its
+// materials carry their own colours.
+// Its mint leaves and grass repainted in the map's own greens (the trees the map drew before), as a zone repaints the city kit's walls.
+const LEAF = { leafsGreen: '#4F9440', leafsDark: '#2F6E3A', grass: '#5FA047', woodBark: '#7A5433', woodBarkDark: '#5E4028' };
+const NAT_S = .58, NAT = ['tree_default', 'tree_oak', 'tree_fat', 'tree_detailed', 'tree_tall', 'tree_simple', 'tree_cone', 'tree_pineRoundA', 'tree_pineRoundC', 'tree_pineTallA', 'tree_pineDefaultA', 'tree_pineSmallA',
+  'plant_bush', 'plant_bushLarge', 'plant_bushDetailed'];
+// The ground's small things half as big again, so a flower still reads at mid zoom.
+const PROP_S = .88, PROPS = ['grass', 'grass_large', 'grass_leafs', 'flower_redA', 'flower_yellowA', 'flower_purpleA', 'flower_redC', 'flower_yellowC', 'flower_purpleC',
+  'rock_smallA', 'rock_smallC', 'rock_smallFlatA', 'stone_smallB', 'mushroom_redGroup', 'mushroom_tanGroup', 'stump_round', 'log'];
 const PPL = ['character-female-a', 'character-female-b', 'character-male-a', 'character-male-c', 'character-female-d', 'character-male-e', 'character-worker'];
 
 const out = {}, add = (sheet, entry) => (out[sheet] = out[sheet] || []).push(entry);
@@ -110,8 +123,11 @@ for (const night of [false, true]) {
   if (go('city')) for (const [z, col] of Object.entries(ZONE)) for (const n of COM) { const { m, height } = await model('com', n, { fit: 1, zone: col, night }); await one(`city-${z}-${T}`, n, [m], night, height * UP); }
   if (go('sub')) for (const n of SUB) { const { m, height } = await model('sub', n, { fit: 1, night }); await one(`sub-${T}`, n, [m], night, height * UP); }
   if (go('ind')) for (const n of IND) { const { m, height } = await model('ind', n, { fit: 1, night }); await one(`ind-${T}`, n, [m], night, height * UP); }
+  if (go('ind')) for (const n of INDP) { const { m, height } = await model('ind', n, { s: .5, night }); await one(`indp-${T}`, n, [m], night, height * UP); }
   if (go('veh')) for (const [k, [n, len]] of Object.entries(VEH)) for (let dir = 0; dir < 4; dir++) { const { m } = await model('car', n, { fit: len, rot: ROT[dir], night }); await one(`veh-${T}`, `${k}-${dir}`, [m], night, 0); }
   if (go('ppl')) for (const n of PPL) for (let dir = 0; dir < 4; dir++) { const { m } = await model('ppl', n, { h: .2, rot: ROT[dir], night }); await one(`ppl-${T}`, `${n.replace('character-', '')}-${dir}`, [m], night, 0); }
+  if (go('nat')) for (const n of NAT) { const { m, height } = await model('nat', n, { s: NAT_S, night }); await one(`nat-${T}`, n, [m], night, height * UP); }
+  if (go('nat')) for (const n of PROPS) { const { m, height } = await model('nat', n, { s: PROP_S, night }); await one(`nat-${T}`, n, [m], night, height * UP); }
   if (go('site')) { for (let k = 1; k <= 6; k++) await one(`site-${T}`, `lot-${k}`, await lotSite(k, night), night, 0); await one(`site-${T}`, 'yard', await yard(night), night, 0); }
 }
 window.BAKE = Object.fromEntries(Object.entries(out).map(([k, v]) => [k, pack(v)]));

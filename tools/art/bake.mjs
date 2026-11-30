@@ -1,42 +1,56 @@
-// Bakes the map's art from Kenney's CC0 kits: node tools/art/bake.mjs [--only=city,sub,ind,veh,ppl,site]
+// Bakes the map's art from Kenney's CC0 kits: node tools/art/bake.mjs [--only=city,sub,ind,veh,ppl,nat,site]
 //
-// Node 22 or later, nothing to install; Edge (or EDGE=<path to a Chromium>) renders. The kits are downloaded once from
-// OpenGameArt (kenney.nl refuses scripted downloads) into tools/art/kits, which git ignores. bake.html renders every model
-// at the map's own projection and light, day and night, and packs the sprites into sheets. They are written to web/brand/art:
-// <sheet>.png and art.json, { sheet: { sprite: [x, y, w, h, anchor x, anchor y, height in map units] } }. Commit those.
+// Node 22 or later, nothing to install; Edge (or EDGE=<path to a Chromium>) renders. The kits come from the owner's own zips
+// from kenney.nl, never a download: KENNEY_PACK=<path to Kenney Game Assets All-in-1 3.8.0.zip>, and KENNEY_MINI=<path to
+// kenney_mini-characters.zip> (2.0, newer than the pack's). Set them the first time, and whenever a kit is added. Each kit's
+// models and licence are unpacked once into tools/art/kits, which git ignores.
+// bake.html renders every model at the map's own projection and light, day and night, and packs the sprites into sheets. They
+// are written to web/brand/art: <sheet>.png and art.json, { sheet: { sprite: [x, y, w, h, anchor x, anchor y, height in map
+// units] } }. Commit those: the site and the app ship the sheets, so neither a build nor the exe ever needs the zip.
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url)), KITS = join(HERE, 'kits'), OUT = join(HERE, '..', '..', 'web', 'brand', 'art');
-// SHA-256 of each zip as downloaded on November 24, 2026: a changed file stops the bake before it is unpacked.
+// The owner's zips: the variable that holds each one's path, and its SHA-256. Another file, or another version, stops the
+// bake before it is unpacked.
+const ZIPS = {
+  pack: ['KENNEY_PACK', 'Kenney Game Assets All-in-1 3.8.0.zip', 'aec764a38d445362d0423226fcfe3e2373954e69a709891077e14f35be3f9997'],
+  // Mini Characters 2.0 by itself: the pack has 1.0, without character-worker. Drop this once the pack carries 2.0.
+  mini: ['KENNEY_MINI', 'kenney_mini-characters.zip (2.0)', 'add348e98ab9e23d9973c4740ef2c5cceb229c742106aca2d56b30a8f1241bb7'],
+};
+// The kits the map draws from. Folder in tools/art/kits (bake.html's name for the kit): [zip, the kit's folder in it, the
+// folder of .glb models under its Models]. A kit to add goes here, then in bake.html.
 const PACKS = {
-  'kenney_city-kit-commercial_2.1': 'f8b09b081c2bb88bcc126e2dec1cb40fd0dad7e7e591b6c26aaefe96fb35276b',
-  'kenney_city-kit-suburban_2.0': '5869c35cf30b1c87bdb2d197b6d325eebadd2ef08ea27f04797e8e08d77a9a39',
-  'kenney_city-kit-industrial_2.0': '5b381164e5760f3830a2dbee43b972deee38b2a695d091b56e238ab2910c96d2',
-  'kenney_city-kit-roads_2.2': '374a4552115cbd11b4ec5c930ee31a533562dc78a09af249a655d03f7ea3b959',
-  'kenney_car-kit_3.1': 'fac7dacac5c7874348cf19729af3ef205f3d366493edaf0a827d93f4fdf3d0c4',
-  'kenney_mini-characters_2.0': 'add348e98ab9e23d9973c4740ef2c5cceb229c742106aca2d56b30a8f1241bb7',
+  com: ['pack', '3D assets/City Kit - Commercial/', 'GLB format'], sub: ['pack', '3D assets/City Kit - Suburban/', 'GLB format'],
+  ind: ['pack', '3D assets/City Kit - Industrial/', 'GLB format'], road: ['pack', '3D assets/City Kit - Roads/', 'GLB format'],
+  car: ['pack', '3D assets/Car Kit/', 'GLB format'], ppl: ['mini', '', 'GLB format'],
+  nat: ['pack', '3D assets/Nature Kit/', 'GLTF format'],   // trees, grass and water (#59, #60, #58); its .glb files are in "GLTF format"
 };
 const ONLY = (process.argv.find(a => a.startsWith('--only=')) || '').slice(7);
 const nap = ms => new Promise(r => setTimeout(r, ms));
 
 mkdirSync(KITS, { recursive: true });
-for (const [p, sha] of Object.entries(PACKS)) {
-  if (existsSync(join(KITS, p))) continue;
-  const zip = join(KITS, p + '.zip'), res = await fetch(`https://opengameart.org/sites/default/files/${p}.zip`);
-  if (!res.ok) throw new Error(`${p}: HTTP ${res.status}`);
-  const buf = Buffer.from(await res.arrayBuffer()), got = createHash('sha256').update(buf).digest('hex');
-  if (got !== sha) throw new Error(`${p}: SHA-256 ${got}, expected ${sha}`);
-  writeFileSync(zip, buf);
-  mkdirSync(join(KITS, p));
-  execFileSync('tar', ['-xf', zip, '-C', join(KITS, p)]);   // bsdtar (Windows 10+, macOS) reads zip
-  if (!/CC0/.test(readFileSync(join(KITS, p, 'License.txt'), 'utf8'))) throw new Error(`${p}: not CC0`);
-  console.log('kit', p);
+const need = Object.keys(PACKS).filter(k => !existsSync(join(KITS, k)));
+// Windows' own bsdtar reads zip, as macOS's tar does; a bare "tar" from Git Bash is GNU tar, which doesn't.
+const TAR = process.platform === 'win32' ? join(process.env.SystemRoot || 'C:/Windows', 'System32', 'tar.exe') : 'tar';
+for (const z of new Set(need.map(k => PACKS[k][0]))) {
+  const [env, name, sha] = ZIPS[z], zip = process.env[env], kits = need.filter(k => PACKS[k][0] === z);
+  if (!zip || !existsSync(zip)) throw new Error(`Not unpacked yet: ${kits.join(', ')}. Set ${env} to the path of ${name}.`);
+  const hash = createHash('sha256'); for await (const part of createReadStream(zip)) hash.update(part);
+  const got = hash.digest('hex'); if (got !== sha) throw new Error(`${zip}: SHA-256 ${got}, expected ${sha} (${name})`);
+  for (const k of kits) {
+    const [, dir, models] = PACKS[k], up = dir.split('/').length - 1, to = join(KITS, k), part = to + '.part';   // unpacked beside, then renamed: a stopped run leaves no half kit
+    rmSync(part, { recursive: true, force: true }); mkdirSync(part);
+    execFileSync(TAR, ['-xf', zip, '-C', part, `--strip-components=${up + 2}`, `${dir}Models/${models}`]);   // the models and their Textures only
+    execFileSync(TAR, ['-xf', zip, '-C', part, `--strip-components=${up}`, `${dir}License.txt`]);
+    if (!/CC0/.test(readFileSync(join(part, 'License.txt'), 'utf8'))) throw new Error(`${k}: not CC0`);
+    renameSync(part, to); console.log('kit', k, 'from', name);
+  }
 }
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.glb': 'model/gltf-binary' };
@@ -45,6 +59,7 @@ const server = createServer((q, r) => {
   if (!f.startsWith(HERE) || !existsSync(f)) { r.writeHead(404); return r.end(); }
   r.writeHead(200, { 'content-type': TYPES[extname(f)] || 'application/octet-stream' }); r.end(readFileSync(f));
 }).listen(0, '127.0.0.1');   // this machine only: the page and the kits are for the local Edge, not the network
+if (!server.listening) await new Promise(r => server.once('listening', r));   // the port is known once it listens
 const port = server.address().port;
 
 const EDGE = process.env.EDGE || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', DBG = 9340;
