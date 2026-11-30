@@ -1535,7 +1535,8 @@ function fillDistrict(m, d) {
     const rs = d.segs.map((g, sg) => { const row = { d, sg, axis: g.axis, i0: d.i0 + g.i0, j0: d.j0 + g.j0, i1: d.i0 + g.i1, j1: d.j0 + g.j1, s: null, close: g.close || null, kind: g.kind, head: g.head, ave: g.ave, fixed: g.fixed, hot: false };
       m.rows.push(row); if (g.axis === 'h' && !g.ave && !g.i0) m.cross.push({ i: aveC(d).w, j: row.j0, d, mouth: true, row }); return row; });
     const who = new Map([...d.lots].map(([c, l]) => [l, c]));
-    const park = (i, j) => { const h = hsh(d.ns.name + i + ',' + j); m.trees.push({ park: [i, j] }, { i: i + .55, j: j + .6, s: h }, { i: i + 1.45, j: j + .8, s: h >>> 3 }, { i: i + .9, j: j + 1.5, s: h >>> 6 }); };
+    const park = (i, j) => { const h = hsh(d.ns.name + i + ',' + j); const y = d.kind === 'industrial' || d.kind === 'port';   // there, a yard: a tank or a tower, something small, and one tree
+      m.trees.push({ park: [i, j] }, { i: i + .6, j: j + .65, s: h, ...(y && { ind: 1 }) }, { i: i + 1.45, j: j + .8, s: h >>> 3, ...(y && { ind: 2 }) }, { i: i + .9, j: j + 1.5, s: h >>> 6 }); };
     for (const f of d.faces) {
       if (f.kind === 'house') rs[f.sg].s = rs[f.sg].s || f.s;
       // One name a class street, on its first face, centred on it; a long name gets smaller type (down to 6 px from 8.5), then wraps.
@@ -1686,8 +1687,29 @@ function buildModel(data) {
   // Town parks: the plate left over between the ring road and the streets round its estates.
   for (const T of towns) for (let k = 0; k < T.w * T.d / 5; k++) {
     const i = T.i0 + rnd() * T.w, j = T.j0 + rnd() * T.d;
-    if (near(i, j, [T.i0, T.j0, T.i1, T.j1], -RING - .4) && !T.estates.some(d => near(i, j, [d.i0, d.j0, d.i1, d.j1], AVE + .4))) m.trees.push({ i, j, s: k, wild: true });
+    if (near(i, j, [T.i0, T.j0, T.i1, T.j1], -RING - .4) && !T.estates.some(d => near(i, j, [d.i0, d.j0, d.i1, d.j1], AVE + .4))) m.trees.push({ i, j, s: k, wild: true, town: true });
   }
+  // The ground's small things (Nature Kit: PROPS, drawn by paint from the nat sheet), seeded apart from the woods so those stay
+  // where they were. Open country: tufts everywhere, flowers in meadows (a smooth noise), a few rocks, and stumps, logs and
+  // mushrooms where the woods are. A town's park and every park lot: flowers and tufts. Off roads, water, the beach and lots.
+  let ps = (h ^ 0x5EED5) >>> 0 || 54321;
+  const pr = () => (ps = (ps * 1103515245 + 12345) >>> 0) / 4294967296, pick = l => l[Math.floor(pr() * l.length)];
+  const TUFT = [0, 1, 2, 0, 1], FLOWER = [3, 4, 5, 6, 7, 8], ROCK = [9, 10, 11, 12], WOODY = [13, 14, 15, 16];
+  const prop = (i, j, n) => { const [x, y] = P(i, j); m.props.push({ i, j, n, x, y }); };
+  m.props = [];
+  for (let t = Math.round((m.wi + m.wj) * 60); t > 0; t--) {
+    const i = -18 + pr() * (m.wi + 36), j = -18 + pr() * (m.wj + 18), u = pr();
+    const meadow = Math.sin(i * .13 + ph[1]) + Math.sin(j * .1 + ph[2]) + Math.sin((i - j) * .07 + ph[0]) > .55, wood = Math.sin(i * .09 + ph[0]) + Math.sin(j * .11 + ph[1]) + Math.sin((i + j) * .05 + ph[2]) >= .6;
+    const l = meadow ? (u < .6 ? FLOWER : TUFT) : u < .03 ? ROCK : wood && u < .09 ? WOODY : u < .45 ? TUFT : null;
+    if (!l) continue;   // most throws place nothing: the costly look at towns and roads comes after
+    if (j > m.coast(i) - 2.2 || m.wet.has(ckey(Math.floor(i / 2) * 2, Math.floor(j / 2) * 2)) || [...towns, m.yard, m.rank].some(T => near(i, j, [T.i0, T.j0, T.i1, T.j1], .6)) || [...m.roads, m.yardRoad, m.rank.road].some(r => r.strips.some(s => near(i, j, s, .4)))) continue;
+    prop(i, j, pick(l));
+  }
+  for (const T of towns) for (let k = 0; k < T.w * T.d / 3; k++) {
+    const i = T.i0 + pr() * T.w, j = T.j0 + pr() * T.d, u = pr();
+    if (near(i, j, [T.i0, T.j0, T.i1, T.j1], -RING - .3) && !T.estates.some(d => near(i, j, [d.i0, d.j0, d.i1, d.j1], AVE + .3))) prop(i, j, pick(u < .6 ? FLOWER : TUFT));
+  }
+  for (const t of m.trees) if (t.park) for (let k = 0; k < 4; k++) prop(t.park[0] + .25 + pr() * 1.5, t.park[1] + .25 + pr() * 1.5, pick(k < 3 ? FLOWER : TUFT));
   return m;
 }
 
@@ -1875,6 +1897,8 @@ function roadPaint(net) {
   }
   return out;
 }
+// A tree, shrub, lamp or yard prop as a painted item: its place and a box that holds its sprite and shadow.
+const treeItem = t => { const [x, y] = P(t.i, t.j); return { k: t.i + t.j, t, x, y, bb: t.ind ? [x - 24, y - 38, x + 28, y + 10] : [x - 12, y - 28, x + 18, y + 6] }; };
 function renderWorld() {
   TM = THEME_MAP[document.body.classList.contains('dark') ? 'dark' : 'light'];
   // The other theme's building sheets go, so only one theme's are held decoded (about 30 MB, not 60); Life's are small and stay.
@@ -1883,10 +1907,23 @@ function renderWorld() {
   // The land, in paint order, as { p: points, f: fill, z: zoning fill }.
   const dp = (i0, j0, i1, j1) => [P(i0, j0), P(i1, j0), P(i1, j1), P(i0, j1)];
   const coast = off => { const a = []; for (let i = -90; i <= M.wi + 90; i += 3) a.push(P(i, M.coast(i) + off)); return a.concat([P(M.wi + 90, M.wj + 400), P(-90, M.wj + 400)]); };
-  const fl = M.land = [{ p: coast(-1.4), f: TM.beach }, { p: coast(0), f: TM.water }];
-  // Terrain (terrain()): the river as two strokes w map units wide (its banks, its water: about a road cell), each hill three
-  // wobbly rings, the top one lighter and up the slope. No new colours: the beach, the water and the grass, shaded.
-  if (M.river) { const rv = M.river.pts.map(p => P(p[0], p[1])); fl.push({ p: rv, f: TM.beach, w: 42 }, { p: rv, f: TM.water, w: 32, far: TM.riverFar }); }
+  // The shore and the river, drawn in code: Kenney's river tiles are square and flat, and this river bends in curves and meets a
+  // wavy coast. Sand, then wet sand; the river over them (a dark bank, a sand bank, shallows, its water, and two faint broken
+  // lines of flow) flaring to its mouth; then the sea over the river's end, shallow at the shore, with a line of foam. No new
+  // colours: the beach and the water, shaded, so night keeps its own. near: left out far away, where far (riverFar) is the water.
+  const fl = M.land = [{ p: coast(-2.3), f: TM.beach }, { p: coast(-.55), f: shade(TM.beach, .88) }];
+  const shallow = shade(TM.water, 1.13), foam = shade(TM.water, TM === THEME_MAP.dark ? 2.1 : 1.75);
+  if (M.river) {
+    const rv = M.river.pts.map(p => P(p[0], p[1]));
+    const beside = o => rv.map((p, k) => { const a = rv[Math.max(0, k - 1)], b = rv[Math.min(rv.length - 1, k + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [p[0] - (b[1] - a[1]) / l * o, p[1] + (b[0] - a[0]) / l * o * .5]; });
+    fl.push({ p: rv, f: shade(TM.beach, .72), w: 46 }, { p: rv, f: TM.beach, w: 41 }, { p: rv, f: shallow, w: 33, far: TM.riverFar }, { p: rv, f: TM.water, w: 25, far: TM.riverFar },
+      { p: beside(-5), f: shallow, w: 1.1, dash: [7, 31, 12, 43, 5, 26], near: true }, { p: beside(4), f: shallow, w: 1.1, dash: [10, 38, 6, 29, 14, 47], near: true });
+    // Its mouth: the last 4 tiles to the shore open out, bank, shallows and water each. Only where it comes straight down to the sea.
+    const mi = M.river.pts[M.river.pts.length - 1][0], mj = M.coast(mi), down = M.river.cells.slice(-3).every(k => +k.split(',')[0] === mi - 1);
+    const mouth = (w0, w1) => { const a = [], b = []; for (let t = 0; t <= 1.001; t += .125) { const w = w0 + (w1 - w0) * t * t, j = mj - 4 + 5.5 * t; a.push(P(mi - w, j)); b.unshift(P(mi + w, j)); } return a.concat(b); };
+    if (down) fl.push({ p: mouth(1.02, 4.4), f: TM.beach }, { p: mouth(.82, 4), f: shallow }, { p: mouth(.62, 3.2), f: TM.water });
+  }
+  fl.push({ p: coast(0), f: shallow }, { p: coast(1.2), f: TM.water }, { p: coast(.1).slice(0, -2), f: foam, w: 1.8, near: true });
   for (const hl of M.hills) [[.12, .9], [0, 1.05], [-.18, 1.14]].forEach(([o, f], k) => { const rr = hl.r * (1 - k * .3);
     fl.push({ p: Array.from({ length: 18 }, (_, q) => { const a = q / 18 * 6.283, d = rr * (1 + .12 * Math.sin(a * 3 + hl.s % 7) + .07 * Math.sin(a * 5 + hl.s % 5)); return P(hl.i + o * hl.r + d * Math.cos(a), hl.j + o * hl.r + d * Math.sin(a)); }), f: shade(TM.grass, f) }); });
   // The rail (ballast, sleepers, two rails, a platform and a hut at each end) and the bridges' parapets, as points once.
@@ -1907,7 +1944,13 @@ function renderWorld() {
   }
   for (const b of M.bridges) {   // a parapet on each side of the deck; a rail bridge's deck under its ballast
     const { i, j } = b, sides = b.axis ? [[i + .02, i + .24, j, j + 2], [i + 1.76, i + 1.98, j, j + 2]] : [[i, i + 2, j + .02, j + .24], [i, i + 2, j + 1.76, j + 1.98]];
-    for (const r of sides) M.bridgePaint.push(...boxFaces(...r, 0, 3, '#C9C4B8'));
+    // The deck's shadow on the water (to +i, -j, as every shadow falls), then each parapet: a stone wall under a lighter coping,
+    // between a pier on each bank, back to front.
+    M.bridgePaint.push([b.axis ? dp(i + 2, j + .35, i + 2.5, j + 1.65) : dp(i + .35, j - .5, i + 1.65, j), TM === THEME_MAP.dark ? 'rgba(0,0,0,.3)' : 'rgba(16,40,64,.26)']);
+    for (const [a, e, c, d] of sides) {
+      const pier = u => { const q = b.axis ? [a - .05, e + .05, c + u, c + u + .3] : [a + u, a + u + .3, c - .05, d + .05]; M.bridgePaint.push(...boxFaces(...q, 0, 7.4, '#B3AEA2'), ...boxFaces(q[0] - .03, q[1] + .03, q[2] - .03, q[3] + .03, 7.4, 8.3, '#E2DDD1')); };
+      pier(-.15); M.bridgePaint.push(...boxFaces(a, e, c, d, 0, 4.4, '#C9C4B8'), ...boxFaces(a - .02, e + .02, c - .02, d + .02, 4.4, 5.1, '#E2DDD1')); pier(1.85);
+    }
     if (b.rail && M.railPaint) M.railPaint.deck.push(dp(i, j, i + 2, j + 2));
   }
   for (const t of M.towns)   // a town is a plate: its rim, a sidewalk edge, park; its roads are the network's (roadPaint)
@@ -1939,7 +1982,7 @@ function renderWorld() {
     M.texts = M.labels.map(textOf);
     // Buildings, trees and masts in painter's order (back to front).
     const items = [...M.blds.map(b => (b.it = { k: (b.i0 + b.i1 + b.j0 + b.j1) / 2, b, bb: bldBB(b) })),
-      ...M.trees.filter(t => !t.park).map(t => { const [x, y] = P(t.i, t.j); return { k: t.i + t.j, t, x, y, bb: [x - 12, y - 26, x + 12, y + 5] }; })];
+      ...M.trees.filter(t => !t.park).map(treeItem)];
     // A radio quarter (event classes) gets a broadcast mast in the middle.
     M.masts = M.districts.filter(d => d.radio).map(d => { const [ci, cj] = mastOf(d); return [ci, cj, ...P(ci, cj)]; });
     for (const [ci, cj, x, y] of M.masts) items.push({ k: ci + cj, mast: true, x, y, bb: [x - 24, y - 230, x + 24, y + 6] });
@@ -2172,15 +2215,34 @@ function sheet(name) {
 }
 const KIT_OF = { house: 'sub', bungalow: 'sub', terrace: 'sub', shed: 'ind', factory: 'ind', works: 'ind' };
 // The sprite for a building: its kit from its type, its walls in its zone's colour (city), and a model whose height is near the
-// building's (three nearest, six for houses), picked by name. Kept until the height, the zone sheet or the theme changes.
+// building's, picked by name: every model within a floor of it (two floors when the class has no count, so its height says
+// nothing), and never fewer than eight. Downtown, where the kit runs from shops to towers, never fewer than three with a
+// count and six without. The walls still stretch to the data's height (stamp's rise). Kept until the height, the zone sheet or the theme changes.
 function artFor(b) {
   const kit = KIT_OF[typeOf(b)] || 'city', T = TM === THEME_MAP.dark ? 'night' : 'day', hv = hsh(b.c.n);
-  const name = kit === 'city' ? `city-${b.z === 'win' && hv % 2 ? 'win2' : b.z}-${T}` : `${kit}-${T}`, key = name + b.h;
+  const name = kit === 'city' ? `city-${b.z === 'win' && hv % 2 ? 'win2' : b.z}-${T}` : `${kit}-${T}`, flat = b.unk || !(b.c.c >= 0), key = name + b.h + flat;
   if (b.art && b.art.key === key) return b.art;
   const m = ART && ART[name]; if (!m) return null;
   const pool = POOL[kit + T] || (POOL[kit + T] = Object.entries(m).map(([n, sp]) => [n, sp[6]]));
-  const f = b.i1 - b.i0, near = [...pool].sort((p, q) => Math.abs(p[1] * f - b.h) - Math.abs(q[1] * f - b.h)).slice(0, kit === 'sub' ? 6 : 3);
+  const f = b.i1 - b.i0, off = p => Math.abs(p[1] * f - b.h), band = FL * (flat ? 2 : 1), least = kit !== 'city' ? 8 : flat ? 6 : 3;
+  const near = [...pool].sort((p, q) => off(p) - off(q)).filter((p, k) => k < least || off(p) <= band);
   return b.art = { key, sheet: name, s: m[near[hv % near.length][0]] };
+}
+// A tree or a shrub as a loaded Nature Kit sprite (nat-day, nat-night), picked by its seed so the map is the same every time:
+// broadleaf trees in towns and parks, bushes for shrubs, and woods that are mostly pine with broadleaf stands (a slow wave
+// over the land, so a kind comes in clumps). null until the sheet is in: the drawn tree stands in.
+const NAT_LEAF = ['tree_default', 'tree_oak', 'tree_fat', 'tree_detailed', 'tree_tall', 'tree_simple'], NAT_PINE = ['tree_cone', 'tree_pineRoundA', 'tree_pineRoundC', 'tree_pineTallA', 'tree_pineDefaultA', 'tree_pineSmallA'],
+  NAT_BUSH = ['plant_bush', 'plant_bushLarge', 'plant_bushDetailed'];
+const PROPS = ['grass', 'grass_large', 'grass_leafs', 'flower_redA', 'flower_yellowA', 'flower_purpleA', 'flower_redC', 'flower_yellowC', 'flower_purpleC', 'rock_smallA', 'rock_smallC', 'rock_smallFlatA', 'stone_smallB', 'mushroom_redGroup', 'mushroom_tanGroup', 'stump_round', 'log'];   // M.props' n
+// ind (a park lot in an industrial estate or the port): the Industrial kit's other models (indp-day, indp-night), a big one and a small one a lot.
+const IND_BIG = ['water-tower', 'detail-tank-large', 'chimney-large', 'chimney-medium', 'windmill', 'windmill-low'], IND_SMALL = ['shipping-container-a', 'shipping-container-b', 'shipping-container-c', 'detail-tank', 'solar-panel-landscape-group', 'solar-panel-portrait-group', 'chimney-small', 'solar-panel-flat'];
+function natOf(t) {
+  const T = TM === THEME_MAP.dark ? 'night' : 'day', kit = t.ind ? 'indp-' : 'nat-', m = ART && ART[kit + T], im = m && sheet(kit + T); if (!im) return null;
+  const h = Math.imul(t.s | 0, 0x9E3779B1) >>> 8;
+  if (t.ind) { const l = t.ind === 1 ? IND_BIG : IND_SMALL, s = m[l[(h >>> 4) % l.length]]; return s ? { im, s } : null; }
+  const pines = t.wild && !t.town && (Math.sin(t.i * .06) + Math.sin(t.j * .08) > -.5) === (h % 5 > 0);
+  const list = t.shrub ? NAT_BUSH : pines ? NAT_PINE : NAT_LEAF, s = m[list[(h >>> 4) % list.length]];
+  return s ? { im, s } : null;
 }
 // What stands on a building's lot, as a loaded sprite: a building site in six stages while it goes up, else the building.
 function spriteOf(b) {
@@ -2438,7 +2500,7 @@ function draw(c, sc, tx, ty, px, lite, band) {
   ctx.setTransform(sc, 0, 0, sc, tx, ty);
   ctx.globalAlpha = under ? .35 : 1;
   if (under) { ctx.fillStyle = TM.grass; ctx.fillRect(x0, y0, x1 - x0, y1 - y0); }
-  ctx.lineJoin = 'round'; for (const o of M.land) if (o.w) line([o.p], lite && o.far || o.f, o.w, []); else fill(o.p, zoning && o.z ? o.z : o.f); ctx.lineJoin = 'miter';   // w: the river, a stroke
+  ctx.lineJoin = 'round'; for (const o of M.land) if (o.w) { if (!(lite && o.near)) line([o.p], lite && o.far || o.f, o.w, o.dash || []); } else fill(o.p, zoning && o.z ? o.z : o.f); ctx.lineJoin = 'miter';   // w: the river, a stroke
   if (M.roadPaint) {   // the roads: Kenney's pieces (roadPaint); far out, asphalt only
     const rp = M.roadPaint.filter(on), hot = o => traffic && roadHot(o);
     const pth = l => { const q = new Path2D(); for (const p of l) if (p) { q.moveTo(p[0][0], p[0][1]); for (let k = 1; k < p.length; k++) q.lineTo(p[k][0], p[k][1]); q.closePath(); } return q; };
@@ -2460,6 +2522,10 @@ function draw(c, sc, tx, ty, px, lite, band) {
   const vis = M.lc.filter(on);
   const bare = o => o.row && roadless(o.row);   // a street with no buildings yet is park
   for (const o of vis) fill(o.cv, o.park || o.strip || bare(o) ? TM.park : o.yard ? TM.yard : traffic && o.row?.hot ? HOT_STREET : TM.asphalt);
+  if (!lite && !under && M.props.length) {   // the ground's flowers, tufts and rocks: one small sprite each, under everything that stands
+    const T = TM === THEME_MAP.dark ? 'night' : 'day', m = ART && ART['nat-' + T], im = m && sheet('nat-' + T), sp = im && (M.propSp && M.propSp.m === m ? M.propSp : (M.propSp = Object.assign(PROPS.map(n => m[n]), { m })));
+    if (sp) for (const p of M.props) if (p.x > x0 - 12 && p.x < x1 + 12 && p.y > y0 - 8 && p.y < y1 + 12) { const s = sp[p.n]; ctx.drawImage(im, s[0], s[1], s[2], s[3], p.x - s[4] / ART_S, p.y - s[5] / ART_S, s[2] / ART_S, s[3] / ART_S); }
+  }
   if (shapes && !lite) for (const o of vis) if (o.zebra && !bare(o)) for (const z of o.zebra) fill(z, TM.dash);   // junctions (one name a block)
   if (shapes && !lite && !under) {   // every building's shadow on the ground, one fill, falling to the right (+i, -j) with its height
     const sh = new Path2D();
@@ -2532,6 +2598,8 @@ function draw(c, sc, tx, ty, px, lite, band) {
     if (o.t) {   // a tree
       if (lite) continue;
       const { x, y, t } = o, r = 5 + (t.s % 3);
+      const nt = !t.lamp && (shapes || !t.shrub) && natOf(t);   // Kenney's tree or bush, with its own shadow
+      if (nt) { stamp(ctx, nt.im, nt.s, x, y, 1 / ART_S); continue; }
       if (t.lamp || t.shrub) {   // street lamps (lit at night) and shrubs, once there are pixels for them
         if (!shapes) continue;
         if (t.lamp) {
@@ -4388,7 +4456,7 @@ function growCity(ns, c) {
     group.push(b); b.lot = [i, j]; b.slot = k; b.it = { k: 0, b, bb: null };
     const n = group.length;
     group.forEach((x, q) => fitLot(x, lot, n, q, x === b));
-    if (n === 1) { const at = M.lc.findIndex(o => o.park && o.at[0] === i && o.at[1] === j); if (at >= 0) M.lc.splice(at, 1); M.items = M.items.filter(o => !(o.t && !o.t.wild && !o.t.lamp && o.t.i >= i && o.t.i < i + 2 && o.t.j >= j && o.t.j < j + 2)); }
+    if (n === 1) { const at = M.lc.findIndex(o => o.park && o.at[0] === i && o.at[1] === j); if (at >= 0) M.lc.splice(at, 1); M.items = M.items.filter(o => !(o.t && !o.t.wild && !o.t.lamp && o.t.i >= i && o.t.i < i + 2 && o.t.j >= j && o.t.j < j + 2)); M.props = M.props.filter(p => !(p.i >= i && p.i < i + 2 && p.j >= j && p.j < j + 2)); }
     d.count++; T.count++; d.newSt.cls.push(c);
     if (M.byKey) M.byKey.set(actKey(b), b);
     if (countQ && countQ.m === M) countQ.push(b); if (listed === M) $('#classList').insertAdjacentHTML('beforeend', `<option value="${esc(c.n + ' (' + ns.name + ')')}"></option>`);
@@ -4807,6 +4875,8 @@ async function spaceEvent(e) {
   // The road round any town in the way and over the river as at load (fords), and a bridge wherever it crosses.
   const rc = M.river ? M.river.cells : [];
   townCells(T, M.base); M.roads.push(...buildRoads([near, T], M.towns, M.base, 0, cs => fords(M.net.cells, cs, rc))); M.net = roadNet(M); for (const d of T.estates) crossLamps(M, d);
+  { const in_ = (p, r, e) => p.i > r[0] - e && p.i < r[2] + e && p.j > r[1] - e && p.j < r[3] + e;   // the ground's small things give way to the town and its road
+    M.props = M.props.filter(p => !in_(p, [T.i0, T.j0, T.i1, T.j1], .6) && !M.roads.some(r => r.strips.some(st => in_(p, st, .4)))); }
   for (const k of rc) { const c = M.net.cells.get(k); if (c && !M.bridges.some(b => b.i === c.i && b.j === c.j)) M.bridges.push({ i: c.i, j: c.j, axis: c.rot, rail: false }); }
   M.wi = Math.max(M.wi, T.i1 + 16);
   buildTransit(M, { namespaces: [ns] });
@@ -4816,7 +4886,7 @@ async function spaceEvent(e) {
   for (const row of M.rows.slice(r0)) if (roadless(row)) M.lc.push({ bb: tb(...cellsOf(row)), cv: dp(...cellsOf(row)), row, strip: true });   // a street with no buildings yet is park
   for (const t of M.trees.slice(t0)) {
     if (t.park) M.lc.push({ bb: tb(t.park[0], t.park[1], t.park[0] + 2, t.park[1] + 2), cv: parkCv(...t.park), park: true, at: t.park });
-    else { const [x, y] = P(t.i, t.j); M.items.push({ k: t.i + t.j, t, x, y, bb: [x - 12, y - 26, x + 12, y + 5] }); }
+    else M.items.push(treeItem(t));
   }
   M.texts.push(...M.labels.slice(l0).map(textOf));
   for (const d of T.estates.filter(d => d.radio)) { const [ci, cj] = mastOf(d), [x, y] = P(ci, cj); M.masts.push([ci, cj, x, y]); M.items.push({ k: ci + cj, mast: true, x, y, bb: [x - 24, y - 230, x + 24, y + 6] }); }

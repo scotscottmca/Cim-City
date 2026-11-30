@@ -11,6 +11,11 @@ description: "Where CimCity stands as of November 30, 2026: what's shipped, what
 ## Shipped
 
 November 27 to 30:
+- **#69** (issues #59 and #60, closed; part of #58, #62 and #64): the art bakes from the owner's own Kenney zips, not a download.
+  - **Trees and ground:** Nature Kit trees and bushes replace the drawn ones, and tufts, flowers, rocks and logs are scattered over open ground and parks.
+  - **Water:** the river has banks, shallows and a mouth, the coast has a sand shore, and bridges have parapets and piers. All of it is drawn in code, because the kit's river tiles and bridge didn't fit.
+  - **Industry:** industrial towns pick from at least eight models, and the kit's tanks, chimneys and containers stand in their park lots.
+  - **Site:** the screenshots and the share preview are re-rendered.
 - **#54, #57, #65** (issue #48, closed): towns are city blocks, not rows of dead-end streets. A flat namespace gets through rows, towns get blocks with crossings, and closes cluster in pockets off a collector street with wide bends.
 - **#66** (issue #48): the site's screenshots and the map legend show the blocks, closes and wide bends.
 - **#52** (issue #49, closed): the client notification control shows on device residents only.
@@ -39,16 +44,14 @@ The machine this is developed on is a ConfigMgr site server with the client inst
 
 ## Recommended next steps
 
-The owner bought the Kenney All-in-1 pack on November 27 (CC0, 59 3D kits). Most of the new map issues bake from it, so the bake comes first.
+The pack bake, the trees, the ground and the water are in. What's left of the map work is traffic, and the last boxes on #58, #62 and #64.
 
-1. **Bake from the pack (#64):** a `KENNEY_PACK=<zip>` option in `tools/art/bake.mjs`, which today only downloads six pinned kits. CI doesn't bake, so nothing changes there.
-2. **Trees (#59), then grass (#60):** one shared Nature Kit bake. #60 needs a render of each option (tiled grass or scattered props) before picking.
-3. **River, coast and bridges (#58):** the same kit, on the road lattice the river already follows.
-4. **Industrial variety (#62):** a wider `artFor` pool and the 17 Industrial models not baked yet.
-5. **Always-on traffic (#61):** cars between linked classes, congestion on busy links, and no Traffic toggle. Associations and references only, unless the owner adds base-class links.
-6. **Search shows the building first (#55):** small and independent of the art work, so it fits anywhere.
-7. **Polish in the gaps:** the app icon (#56), methods as buttons (#51), themed host dialogs (#50).
-8. **Then the performance phase:** #8, #9, #10, and the performance boxes left on #7, #13, #14 and #19.
+1. **Always-on traffic (#61):** cars between linked classes, congestion on busy links, and no Traffic toggle. Associations and references only, unless the owner adds base-class links.
+2. **Search shows the building first (#55):** small and independent of the art work, so it fits anywhere.
+3. **Close #58 and #62:** each asks for renders of a schema-only `root\wmi` city, which needs an export of that namespace.
+4. **The rest of the pack (#64):** file an issue for the rail line (Train Kit) and one for the port (Watercraft Pack), and rule the optional kits in or out on the issue.
+5. **Polish in the gaps:** the app icon (#56), methods as buttons (#51), themed host dialogs (#50).
+6. **Then the performance phase:** #8, #9, #10, and the performance boxes left on #7, #13, #14 and #19. It includes the cost of drawing the new ground props: about 10,900 on the sample city, and 40,000 to 65,000 on a large region.
 
 **Waiting on the owner:**
 - **#16 and #5:** the REMOTEUI visit in the week of November 30, to fix the client (inactive since July) and tick the client-side box.
@@ -62,11 +65,10 @@ The owner bought the Kenney All-in-1 pack on November 27 (CC0, 59 3D kits). Most
 | # | Priority | Issue | Left |
 |---|---|---|---|
 | #55 | P2 | Search: building first, then directions | All of it; small. |
-| #58 | P2 | Map: river and coast from water tiles | After the Nature Kit bake. |
-| #59 | P2 | Map: proper tree sprites | The first use of the Nature Kit bake. |
+| #58 | P2 | Map: river and coast from water tiles | Drawn in code in #69. Renders of `root\wmi`, then close. |
 | #61 | P2 | Map: always-on traffic and congestion | All of it; the largest. The owner's call on base-class links. |
-| #62 | P2 | Map: the whole Industrial kit | A wider model pool and the unbaked models. |
-| #64 | P2 | Art: the Kenney All-in-1 pack across the map | The bake option first; rail and port not filed yet. |
+| #62 | P2 | Map: the whole Industrial kit | Done in #69. A schema-only `root\wmi` render, then close. |
+| #64 | P2 | Art: the Kenney All-in-1 pack across the map | Rail and port (not filed yet), and the optional kits ruled in or out. |
 | #6 | P3 | Desktop: packaging and signing | The signing choice and secrets. |
 | #8 | P3 | Map: rendering slow with hundreds of buildings | Performance phase. |
 | #9 | P3 | WMI provider host grows to 1 GiB (bug) | Performance phase: read the watcher's CSV. |
@@ -74,7 +76,6 @@ The owner bought the Kenney All-in-1 pack on November 27 (CC0, 59 3D kits). Most
 | #50 | P3 | Desktop: themed confirmation dialogs | All of it; the dialogs stay host-owned. |
 | #51 | P3 | Services desk: methods as buttons | All of it. |
 | #56 | P3 | Desktop: the app icon | All of it; the `.ico` already exists. |
-| #60 | P3 | Map: textured grass ground | A render of each option, then pick. |
 | #5 | P4 | Services desk | The owner's call on a test instance, at the REMOTEUI visit. |
 | #7 | P4 | City services | Performance only. |
 | #11 | P4 | ConfigMgr grouping reviewed by an expert | Needs an expert. |
@@ -86,4 +87,4 @@ The owner bought the Kenney All-in-1 pack on November 27 (CC0, 59 3D kits). Most
 | #24 | P4 | Housekeeping after the test rounds | The second test machine and the Mac. |
 | #53 | P4 | Services desk: hand-made request checks | A way into DevTools. |
 
-24 open. Closed since the move: #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).
+22 open. Closed since the move: #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).
