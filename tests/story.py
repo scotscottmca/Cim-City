@@ -214,6 +214,42 @@ with sync_playwright() as p:
         ('art: counted industrial buildings still get taller models when busier, from at least 6', "!!ART && (f => { const lo = f(5, 2), hi = f(500, 5), mean = l => l.reduce((n, a) => n + a.s[6], 0) / l.length; return new Set(hi.map(a => a.s)).size >= 6 && mean(hi) > mean(lo) + 3; })((c, fl) => { const d = M.districts.find(d => d.kind === 'industrial'); return Array.from({ length: 40 }, (_, k) => artFor({ d, fl, h: fl * FL, i0: 0, i1: 1, z: 'vend', c: { n: 'Fixture_Class' + k, c } })); })"),
         ('art: the same class always gets the same model', "!!ART && (f => f(-1, 3).every((a, k) => a.s === f(-1, 3)[k].s))((c, fl) => { const d = M.districts.find(d => d.kind === 'industrial'); return Array.from({ length: 40 }, (_, k) => artFor({ d, fl, h: fl * FL, i0: 0, i1: 1, z: 'vend', c: { n: 'Fixture_Class' + k, c } })); })")]
     for n, e in NATURE: check(n, ev(pg, e))
+    # the rail's stations and train, the port's piers and the boats (#70, #71): where each may stand, on a model m
+    # STATIONS: a platform at an end of the line (at both, where there is room), beside its last straight and off the track, no part
+    # of it in a town or on a road.
+    STATIONS = """(m => !m.rail ? m.stations.length === 0 : m.stations.length <= 2 && m.stations.every(s => { const [a, c, e, d] = s.r, pts = m.rail.pts, n = pts.length;
+      const gap = (p, q) => Math.max(Math.min(p[0], q[0]) - e, a - Math.max(p[0], q[0]), Math.min(p[1], q[1]) - d, c - Math.max(p[1], q[1]));   // from the platform to a stretch of the line's middle
+      return (gap(pts[0], pts[1]) < 1.2 || gap(pts[n - 1], pts[n - 2]) < 1.2) && pts.slice(1).every((q, n) => gap(pts[n], q) >= .7) && !m.towns.some(t => a < t.i1 && e > t.i0 && c < t.j1 && d > t.j0) &&
+        [[a, c], [e, c], [a, d], [e, d], [s.i, s.j]].every(([i, j]) => !m.net.cells.has(ckey(Math.floor(i / 2) * 2, Math.floor(j / 2) * 2))); }))"""
+    # TRAIN: an engine then wagons, a wagon's length apart on one straight of the line, 2 tiles or more from every bend and end,
+    # never on a bridge (a river cell) or a cell the line shares with a road.
+    TRAIN = """(m => { if (!m.train) return true; const cs = m.train.cars, rail = new Set(routeCells(m.rail.pts, [])), rv = new Set(m.river ? m.river.cells : []), cell = c => ckey(Math.floor(c.i / 2) * 2, Math.floor(c.j / 2) * 2);
+      return cs.length >= 2 && cs.length <= 5 && ENGINES.some(n => cs[0].n === n + '-' + m.train.d) && cs.slice(1).every(c => [...WAGONS, ...COACHES].some(n => c.n === n + '-' + m.train.d % 2)) &&
+        (cs.every(c => c.i === cs[0].i) || cs.every(c => c.j === cs[0].j)) && cs.slice(1).every((c, k) => Math.abs(Math.hypot(c.i - cs[k].i, c.j - cs[k].j) - CAR) < 1e-6) &&
+        cs.every(c => rail.has(cell(c)) && !rv.has(cell(c)) && !m.net.cells.has(cell(c)) && m.rail.pts.every(p => Math.hypot(p[0] - c.i, p[1] - c.j) >= 2)); })"""
+    # DOCKS: a pier only due south of a port (a port town, or a port estate) whose town is within DOCK_REACH of the sea, its foot on
+    # the sand and its head over the water, clear of the river mouth; a moored boat beside a pier.
+    DOCKS = """(m => { const mi = m.river ? m.river.pts[m.river.pts.length - 1][0] : 1e9;
+      const ports = m.towns.filter(t => t.j1 >= m.coast((t.i0 + t.i1) / 2) - DOCK_REACH).flatMap(t => { const es = t.estates.filter(d => d.kind === 'port'); return es.length ? es.map(d => [d.i0, d.i1]) : t.kind === 'port' ? [[t.i0, t.i1]] : []; });
+      return m.docks.every(d => { const c = m.coast(d.i); return ports.some(([a, e]) => d.i > a - 1 && d.i < e + 1) && d.j > c - 2.3 && d.j < c && d.j + d.len > c + 2 && Math.abs(d.i - mi) > MOUTH; }) &&
+        m.boats.filter(b => b.moored).every(b => m.docks.some(d => Math.abs(Math.abs(b.i - d.i) - .95) < 1e-6 && b.j > d.j && b.j < d.j + d.len)); })"""
+    # BOATS: every boat, moored or at sea, wholly on the water (its half length clear of the shore, so on no land and no bridge),
+    # clear of the river mouth, and no two on top of each other; at least four at sea.
+    BOATS = """(m => { const mi = m.river ? m.river.pts[m.river.pts.length - 1][0] : 1e9, sea = m.boats.filter(b => !b.moored);
+      return sea.length >= 4 && m.boats.every(b => [-b.half, 0, b.half].every(o => b.j - b.half > m.coast(b.i + o)) && Math.abs(b.i - mi) > MOUTH - 1 && !m.bridges.some(g => b.i > g.i - 1 && b.i < g.i + 3 && b.j > g.j - 1 && b.j < g.j + 3)) &&
+        sea.every(b => Math.abs(b.i - mi) > MOUTH + b.half && b.j - b.half > m.coast(b.i) + 2 && m.boats.every(o => o === b || Math.hypot(o.i - b.i, o.j - b.j) >= b.half + o.half)); })"""
+    RAILPORT = [
+        ('rail: a station at each end of the line, beside the track and never on it, in a town or on a road', f"M.stations.length === 2 && {STATIONS}(M)"),
+        ('rail: a train (an engine, then wagons) stands on one straight of the line, off bends, bridges and roads', f"!!M.train && {TRAIN}(M)"),
+        ('port: the port town has piers on its shore, feet on the sand and heads over the water, with boats moored beside them', f"M.docks.length > 0 && M.docks.every(d => d.town.kind === 'port') && M.boats.some(b => b.moored) && {DOCKS}(M)"),
+        ('sea: at least four boats at sea; no boat on land, on a bridge, in the river mouth or on another boat', f"{BOATS}(M)"),
+        ('rail and port: every station, wagon, pier and boat is a painted item with a sprite by day and by night', "M.art.length > 0 && M.items.filter(o => o.a).length === M.art.length && M.art.every(a => ART[a.kit + '-day'][a.n] && ART[a.kit + '-night'][a.n] && ART_BB[a.kind])"),
+        ('rail and port: every engine, wagon and boat the map may pick is in the sheets, in every heading', "[0, 1, 2, 3].every(d => ENGINES.every(n => ART['rail-day'][n + '-' + d]) && [...WAGONS, ...COACHES].every(n => ART['rail-night'][n + '-' + d % 2]) && [...MOORED, ...SAILING, ...SHIPS].every(n => ART['port-day'][n + '-' + d] && ART['port-night'][n + '-' + d])) && CARGO.every(n => ART['port-day'][n])"),
+        ('rail and port: the same city gives the same stations, train, piers and boats', "JSON.stringify(buildModel(D).art.map(a => [a.n, a.i, a.j])) === JSON.stringify(M.art.map(a => [a.n, a.i, a.j]))"),
+        ('rail and port: no tree stands on a platform or on a quay\'s cargo', "M.trees.every(t => !M.stations.some(s => t.i > s.r[0] && t.i < s.r[2] && t.j > s.r[1] && t.j < s.r[3]) && !M.art.some(a => a.kind === 'cargo' && Math.abs(a.i - t.i) < 1 && Math.abs(a.j - t.j) < 1))"),
+        ('sea: a region with no port town has no piers and still has boats at sea', f"(m => m.docks.length === 0 && m.boats.length >= 4 && !m.boats.some(b => b.moored) && {BOATS}(m))({STRESS}(1))"),
+        ('rail and port: stations, trains, piers and boats keep their rules on 20 generated regions', f"[...Array(20).keys()].every(k => (m => {STATIONS}(m) && {TRAIN}(m) && {DOCKS}(m) && {BOATS}(m))({STRESS}(k + 1)))")]
+    for n, e in RAILPORT: check(n, ev(pg, e))
     check('quarters: radio masts stand on their square', pg.evaluate("M.districts.every(d => (([i, j], s) => i >= s.i0 && i <= s.i1 && j >= s.j0 && j <= s.j1)(mastOf(d), M.squares.find(s => s.d === d))) && M.masts.every(([i, j]) => M.squares.some(s => i >= s.i0 && i <= s.i1 && j >= s.j0 && j <= s.j1))"))
     check('labels: a very long one-word name wraps into lines that each fit, none lost', pg.evaluate("(n => { const l = wrapName(n, 3.4, 6); return l.length > 1 && l.join('').replace(/ /g, '') === n.replace(/ /g, '') && l.every(t => t.length * .228 * 6 / 8.5 <= 3.4); })('MSFT_NetAdapterEncapsulatedPacketTaskOffloadCapabilities Close')") and pg.evaluate("wrapName('Win32 Close', 20, 8.5)") == ['Win32 Close'] and pg.evaluate("wrapName('MSFT_NetAdapterRss St.', 2.5, 6)") == ['MSFT_NetAdapter', 'Rss St.'])
     # a quarter's fill: its houses over its house-face lots plus every comb slot's 8 lots a side in its pocket zones (#48)

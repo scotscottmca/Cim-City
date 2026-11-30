@@ -1,4 +1,4 @@
-// Bakes the map's art from Kenney's CC0 kits: node tools/art/bake.mjs [--only=city,sub,ind,veh,ppl,nat,site]
+// Bakes the map's art from Kenney's CC0 kits: node tools/art/bake.mjs [--only=city,sub,ind,veh,ppl,nat,rail,port,site]
 //
 // Node 22 or later, nothing to install; Edge (or EDGE=<path to a Chromium>) renders. The kits come from the owner's own zips
 // from kenney.nl, never a download: KENNEY_PACK=<path to Kenney Game Assets All-in-1 3.8.0.zip>, and KENNEY_MINI=<path to
@@ -30,6 +30,9 @@ const PACKS = {
   ind: ['pack', '3D assets/City Kit - Industrial/', 'GLB format'], road: ['pack', '3D assets/City Kit - Roads/', 'GLB format'],
   car: ['pack', '3D assets/Car Kit/', 'GLB format'], ppl: ['mini', '', 'GLB format'],
   nat: ['pack', '3D assets/Nature Kit/', 'GLTF format'],   // trees, grass and water (#59, #60, #58); its .glb files are in "GLTF format"
+  trn: ['pack', '3D assets/Train Kit/', 'GLB format'],   // the train (#70); the kit has no station, so that is a scene of other kits' pieces
+  // boats and cargo (#71); the Watercraft Pack has no dock, so the piers are the Pirate Kit's platforms
+  wat: ['pack', '3D assets/Watercraft Pack/', 'GLB format'], pir: ['pack', '3D assets/Pirate Kit/', 'GLB format'],
 };
 const ONLY = (process.argv.find(a => a.startsWith('--only=')) || '').slice(7);
 const nap = ms => new Promise(r => setTimeout(r, ms));

@@ -1647,6 +1647,78 @@ function terrain(m, h) {
   for (const c of m.net.cells.values()) if (c.wide && c.piece === 'bend') { const { cx, cy } = c.wide;
     if (terrainAt(m, ckey(c.i < cx ? cx - 2 : cx, c.j < cy ? cy - 2 : cy))) for (const x of [c, ...c.wide.arms]) delete x.wide; }
 }
+// ---------- the railway's stations and train, the port's piers, and the boats ----------
+// Kenney's art that stands on the map as items of its own (m.art, painted by artItem): the rail sheet's stations and train, the
+// port sheet's piers, cargo, buoys and boats. Placed after the terrain from a seed of their own, so the hills, the woods and the
+// ground's props stay where they were. n: the sprite; kind: its size on screen (ART_BB).
+const ENGINES = ['locomotive-a', 'locomotive-b', 'locomotive-c', 'diesel-a', 'diesel-b', 'diesel-c'], COACHES = ['locomotive-passenger-a', 'locomotive-passenger-b'],
+  WAGONS = ['carriage-box', 'carriage-coal', 'carriage-container-blue', 'carriage-container-green', 'carriage-container-red', 'carriage-dirt', 'carriage-flatbed-wood', 'carriage-lumber', 'carriage-tank', 'carriage-tank-large', 'carriage-wood'];
+const MOORED = ['boat-fishing-small', 'boat-row-small', 'boat-row-large', 'boat-sail-a', 'boat-sail-b', 'boat-speed-a', 'boat-speed-e', 'boat-speed-f', 'boat-speed-j', 'boat-tug-a', 'boat-tug-b', 'boat-tug-c', 'boat-house-a', 'boat-house-b', 'boat-house-c', 'boat-house-d'],
+  SAILING = ['boat-fishing-small', 'boat-sail-a', 'boat-sail-b', 'boat-speed-a', 'boat-speed-e', 'boat-speed-f', 'boat-speed-j', 'boat-tug-a', 'boat-tug-b', 'boat-tug-c'], SHIPS = ['ship-cargo-a', 'ship-cargo-b', 'ship-cargo-c', 'boat-tow-a'],
+  CARGO = ['cargo-container-a', 'cargo-container-b', 'cargo-container-c', 'cargo-pile-a', 'cargo-pile-b'];
+const CAR = 1.5, DOCK_REACH = 14, MOUTH = 7;   // a wagon and its coupling, in tiles; how far from the sea a port still gets piers; how wide a berth the river mouth gets
+function railPort(m, h) {
+  let s = (h ^ 0x7A11C0) >>> 0 || 7;
+  const rnd = () => (s = (s * 1103515245 + 12345) >>> 0) / 4294967296, pick = l => l[Math.floor(rnd() * l.length)];
+  const put = (kit, n, i, j, kind) => { const a = { kit, n, i, j, kind }; m.art.push(a); return a; };
+  m.art = []; m.stations = []; m.train = null; m.docks = []; m.boats = [];
+  if (m.rail) {
+    // A station at each end, where the line stops a tile short of the town's rim: its platform beside the last straight, on the
+    // side away from the eye (-i or -j) so a train at it is never hidden, or the other side when that one is taken: by the
+    // line's own bend, a road or a town. With both sides taken, that end has no station. r: the platform's tiles.
+    const pts = m.rail.pts, dir = (p, q) => p[1] === q[1] ? (q[0] > p[0] ? 0 : 2) : q[1] > p[1] ? 1 : 3;   // a heading: 0..3 is +i, +j, -i, -j
+    const road = (i, j) => m.net.cells.has(ckey(Math.floor(i / 2) * 2, Math.floor(j / 2) * 2));
+    for (const [p, q] of [pts, [...pts].reverse()]) {
+      const d = dir(p, q), u = 3.05 * [1, 1, -1, -1][d];
+      for (const v of [-1.4, 1.4]) {
+        const i = d % 2 ? p[0] + v : p[0] + u, j = d % 2 ? p[1] + u : p[1] + v, r = d % 2 ? [i - .6, j - 1.55, i + .6, j + 1.55] : [i - 1.55, j - .6, i + 1.55, j + .6];
+        if (m.towns.some(t => r[0] < t.i1 && r[2] > t.i0 && r[1] < t.j1 && r[3] > t.j0) || [[r[0], r[1]], [r[2], r[1]], [r[0], r[3]], [r[2], r[3]], [i, j]].some(c => road(...c)) ||
+          pts.slice(1).some((b, k) => Math.max(Math.min(pts[k][0], b[0]) - r[2], r[0] - Math.max(pts[k][0], b[0]), Math.min(pts[k][1], b[1]) - r[3], r[1] - Math.max(pts[k][1], b[1])) < .7)) continue;
+        m.stations.push(Object.assign(put('rail', 'station-' + d % 2, i, j, 'station'), { r })); break;
+      }
+    }
+    // The train: an engine and two to four wagons standing on the longest clear straight, 2 tiles off every bend, never on a
+    // bridge or where the line shares a road's cells. Freight mostly; sometimes a steam engine with coaches.
+    const shut = new Set([...(m.river ? m.river.cells : []), ...m.net.cells.keys()]);
+    let best = null;
+    pts.slice(1).forEach((q, k) => { const p = pts[k], d = dir(p, q), len = Math.abs(q[0] - p[0]) + Math.abs(q[1] - p[1]), at = u => d % 2 ? [p[0], p[1] + u * (2 - d)] : [p[0] + u * (1 - d), p[1]];
+      for (let a = 2, b; a < len - 2; a = b + 1) { for (b = a; b < len - 2 && !shut.has(ckey(...at(b + .5).map(v => Math.floor(v / 2) * 2))); b++);
+        if (b - a > (best ? best.n : 0)) best = { n: b - a, a, at, d }; } });
+    const cars = best ? Math.min(3 + Math.floor(rnd() * 3), Math.floor(best.n / CAR)) : 0;
+    if (cars >= 2) {
+      const steam = rnd() < .3, back = rnd() < .5, d = back ? (best.d + 2) % 4 : best.d, u0 = best.a + rnd() * (best.n - cars * CAR), eng = pick(steam ? ENGINES.slice(0, 3) : ENGINES);
+      m.train = { d, cars: Array.from({ length: cars }, (_, k) => { const [i, j] = best.at(u0 + CAR * ((back ? k : cars - 1 - k) + .5)); return put('rail', k ? pick(steam ? COACHES : WAGONS) + '-' + d % 2 : eng + '-' + d, i, j, 'car'); }) };
+    }
+  }
+  // The port: a town of kind port, or a port estate (ConfigMgr's wharves), whose town is within DOCK_REACH tiles of the sea gets
+  // piers on the shore due south of it, from the wet sand out over the shallows: a pier to about 5 tiles of its width, clear of
+  // the river mouth. At each, a boat or two moored beside its head, cargo on the sand at its foot, and a buoy off its end.
+  const mi = m.river ? m.river.pts[m.river.pts.length - 1][0] : null, dry = (i, e = 0) => mi === null || Math.abs(i - mi) > MOUTH + e;
+  for (const t of m.towns) {
+    if (t.j1 < m.coast((t.i0 + t.i1) / 2) - DOCK_REACH) continue;
+    const es = t.estates.filter(d => d.kind === 'port');
+    for (const [i0, i1] of es.length ? es.map(d => [d.i0, d.i1]) : t.kind === 'port' ? [[t.i0, t.i1]] : []) {
+      const n = Math.max(1, Math.min(3, Math.round((i1 - i0) / 5)));
+      for (let k = 0; k < n; k++) {
+        const i = Math.round((i0 + (k + .5) * (i1 - i0) / n + (rnd() - .5) * 1.2) * 2) / 2, len = rnd() < .5 ? 4 : 5, side = rnd() < .5 ? 1 : -1, two = rnd() < .6, c = m.coast(i);
+        if (!dry(i, 2) || m.docks.some(o => Math.abs(o.i - i) < 4)) continue;
+        m.docks.push(Object.assign(put('port', 'pier-' + len, i, c - 1.2, 'pier'), { len, town: t }));
+        for (const sd of two ? [side, -side] : [side]) m.boats.push(Object.assign(put('port', pick(MOORED) + '-' + (rnd() < .5 ? 1 : 3), i + sd * .95, c + len - 2.3 - rnd() * .4, 'boat'), { moored: true, half: .7 }));
+        put('port', pick(CARGO), i - side * (1.1 + rnd() * .3), c - 1.5 - rnd() * .3, 'cargo');
+        if (rnd() < .6) put('port', pick(CARGO), i + side * (1.2 + rnd() * .4), c - 1.6 - rnd() * .3, 'cargo');
+        put('port', k % 2 ? 'buoy-flag' : 'buoy', i + side * .2, c + len + .6, 'cargo');
+      }
+    }
+  }
+  // Boats on the open sea, with or without a port: a few by the region's width, small ones nearer the shore and ships farther
+  // out, each wholly on water (its length clear of the shore), clear of the river mouth, the piers and each other.
+  const want = Math.max(4, Math.min(9, Math.round(m.wi / 22)));
+  for (let k = 0; k < want * 12 && m.boats.filter(b => !b.moored).length < want; k++) {
+    const ship = rnd() < .35, half = ship ? 1.8 : .7, i = -8 + rnd() * (m.wi + 16), j = Math.max(m.coast(i - half), m.coast(i), m.coast(i + half)) + half + (ship ? 6 + rnd() * 9 : 3 + rnd() * 9), d = Math.floor(rnd() * 4);
+    if (!dry(i, half) || m.boats.some(b => Math.hypot(b.i - i, b.j - j) < half + b.half + 2.5) || m.docks.some(o => Math.abs(o.i - i) < half + 2 && j < m.coast(o.i) + o.len + half + 2)) continue;
+    m.boats.push(Object.assign(put('port', pick(ship ? SHIPS : SAILING) + '-' + d, i, j, ship ? 'ship' : 'boat'), { half }));
+  }
+}
 function buildModel(data) {
   const m = { districts: [], blds: [], by: new Map(), rows: [], lines: [], trees: [], labels: [], cross: [], yards: [], squares: [] };
   const towns = data.namespaces.map(makeTown).filter(t => t.estates.length);
@@ -1673,6 +1745,8 @@ function buildModel(data) {
   const h = hsh(towns.map(t => t.ns.name).join('|'));
   m.coast = i => m.wj + 3 + 2.5 * Math.sin(i * .045 + h % 7) + 1.4 * Math.sin(i * .13 + (h >>> 4) % 5);
   terrain(m, h);
+  railPort(m, h);
+  const built = (i, j, e) => m.stations.some(o => near(i, j, o.r, e)) || m.art.some(a => a.kind === 'cargo' && Math.abs(a.i - i) < e && Math.abs(a.j - j) < e);   // a station's platform, a quay's cargo
   // Woods: seeded, clumped by a smooth noise, kept off towns, roads and the beach.
   let seed = h || 12345;
   const rnd = () => (seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296;
@@ -1681,7 +1755,7 @@ function buildModel(data) {
   for (let t = 0; t < n; t++) {
     const i = -18 + rnd() * (m.wi + 36), j = -18 + rnd() * (m.wj + 18);
     if (Math.sin(i * .09 + ph[0]) + Math.sin(j * .11 + ph[1]) + Math.sin((i + j) * .05 + ph[2]) < .6) continue;
-    if (j > m.coast(i) - 2 || [[-.6, -.6], [.6, -.6], [-.6, .6], [.6, .6]].some(([a, b]) => m.wet.has(ckey(Math.floor((i + a) / 2) * 2, Math.floor((j + b) / 2) * 2))) || [...towns, m.yard, m.rank].some(T => near(i, j, [T.i0, T.j0, T.i1, T.j1], 1.2)) || [...m.roads, m.yardRoad, m.rank.road].some(r => r.strips.some(s => near(i, j, s, .6)))) continue;
+    if (j > m.coast(i) - 2 || [[-.6, -.6], [.6, -.6], [-.6, .6], [.6, .6]].some(([a, b]) => m.wet.has(ckey(Math.floor((i + a) / 2) * 2, Math.floor((j + b) / 2) * 2))) || [...towns, m.yard, m.rank].some(T => near(i, j, [T.i0, T.j0, T.i1, T.j1], 1.2)) || [...m.roads, m.yardRoad, m.rank.road].some(r => r.strips.some(s => near(i, j, s, .6))) || built(i, j, 1.1)) continue;
     m.trees.push({ i, j, s: t, wild: true });
   }
   // Town parks: the plate left over between the ring road and the streets round its estates.
@@ -1703,7 +1777,7 @@ function buildModel(data) {
     const l = meadow ? (u < .6 ? FLOWER : TUFT) : u < .03 ? ROCK : wood && u < .09 ? WOODY : u < .45 ? TUFT : null;
     if (!l) continue;   // most throws place nothing: the costly look at towns and roads comes after
     if (j > m.coast(i) - 2.2 || m.wet.has(ckey(Math.floor(i / 2) * 2, Math.floor(j / 2) * 2)) || [...towns, m.yard, m.rank].some(T => near(i, j, [T.i0, T.j0, T.i1, T.j1], .6)) || [...m.roads, m.yardRoad, m.rank.road].some(r => r.strips.some(s => near(i, j, s, .4)))) continue;
-    prop(i, j, pick(l));
+    const n = pick(l); if (!built(i, j, .5)) prop(i, j, n);   // picked first: a prop that gives way to a platform leaves the rest where they were
   }
   for (const T of towns) for (let k = 0; k < T.w * T.d / 3; k++) {
     const i = T.i0 + pr() * T.w, j = T.j0 + pr() * T.d, u = pr();
@@ -1898,11 +1972,15 @@ function roadPaint(net) {
   return out;
 }
 // A tree, shrub, lamp or yard prop as a painted item: its place and a box that holds its sprite and shadow.
+// A station, a train's wagon, a pier, a boat (m.art) as a painted item: its place, and a box by its kind that holds any sprite of it.
+// A pier is painted by its far end, less a tile: after a boat moored behind it, before one moored in front.
+const ART_BB = { station: [-80, -52, 80, 46], car: [-36, -40, 36, 24], pier: [-125, -28, 30, 72], boat: [-34, -62, 34, 22], ship: [-80, -60, 80, 46], cargo: [-22, -46, 22, 14] };
+const artItem = a => { const [x, y] = P(a.i, a.j), b = ART_BB[a.kind]; return { k: a.i + a.j + (a.len || 1) - 1, a, x, y, bb: [x + b[0], y + b[1], x + b[2], y + b[3]] }; };
 const treeItem = t => { const [x, y] = P(t.i, t.j); return { k: t.i + t.j, t, x, y, bb: t.ind ? [x - 24, y - 38, x + 28, y + 10] : [x - 12, y - 28, x + 18, y + 6] }; };
 function renderWorld() {
   TM = THEME_MAP[document.body.classList.contains('dark') ? 'dark' : 'light'];
   // The other theme's building sheets go, so only one theme's are held decoded (about 30 MB, not 60); Life's are small and stay.
-  for (const k of [...SHEETS.keys()]) if (/^(city|sub|ind)-/.test(k) && !k.endsWith(TM === THEME_MAP.dark ? '-night' : '-day')) SHEETS.delete(k);
+  for (const k of [...SHEETS.keys()]) if (/^(city|sub|ind|rail|port)-/.test(k) && !k.endsWith(TM === THEME_MAP.dark ? '-night' : '-day')) SHEETS.delete(k);
   routeSet = new Set();   // a route belongs to the city it was drawn on (setTheme redraws it)
   // The land, in paint order, as { p: points, f: fill, z: zoning fill }.
   const dp = (i0, j0, i1, j1) => [P(i0, j0), P(i1, j0), P(i1, j1), P(i0, j1)];
@@ -1934,13 +2012,10 @@ function renderWorld() {
     const R = M.railPaint = { line: pts.map(p => P(p[0], p[1])), ties: [], rails: [], deck: [], boxes: [] };
     pts.slice(1).forEach((q, k) => { const p = pts[k], al = p[1] === q[1], len = Math.abs(q[0] - p[0]) + Math.abs(q[1] - p[1]), sg = Math.sign(q[0] - p[0] + q[1] - p[1]);
       const at = (u, v) => al ? P(p[0] + sg * u, p[1] + v) : P(p[0] + v, p[1] + sg * u);
-      for (let u = .35; u < len; u += .7) R.ties.push([at(u, -.6), at(u, .6)]);
-      for (const v of [-.3, .3]) R.rails.push([at(-.3, v), at(len + .3, v)]); });
-    for (const [p, q] of [[pts[0], pts[1]], [pts[pts.length - 1], pts[pts.length - 2]]]) {   // along the stub out of each town's gate
-      const al = p[1] === q[1], sg = Math.sign(q[0] - p[0] + q[1] - p[1]), box = (u0, u1, v0, v1, z, col) => { const a = al ? [p[0] + sg * u0, p[0] + sg * u1] : [p[0] + v0, p[0] + v1], b = al ? [p[1] + v0, p[1] + v1] : [p[1] + sg * u0, p[1] + sg * u1];
-        R.boxes.push(...boxFaces(Math.min(...a), Math.max(...a), Math.min(...b), Math.max(...b), 0, z, col)); };
-      box(.5, 3.6, .8, 1.7, 2, '#B7A98F'); box(2.4, 3.4, 1, 1.6, 8, '#C9B79C');
-    }
+      for (let u = .35; u < len; u += .7) R.ties.push([at(u, -.5), at(u, .5)]);
+      for (const v of [-.2, .2]) R.rails.push([at(-.2, v), at(len + .2, v)]); });   // the gauge of Kenney's wagons at their scale
+    for (const { r: [a, c, e, d] } of M.stations) { const al = e - a > d - c;   // the drawn platform and hut, where the station stands, until its sprite is in
+      R.boxes.push(...boxFaces(a, e, c, d, 0, 2, '#B7A98F'), ...boxFaces(al ? a + .2 : a + .1, al ? a + 1.2 : e - .1, al ? c + .1 : c + .2, al ? d - .1 : c + 1.2, 2, 8, '#C9B79C')); }
   }
   for (const b of M.bridges) {   // a parapet on each side of the deck; a rail bridge's deck under its ballast
     const { i, j } = b, sides = b.axis ? [[i + .02, i + .24, j, j + 2], [i + 1.76, i + 1.98, j, j + 2]] : [[i, i + 2, j + .02, j + .24], [i, i + 2, j + 1.76, j + 1.98]];
@@ -1982,7 +2057,7 @@ function renderWorld() {
     M.texts = M.labels.map(textOf);
     // Buildings, trees and masts in painter's order (back to front).
     const items = [...M.blds.map(b => (b.it = { k: (b.i0 + b.i1 + b.j0 + b.j1) / 2, b, bb: bldBB(b) })),
-      ...M.trees.filter(t => !t.park).map(treeItem)];
+      ...M.trees.filter(t => !t.park).map(treeItem), ...M.art.map(artItem)];
     // A radio quarter (event classes) gets a broadcast mast in the middle.
     M.masts = M.districts.filter(d => d.radio).map(d => { const [ci, cj] = mastOf(d); return [ci, cj, ...P(ci, cj)]; });
     for (const [ci, cj, x, y] of M.masts) items.push({ k: ci + cj, mast: true, x, y, bb: [x - 24, y - 230, x + 24, y + 6] });
@@ -2514,9 +2589,10 @@ function draw(c, sc, tx, ty, px, lite, band) {
     }
   }
   if (M.railPaint) {   // the rail: far out one line; nearer, a rail bridge's deck, ballast, sleepers and rails, and the stations
-    const R = M.railPaint;
+    const R = M.railPaint, railT = 'rail-' + (TM === THEME_MAP.dark ? 'night' : 'day');
     if (lite) line([R.line], shade(TM.yard, .55), Math.max(4, 1.5 / px), []);
-    else { for (const p of R.deck) fill(p, shade('#8A8580', TM.face)); line([R.line], TM.yard, 26, []); line(R.ties, shade(TM.yard, .6), 3, []); line(R.rails, shade(TM.dash, .8), 1.4, []); for (const [p, col] of R.boxes) fill(p, col); }
+    else { for (const p of R.deck) fill(p, shade('#8A8580', TM.face)); line([R.line], TM.yard, 26, []); line(R.ties, shade(TM.yard, .6), 3, []); line(R.rails, shade(TM.dash, .8), 1.4, []);
+      if (!(ART && ART[railT] && sheet(railT))) for (const [p, col] of R.boxes) fill(p, col); }   // the drawn platform and hut stand in for Kenney's station
   }
   if (!lite) for (const [p, col] of M.bridgePaint || []) fill(p, col);   // the bridges' parapets
   const vis = M.lc.filter(on);
@@ -2593,6 +2669,12 @@ function draw(c, sc, tx, ty, px, lite, band) {
         for (const q of [.4, .8, 1.2, 1.6]) { const [cx, cy] = P(i + yw - .3, j + yd - q); fill([[cx - 2, cy], [cx, cy - 6], [cx + 2, cy]], '#F08A3C'); }   // cones by the gate
         yardFence(fill, line, o.y, false);
       }
+      continue;
+    }
+    if (o.a) {   // a station, a wagon, a pier, a boat: Kenney's sprite or nothing, and nothing far out
+      if (lite) continue;
+      const name = o.a.kit + (TM === THEME_MAP.dark ? '-night' : '-day'), m = ART && ART[name], im = m && sheet(name), sp = im && m[o.a.n];
+      if (sp) stamp(ctx, im, sp, o.x, o.y, 1 / ART_S);
       continue;
     }
     if (o.t) {   // a tree

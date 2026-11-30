@@ -14,7 +14,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 // at elevation 30 degrees from +i +j gives that 2:1 view: a tile's side spans 20 map units across, a tile of height 24.49 up.
 // S sprite pixels per map unit, so a sprite drawn at 1/S its size lands on the map's own scale.
 const S = 3, K = 20 * S / Math.SQRT1_2, UP = K * Math.cos(Math.PI / 6) / S;   // UP: map units per tile of height (24.49)
-// A kit is kits/<name>: its .glb models and their Textures, as bake.mjs unpacks them from Kenney's zips (com, sub, ind, road, car, ppl, nat).
+// A kit is kits/<name>: its .glb models and their Textures, as bake.mjs unpacks them from Kenney's zips (com, sub, ind, road, car, ppl, nat, trn, wat, pir).
 const loader = new GLTFLoader(), cache = new Map();
 const load = (kit, name) => { const k = kit + name; if (!cache.has(k)) cache.set(k, loader.loadAsync(`kits/${kit}/${name}.glb`).then(g => g.scene)); return cache.get(k); };
 const img = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
@@ -53,7 +53,7 @@ function stage(night) {
   return sc;
 }
 // A model scaled to fit (its larger side a footprint of `fit` tiles, or scale s), turned by rot, standing centred on the origin.
-async function model(kit, name, { fit = 0, s = 1, h = 0, rot = 0, zone = '', night = false } = {}) {
+async function model(kit, name, { fit = 0, s = 1, h = 0, rot = 0, zone = '', night = false, sink = 0 } = {}) {
   const src = await load(kit, name), m = kit === 'ppl' ? SkeletonUtils.clone(src) : src.clone(true);
   m.rotation.y = rot; m.updateMatrixWorld(true);
   const b = new THREE.Box3().setFromObject(m, true), sz = b.getSize(new THREE.Vector3());
@@ -63,9 +63,11 @@ async function model(kit, name, { fit = 0, s = 1, h = 0, rot = 0, zone = '', nig
   if (kit === 'nat') m.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.metalness = 0; if (LEAF[o.material.name]) o.material.color.set(LEAF[o.material.name]); } });   // the kit's materials are all metal, which renders near black
   m.traverse(o => { if (!o.isMesh) return; o.castShadow = o.receiveShadow = true; if (map || glow) { o.material = o.material.clone(); if (map) o.material.map = map; if (glow) { o.material.emissive = new THREE.Color('#fff'); o.material.emissiveMap = glow; o.material.emissiveIntensity = .9; } } });
   const b2 = new THREE.Box3().setFromObject(m, true), c = b2.getCenter(new THREE.Vector3());
-  m.position.set(-c.x, -b2.min.y, -c.z);
+  m.position.set(-c.x, -b2.min.y - sink * k, -c.z);
+  if (sink) m.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.clippingPlanes = [WATERLINE]; o.material.clipShadows = true; } });   // afloat: the hull below the water is cut away
   return { m, height: b2.max.y - b2.min.y };
 }
+const WATERLINE = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 // Render a scene, crop to what was drawn, and give back the crop with the ground origin's place in it.
 const crop = document.createElement('canvas'), cx = crop.getContext('2d', { willReadFrequently: true });
 function shoot(sc) {
@@ -109,6 +111,19 @@ const NAT_S = .58, NAT = ['tree_default', 'tree_oak', 'tree_fat', 'tree_detailed
 // The ground's small things half as big again, so a flower still reads at mid zoom.
 const PROP_S = .88, PROPS = ['grass', 'grass_large', 'grass_leafs', 'flower_redA', 'flower_yellowA', 'flower_purpleA', 'flower_redC', 'flower_yellowC', 'flower_purpleC',
   'rock_smallA', 'rock_smallC', 'rock_smallFlatA', 'stone_smallB', 'mushroom_redGroup', 'mushroom_tanGroup', 'stump_round', 'log'];
+// The Train Kit (#70), all at one scale: engines in 4 headings, wagons (the same from either end) in 2. Its track pieces are not
+// used: at this scale a straight is one cell of the line's lattice and the small corner turns inside one, so they fit, but the
+// track is half a tile of sleepers with no bed, and the kit has no level crossing for the cells the line shares with roads. It
+// has no station either: station() builds one from the Industrial kit's vaulted hall, a platform and a canopy.
+const TRN_S = .5, ENG = ['locomotive-a', 'locomotive-b', 'locomotive-c', 'diesel-a', 'diesel-b', 'diesel-c'],
+  WAG = ['carriage-box', 'carriage-coal', 'carriage-container-blue', 'carriage-container-green', 'carriage-container-red', 'carriage-dirt', 'carriage-flatbed-wood', 'carriage-lumber', 'carriage-tank', 'carriage-tank-large', 'carriage-wood', 'locomotive-passenger-a', 'locomotive-passenger-b'];
+// The Watercraft Pack (#71), all at one scale: [model, how deep it sits in the water, in model units]. Boats small enough to moor
+// at a pier, ships for the open sea, each in 4 headings; buoys and the quay's cargo in one. The pack has no dock: pier() lays the
+// Pirate Kit's platforms in a row.
+const WAT_S = .26, BOATS = [['boat-fishing-small', .2], ['boat-row-small', .08], ['boat-row-large', .08], ['boat-sail-a', .2], ['boat-sail-b', .2], ['boat-speed-a', .16], ['boat-speed-e', .16], ['boat-speed-f', .16], ['boat-speed-j', .16],
+  ['boat-tug-a', .2], ['boat-tug-b', .2], ['boat-tug-c', .2], ['boat-house-a', .22], ['boat-house-b', .22], ['boat-house-c', .22], ['boat-house-d', .22],
+  ['boat-tow-a', .35], ['ship-cargo-a', .4], ['ship-cargo-b', .4], ['ship-cargo-c', .4]],
+  FLOAT = [['buoy', .25], ['buoy-flag', .25]], CARGO = ['cargo-container-a', 'cargo-container-b', 'cargo-container-c', 'cargo-pile-a', 'cargo-pile-b'];
 const PPL = ['character-female-a', 'character-female-b', 'character-male-a', 'character-male-c', 'character-female-d', 'character-male-e', 'character-worker'];
 
 const out = {}, add = (sheet, entry) => (out[sheet] = out[sheet] || []).push(entry);
@@ -128,6 +143,17 @@ for (const night of [false, true]) {
   if (go('ppl')) for (const n of PPL) for (let dir = 0; dir < 4; dir++) { const { m } = await model('ppl', n, { h: .2, rot: ROT[dir], night }); await one(`ppl-${T}`, `${n.replace('character-', '')}-${dir}`, [m], night, 0); }
   if (go('nat')) for (const n of NAT) { const { m, height } = await model('nat', n, { s: NAT_S, night }); await one(`nat-${T}`, n, [m], night, height * UP); }
   if (go('nat')) for (const n of PROPS) { const { m, height } = await model('nat', n, { s: PROP_S, night }); await one(`nat-${T}`, n, [m], night, height * UP); }
+  if (go('rail')) {
+    for (const n of ENG) for (let dir = 0; dir < 4; dir++) { const { m } = await model('trn', 'train-' + n, { s: TRN_S, rot: ROT[dir], night }); await one(`rail-${T}`, `${n}-${dir}`, [m], night, 0); }
+    for (const n of WAG) for (let dir = 0; dir < 2; dir++) { const { m } = await model('trn', 'train-' + n, { s: TRN_S, rot: ROT[dir], night }); await one(`rail-${T}`, `${n}-${dir}`, [m], night, 0); }
+    for (let dir = 0; dir < 2; dir++) await one(`rail-${T}`, 'station-' + dir, await station(dir, night), night, 0);
+  }
+  if (go('port')) {
+    for (const [n, sink] of BOATS) for (let dir = 0; dir < 4; dir++) { const { m } = await model('wat', n, { s: WAT_S, rot: ROT[dir], night, sink }); await one(`port-${T}`, `${n}-${dir}`, [m], night, 0); }
+    for (const [n, sink] of FLOAT) { const { m } = await model('wat', n, { s: WAT_S, night, sink }); await one(`port-${T}`, n, [m], night, 0); }
+    for (const n of CARGO) { const { m } = await model('wat', n, { s: WAT_S, rot: Math.PI / 2, night }); await one(`port-${T}`, n, [m], night, 0); }
+    for (const len of [4, 5]) await one(`port-${T}`, 'pier-' + len, await pier(len, night), night, 0);
+  }
   if (go('site')) { for (let k = 1; k <= 6; k++) await one(`site-${T}`, `lot-${k}`, await lotSite(k, night), night, 0); await one(`site-${T}`, 'yard', await yard(night), night, 0); }
 }
 window.BAKE = Object.fromEntries(Object.entries(out).map(([k, v]) => [k, pack(v)]));
@@ -150,6 +176,26 @@ async function at(kit, name, i, j, opt) { const { m } = await model(kit, name, o
 async function fence(parts, i0, j0, w, d, gate, night) {
   for (let i = 0; i < w - .01; i += .38) { parts.push(await at('road', 'construction-fence', i0 + i + .19, j0, { rot: Math.PI / 2, night })); if (gate == null || Math.abs(i0 + i + .19 - gate) > .5) parts.push(await at('road', 'construction-fence', i0 + i + .19, j0 + d, { rot: Math.PI / 2, night })); }
   for (let j = 0; j < d - .01; j += .38) parts.push(await at('road', 'construction-fence', i0, j0 + j + .19, { night }), await at('road', 'construction-fence', i0 + w, j0 + j + .19, { night }));
+}
+// A station, its platform 3.1 x 1.2 tiles round the origin: along i with the track on its +j side (dir 0), or along j with the
+// track on its +i side (dir 1). The hall at one end, a canopy on posts over the rest, a bench and two people waiting.
+async function station(dir, night) {
+  const g = new THREE.Group(), roof = '#8E4B3A', post = '#5B6068';
+  g.add(box(3.1, .07, 1.2, 0, 0, 0, '#B7A98F'), box(3.1, .012, .06, 0, .07, .5, '#E8C24A'));
+  g.add(await at('ind', 'building-j', -.9, -.02, { fit: 1.1, night, y: .07 }));
+  for (const x of [-.2, .6, 1.4]) for (const z of [-.42, .42]) g.add(box(.04, .56, .04, x, .07, z, post));
+  g.add(box(1.85, .04, 1.08, .6, .63, 0, roof), box(1.85, .025, .12, .6, .67, 0, '#6E3A2D'));
+  g.add(box(.5, .06, .12, .5, .07, -.42, '#B08A5A'), box(.5, .1, .03, .5, .13, -.48, '#B08A5A'));
+  g.add(await at('ppl', 'character-female-b', 1.05, .15, { h: .2, rot: .4, night, y: .07 }), await at('ppl', 'character-male-c', .1, .2, { h: .2, rot: -.5, night, y: .07 }));
+  g.rotation.y = dir ? Math.PI / 2 : 0;
+  return [g];
+}
+// A pier out to sea (+j) from the origin, a tile wide and len tiles long: a ramp up from the sand, the Pirate Kit's platforms on
+// their legs, and one with mooring posts at the end.
+async function pier(len, night) {
+  const p = [await at('wat', 'ramp', 0, .5, { fit: 1, night })];
+  for (let k = 1; k < len; k++) p.push(await at('pir', k === len - 1 ? 'structure-platform-dock' : 'structure-platform', 0, k + .5, { fit: 1, night }));
+  return p;
 }
 // A lot (2 x 2 tiles round the origin) going up: k of six stages. The frame rises a floor a stage, from the slab.
 async function lotSite(k, night) {
