@@ -324,7 +324,7 @@ try { const t = localStorage.getItem('cimcity-theme'), h = new Date().getHours()
 <!-- The moving map stays out of the accessibility tree: it repaints and moves every frame, and assistive tech
      (or any UI Automation client) would recompute it each time. The side panel is the keyboard and screen-reader route. -->
 <div id="mapMove" aria-hidden="true"><canvas id="far" width="1" height="1"></canvas><canvas id="city"></canvas><svg id="map">
-  <g id="subway"></g><g id="route"></g><g id="signs"></g><g id="life" aria-hidden="true"></g><g id="pins"></g><g id="hover" aria-hidden="true"></g><g id="sel" aria-hidden="true"></g>
+  <g id="subway"></g><g id="route"></g><g id="signs"></g><g id="rides" aria-hidden="true"></g><g id="life" aria-hidden="true"></g><g id="pins"></g><g id="hover" aria-hidden="true"></g><g id="sel" aria-hidden="true"></g>
 </svg></div>
 <div id="weather" aria-hidden="true"></div>
 </main>
@@ -1022,7 +1022,7 @@ let D = null, M = null;
 const isSite = ns => /^root\\sms\\site_/i.test(ns);
 // Which city a namespace belongs to, for imports and for live mode: root\SMS and below is ConfigMgr.
 const tabOf = ns => /^root\\sms/i.test(ns) ? 'configmgr' : 'windows';
-// ConfigMgr site namespace: one town (a walled campus) split into neighborhoods by feature area. First match wins.
+// ConfigMgr site namespace: one town (a campus) split into neighborhoods by feature area. First match wins.
 // The patterns were fitted to the class names of a real lab site (1,272 classes: 1,257 buildings and 15 associations),
 // so that Site Hall, the catch-all, keeps only site administration: site control, boundaries, discovery, migration,
 // console data. A review of what Site Hall still held there (122 buildings): the 10 indication classes and the 4 error
@@ -1440,7 +1440,7 @@ const cellsOf = r => [Math.ceil(r.i0 / 2) * 2, r.j0, Math.floor(r.i1 / 2) * 2, r
 const roadless = r => !r.ave && !r.fixed && !(r.d.rowN && r.d.rowN[r.d.segs[r.sg].branch ?? r.sg]);
 // Whether cell k holds the river, the rail or a hill (terrain: after the roads), which a wide bend's arc must not sweep over.
 const terrainAt = (m, k) => { const [i, j] = k.split(',').map(Number);
-  return !!(m.river && m.river.cells.includes(k)) || !!(m.rail && [...routeCells(m.rail.pts, [])].includes(k)) || (m.hills || []).some(h => Math.hypot(h.i - i - 1, h.j - j - 1) < h.r * 1.32 + 1.42); };
+  return !!(m.river && m.river.cells.includes(k)) || !!(m.railC && m.railC.has(k)) || (m.hills || []).some(h => Math.hypot(h.i - i - 1, h.j - j - 1) < h.r * 1.32 + 1.42); };
 // The whole network of model m: towns, rows, roads between towns, the depots' roads (their pads count as an arm, not as road).
 function roadNet(m) {
   const set = new Map();
@@ -1580,19 +1580,95 @@ function fillDistrict(m, d) {
     if (bs.length >= 6) { const c = landmarkOf(bs.map(b => b.c)); bs.find(b => b.c === c).lm = true; }
 }
 // ---------- terrain ----------
-// A rail line between the two biggest towns, a river from the north edge to the sea, a bridge wherever a road or the rail crosses
-// it, and hills on open ground. All of it is laid out after the towns, roads and depots, from the names' seed h, and nothing is
+// The rail lines, each a run of the 2-tile cells Kenney's track tiles fill, laid after the roads and before the river:
+//   pass: from the centre (the biggest city town) to where people live (the nearest suburb town; with none, the next biggest
+//     town). It ends in a quarter's square at each town: along the square's lower half, out across the town's edge avenue
+//     and three cells on. A town with no square it can use has a stub three cells straight out of a side instead.
+//   freight: from the port town to the nearest industrial town, between such stubs outside them; no stations.
+//   loop: a ring round a town that no other line ends at, as close to it as it fits (1 to 3 cells out); a passenger line with
+//     one station, on the town's side of the track.
+// But for a passenger line's ends, a line keeps a cell clear of the towns, the depots and the other lines, and off the beach. It may cross a straight piece of
+// road straight across, and never runs along a road or turns on one. cells: the cells' corners in order (a loop's go round).
+function railLines(m) {
+  const T = m.towns, depots = [...m.yards, m.rank], taken = new Set(), lines = [], U = [[1, 0], [0, 1], [-1, 0], [0, -1]], ev = v => Math.floor(v / 2) * 2;
+  const boxes = [...T, ...depots].map(t => [t.i0 - 2, t.j0 - 2, t.i1 + 2, t.j1 + 2]);
+  const shut = (i, j, own = -1) => { if (j + 2 > m.coast(i + 1) - 3 || boxes.some((b, k) => k !== own && i < b[2] && i + 2 > b[0] && j < b[3] && j + 2 > b[1])) return true;   // own: a town whose ground it may be on
+    for (let a = -2; a <= 2; a += 2) for (let b = -2; b <= 2; b += 2) if (taken.has(ckey(i + a, j + b))) return true; return false; };
+  const road = (i, j) => { const c = m.net.cells.get(ckey(i, j)); return !c ? undefined : c.piece === 'straight' && !c.wide ? c.rot : -1; };   // the axis a road cell may not be entered along; -1: not at all
+  const done = (kind, cells, a, b, loop, sq = [null, null]) => { const c = cells.map(([i, j]) => [i + 1, j + 1]), n = c.length, turn = k => (c[(k + n - 1) % n][0] === c[k][0]) !== (c[k][0] === c[(k + 1) % n][0]);
+    const pts = loop ? c.filter((q, k) => turn(k)) : c.filter((q, k) => !k || k === n - 1 || turn(k)); if (loop) pts.push(pts[0]);
+    for (const [i, j] of cells) taken.add(ckey(i, j));
+    lines.push({ kind, loop, cells, a, b, sq, pts, strips: pts.slice(1).map((q, k) => [Math.min(q[0], pts[k][0]) - 1, Math.min(q[1], pts[k][1]) - 1, Math.max(q[0], pts[k][0]) + 1, Math.max(q[1], pts[k][1]) + 1]) }); };
+  // The stubs a line may start from at town t: three cells straight out of a side, 4 or 8 tiles along from its middle, off the roads.
+  const stubs = t => { const out = [], mi = (t.i0 + t.i1) / 2, mj = (t.j0 + t.j1) / 2;
+    for (let d = 0; d < 4; d++) for (const o of [4, -4, 8, -8]) {
+      const c0 = d === 0 ? [2 * Math.ceil((t.i1 + 2) / 2), ev(mj + o)] : d === 2 ? [ev(t.i0 - 2) - 2, ev(mj + o)] : d === 1 ? [ev(mi + o), 2 * Math.ceil((t.j1 + 2) / 2)] : [ev(mi + o), ev(t.j0 - 2) - 2];
+      if (d % 2 ? c0[0] < t.i0 || c0[0] + 2 > t.i1 : c0[1] < t.j0 || c0[1] + 2 > t.j1) continue;
+      const cs = [0, 1, 2].map(q => [c0[0] + 2 * q * U[d][0], c0[1] + 2 * q * U[d][1]]);
+      if (!cs.some(([i, j]) => shut(i, j) || road(i, j) !== undefined)) out.push({ d, cs, o: Math.abs(o) }); }
+    return out; };
+  // The stubs that end in a square of town t. A quarter on the town's west or east edge has one out through that side: from
+  // inside, up to four cells along the lower half of its square (short of a radio mast in the middle), the cell of the edge
+  // avenue, crossed straight, and three cells beyond. sq: the quarter.
+  const inSquare = t => { const out = [], own = T.indexOf(t);
+    for (const q of t.estates) for (const d of [2, 0]) { if (d ? q.i0 - RING !== t.i0 : q.i1 + RING !== t.i1) continue;
+      const w = q.i1 - q.i0, n = Math.min(4, q.radio ? Math.floor((w / 2 - 1) / 2) : Math.floor(w / 2)), j = q.j0 + 2; if (n < 2) continue;
+      const cs = Array.from({ length: n + 4 }, (_, k) => [d ? q.i0 + 2 * (n - 1 - k) : q.i1 - 2 * (n - k), j]);
+      if (cs.every(([i, j], k) => !shut(i, j, k < n + 3 ? own : -1) && road(i, j) === (k === n ? 1 : undefined))) out.push({ d, cs, o: 0, sq: q }); }
+    return out; };
+  // The cheapest way from a stub of a to a stub of b: a cell costs 1, a turn 3 more, a road to cross 6 more.
+  const link = (kind, a, b, A = stubs(a), B = stubs(b)) => {
+    if (!A.length || !B.length) return;
+    const bb = [Math.min(a.i0, b.i0) - 30, Math.min(a.j0, b.j0) - 30, Math.max(a.i1, b.i1) + 30, Math.max(a.j1, b.j1) + 30], key = (i, j, d) => i + ',' + j + ',' + d;
+    const dist = new Map(), prev = new Map(), from = new Map(), goals = new Map(B.map(g => [key(...g.cs.at(-1), (g.d + 2) % 4), g])), heap = [];
+    const push = (c, v) => { heap.push([c, v]); for (let q = heap.length - 1, u; q && heap[u = (q - 1) >> 1][0] > c; q = u) [heap[u], heap[q]] = [heap[q], heap[u]]; };
+    const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last;
+      for (let q = 0; ;) { const l = 2 * q + 1, r = l + 1; let n = q; if (l < heap.length && heap[l][0] < heap[n][0]) n = l; if (r < heap.length && heap[r][0] < heap[n][0]) n = r; if (n === q) break; [heap[n], heap[q]] = [heap[q], heap[n]]; q = n; } }
+      return top; };
+    const far = (i, j) => (Math.max(0, b.i0 - i - 2, i - b.i1) + Math.max(0, b.j0 - j - 2, j - b.j1)) / 2;   // cells still to go, at least
+    for (const g of A) { const z = g.cs.at(-1), k = key(...z, g.d); dist.set(k, g.o * .1); from.set(k, g); push(g.o * .1 + far(...z), [...z, g.d, g.o * .1]); }
+    while (heap.length) {
+      const [, [i, j, d, c]] = pop(), k = key(i, j, d); if (c > dist.get(k)) continue;
+      if (goals.has(k)) { const mid = []; let q = k; for (; prev.has(q); q = prev.get(q)) mid.unshift(q.split(',').slice(0, 2).map(Number)); mid.unshift(q.split(',').slice(0, 2).map(Number));
+        const g0 = from.get(q), g1 = goals.get(k), cells = [...g0.cs.slice(0, -1), ...mid, ...g1.cs.slice(0, -1).reverse()];
+        return new Set(cells.map(x => ckey(...x))).size === cells.length ? (done(kind, cells, a, b, false, [g0.sq || null, g1.sq || null]), true) : false; }
+      const on = road(i, j) !== undefined;
+      for (let e = 0; e < 4; e++) { if (e === (d + 2) % 4 || on && e !== d) continue;
+        const ni = i + 2 * U[e][0], nj = j + 2 * U[e][1]; if (ni < bb[0] || nj < bb[1] || ni > bb[2] || nj > bb[3] || shut(ni, nj)) continue;
+        const r = road(ni, nj); if (r !== undefined && (r === -1 || r === e % 2)) continue;
+        const nc = c + 1 + (e !== d ? 3 : 0) + (r !== undefined ? 6 : 0), nk = key(ni, nj, e);
+        if (nc < (dist.has(nk) ? dist.get(nk) : Infinity)) { dist.set(nk, nc); prev.set(nk, k); push(nc + far(ni, nj), [ni, nj, e, nc]); } }
+    }
+  };
+  // A ring round t, D cells out: along each side it may cross a road straight across; its corners stand on open ground.
+  const ring = t => { for (const D of [1, 2, 3]) {
+    const a = ev(t.i0 - 2) - 2 * D, b = 2 * Math.ceil((t.i1 + 2) / 2) + 2 * (D - 1), c = ev(t.j0 - 2) - 2 * D, e = 2 * Math.ceil((t.j1 + 2) / 2) + 2 * (D - 1), cells = [];
+    for (let i = b; i > a; i -= 2) cells.push([i, e, 0]); for (let j = e; j > c; j -= 2) cells.push([a, j, 1]); for (let i = a; i < b; i += 2) cells.push([i, c, 0]); for (let j = c; j < e; j += 2) cells.push([b, j, 1]);
+    const corner = (i, j) => (i === a || i === b) && (j === c || j === e);
+    if (cells.some(([i, j, ax]) => { const r = road(i, j); return shut(i, j) || r !== undefined && (corner(i, j) || r === -1 || r === ax); })) continue;
+    const st = Math.floor((b - a) / 4); return done('loop', [...cells.slice(st), ...cells.slice(0, st)].map(([i, j]) => [i, j]), t, t, true); } };   // it starts in the middle of the side nearest the eye
+  // The passenger line: the centre, then the suburbs nearest first, then the other towns biggest first; squares before stubs.
+  if (T.length > 1) { const c = T.find(t => t.kind === 'city') || T[0], gap = t => Math.hypot(t.i0 + t.i1 - c.i0 - c.i1, t.j0 + t.j1 - c.j0 - c.j1), C = [inSquare(c), stubs(c)];
+    pass: for (const t of [...T.filter(t => t.kind === 'suburb' && t !== c).sort((x, y) => gap(x) - gap(y)), ...T.filter(t => t.kind !== 'suburb' && t !== c)]) { const S = [inSquare(t), stubs(t)];
+      for (const [x, y] of [[0, 0], [0, 1], [1, 0], [1, 1]]) if (link('pass', c, t, C[x], S[y])) break pass; } }
+  const pairs = T.filter(t => t.kind === 'port').flatMap(a => T.filter(t => t.kind === 'industrial').map(b => [a, b, Math.hypot(a.i0 + a.i1 - b.i0 - b.i1, a.j0 + a.j1 - b.j0 - b.j1)])).sort((x, y) => x[2] - y[2]);
+  if (pairs.length) link('freight', pairs[0][0], pairs[0][1]);
+  let loops = Math.max(1, Math.min(4, Math.round(T.length / 5)));
+  for (const t of T) if (loops && !lines.some(l => l.a === t || l.b === t)) { const n = lines.length; ring(t); if (lines.length > n) loops--; }
+  return lines;
+}
+// The rail lines (railLines), a river from the north edge to the sea, a bridge wherever a road or a line crosses
+// one, and hills on open ground. All of it is laid out after the towns, roads and depots, from the names' seed h, and nothing is
 // placed round it: towns, roads and buildings stand where they would without it.
 function terrain(m, h) {
   const T = m.towns, depots = [...m.yards, m.rank];
-  // The rail: on the road lattice from gates 4 tiles along from the roads' (buildRoads, avoiding the towns), never in m.net.
-  m.rail = T.length > 1 ? buildRoads([T[0], T[1]], [...T, ...depots], null, 4)[0] : null;
-  const railC = new Set(m.rail ? routeCells(m.rail.pts, []) : []);
+  m.rails = railLines(m);
+  const railC = m.railC = new Set(m.rails.flatMap(r => r.cells.map(c => ckey(c[0], c[1]))));
   // Where the river may cross a road or the rail: only a straight cell, straight across (cross: the axis it runs on, 0 along i).
   const cross = new Map();
   for (const [k, c] of m.net.cells) cross.set(k, c.piece === 'straight' && !c.wide ? c.rot : -1);   // never on a wide bend's arc
-  for (const k of railC) { const [i, j] = k.split(',').map(Number), { piece, rot } = pieceOf(ARMS.map(([a, b]) => railC.has(ckey(i + a, j + b))));
-    cross.set(k, cross.has(k) || piece !== 'straight' ? -1 : rot); }
+  for (const r of m.rails) r.cells.forEach(([i, j], q) => { const n = r.cells.length, a = r.cells[r.loop ? (q + n - 1) % n : Math.max(0, q - 1)], b = r.cells[r.loop ? (q + 1) % n : Math.min(n - 1, q + 1)], k = ckey(i, j);
+    cross.set(k, cross.has(k) || (a[0] !== b[0] && a[1] !== b[1]) ? -1 : a[1] === b[1] ? 0 : 1); });   // a line's straight cell, where no road crosses it
   // The river: the cheapest way over the 2-tile cells from the north edge to the sea, round towns and depots; a seeded noise
   // makes it wander, and a crossing costs extra, so it crosses few roads. ponytail: Dijkstra on a binary heap over the whole
   // region, once per city; a few hundred thousand cells at 500 towns.
@@ -1637,7 +1713,7 @@ function terrain(m, h) {
   // Hills: seeded mounds on open ground, clear of towns, depots, roads, the rail, the river and the beach.
   m.hills = [];
   const want = Math.max(3, Math.min(30, Math.round(m.wi * m.wj / 3000))), over = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
-  const strips = [...m.roads, ...depots.map(y => y.road), ...(m.rail ? [m.rail] : [])].flatMap(r => r.strips), wetB = [...wet].map(k => { const [i, j] = k.split(',').map(Number); return [i, j, i + 2, j + 2]; });
+  const strips = [...m.roads, ...depots.map(y => y.road), ...m.rails].flatMap(r => r.strips), wetB = [...wet].map(k => { const [i, j] = k.split(',').map(Number); return [i, j, i + 2, j + 2]; });
   for (let k = 0; k < want * 20 && m.hills.length < want; k++) {
     const r = 5 + rnd() * 7, i = rnd() * m.wi, j = rnd() * m.wj, box = [i - r - 2, j - r - 2, i + r + 2, j + r + 2];
     if (j + r > m.coast(i) - 3 || [...T, ...depots].some(t => over(box, [t.i0, t.j0, t.i1, t.j1])) || strips.some(st => over(box, st)) || wetB.some(b => over(box, b)) || m.hills.some(o => Math.hypot(o.i - i, o.j - j) < o.r + r + 2)) continue;
@@ -1651,44 +1727,78 @@ function terrain(m, h) {
 // Kenney's art that stands on the map as items of its own (m.art, painted by artItem): the rail sheet's stations and train, the
 // port sheet's piers, cargo, buoys and boats. Placed after the terrain from a seed of their own, so the hills, the woods and the
 // ground's props stay where they were. n: the sprite; kind: its size on screen (ART_BB).
-const ENGINES = ['locomotive-a', 'locomotive-b', 'locomotive-c', 'diesel-a', 'diesel-b', 'diesel-c'], COACHES = ['locomotive-passenger-a', 'locomotive-passenger-b'],
+// Kenney's trains by what they are. A passenger set (SETS) is a cab car (-a) at each end with its own cars (-b, -c) between.
+const STEAM = ['locomotive-a', 'locomotive-b', 'locomotive-c'], DIESEL = ['diesel-a', 'diesel-b', 'diesel-c'], TRAMS = ['tram-classic', 'tram-round', 'tram-modern'], SETS = ['electric-city', 'electric-bullet', 'electric-double', 'electric-square', 'electric-subway'];
+const ENGINES = [...STEAM, ...DIESEL, 'diesel-box-a', ...TRAMS, ...SETS.map(n => n + '-a')], COACHES = ['locomotive-passenger-a', 'locomotive-passenger-b', 'diesel-box-b', 'diesel-box-c', ...SETS.flatMap(n => [n + '-b', n + '-c'])],
   WAGONS = ['carriage-box', 'carriage-coal', 'carriage-container-blue', 'carriage-container-green', 'carriage-container-red', 'carriage-dirt', 'carriage-flatbed-wood', 'carriage-lumber', 'carriage-tank', 'carriage-tank-large', 'carriage-wood'];
 const MOORED = ['boat-fishing-small', 'boat-row-small', 'boat-row-large', 'boat-sail-a', 'boat-sail-b', 'boat-speed-a', 'boat-speed-e', 'boat-speed-f', 'boat-speed-j', 'boat-tug-a', 'boat-tug-b', 'boat-tug-c', 'boat-house-a', 'boat-house-b', 'boat-house-c', 'boat-house-d'],
   SAILING = ['boat-fishing-small', 'boat-sail-a', 'boat-sail-b', 'boat-speed-a', 'boat-speed-e', 'boat-speed-f', 'boat-speed-j', 'boat-tug-a', 'boat-tug-b', 'boat-tug-c'], SHIPS = ['ship-cargo-a', 'ship-cargo-b', 'ship-cargo-c', 'boat-tow-a'],
   CARGO = ['cargo-container-a', 'cargo-container-b', 'cargo-container-c', 'cargo-pile-a', 'cargo-pile-b'];
+// Along a line's path (cum: the length up to each of its points), the place s tiles from its start and the heading there. A loop goes round.
+function pathAt(L, s) {
+  const len = L.cum[L.cum.length - 1]; s = L.loop ? ((s % len) + len) % len : Math.max(0, Math.min(len, s));
+  let k = 1; while (k < L.cum.length - 1 && L.cum[k] < s) k++;
+  const a = L.path[k - 1], b = L.path[k], f = (s - L.cum[k - 1]) / (L.cum[k] - L.cum[k - 1]), di = b[0] - a[0], dj = b[1] - a[1];
+  return { i: a[0] + di * f, j: a[1] + dj * f, h: Math.abs(di) > Math.abs(dj) ? (di > 0 ? 0 : 2) : dj > 0 ? 1 : 3 };
+}
+// A car's sprite at heading h: an engine or a cab car (f: +1 facing up the line, -1 down it) has four, a wagon or a coach (f: 0) two.
+const carName = (c, h) => c.base + '-' + (c.f ? (c.f > 0 ? h : (h + 2) % 4) : h % 2);
 const CAR = 1.5, DOCK_REACH = 14, MOUTH = 7;   // a wagon and its coupling, in tiles; how far from the sea a port still gets piers; how wide a berth the river mouth gets
 function railPort(m, h) {
   let s = (h ^ 0x7A11C0) >>> 0 || 7;
   const rnd = () => (s = (s * 1103515245 + 12345) >>> 0) / 4294967296, pick = l => l[Math.floor(rnd() * l.length)];
   const put = (kit, n, i, j, kind) => { const a = { kit, n, i, j, kind }; m.art.push(a); return a; };
-  m.art = []; m.stations = []; m.train = null; m.docks = []; m.boats = [];
-  if (m.rail) {
-    // A station at each end, where the line stops a tile short of the town's rim: its platform beside the last straight, on the
-    // side away from the eye (-i or -j) so a train at it is never hidden, or the other side when that one is taken: by the
-    // line's own bend, a road or a town. With both sides taken, that end has no station. r: the platform's tiles.
-    const pts = m.rail.pts, dir = (p, q) => p[1] === q[1] ? (q[0] > p[0] ? 0 : 2) : q[1] > p[1] ? 1 : 3;   // a heading: 0..3 is +i, +j, -i, -j
-    const road = (i, j) => m.net.cells.has(ckey(Math.floor(i / 2) * 2, Math.floor(j / 2) * 2));
-    for (const [p, q] of [pts, [...pts].reverse()]) {
-      const d = dir(p, q), u = 3.05 * [1, 1, -1, -1][d];
-      for (const v of [-1.4, 1.4]) {
-        const i = d % 2 ? p[0] + v : p[0] + u, j = d % 2 ? p[1] + u : p[1] + v, r = d % 2 ? [i - .6, j - 1.55, i + .6, j + 1.55] : [i - 1.55, j - .6, i + 1.55, j + .6];
-        if (m.towns.some(t => r[0] < t.i1 && r[2] > t.i0 && r[1] < t.j1 && r[3] > t.j0) || [[r[0], r[1]], [r[2], r[1]], [r[0], r[3]], [r[2], r[3]], [i, j]].some(c => road(...c)) ||
-          pts.slice(1).some((b, k) => Math.max(Math.min(pts[k][0], b[0]) - r[2], r[0] - Math.max(pts[k][0], b[0]), Math.min(pts[k][1], b[1]) - r[3], r[1] - Math.max(pts[k][1], b[1])) < .7)) continue;
-        m.stations.push(Object.assign(put('rail', 'station-' + d % 2, i, j, 'station'), { r })); break;
-      }
-    }
-    // The train: an engine and two to four wagons standing on the longest clear straight, 2 tiles off every bend, never on a
-    // bridge or where the line shares a road's cells. Freight mostly; sometimes a steam engine with coaches.
-    const shut = new Set([...(m.river ? m.river.cells : []), ...m.net.cells.keys()]);
-    let best = null;
-    pts.slice(1).forEach((q, k) => { const p = pts[k], d = dir(p, q), len = Math.abs(q[0] - p[0]) + Math.abs(q[1] - p[1]), at = u => d % 2 ? [p[0], p[1] + u * (2 - d)] : [p[0] + u * (1 - d), p[1]];
-      for (let a = 2, b; a < len - 2; a = b + 1) { for (b = a; b < len - 2 && !shut.has(ckey(...at(b + .5).map(v => Math.floor(v / 2) * 2))); b++);
-        if (b - a > (best ? best.n : 0)) best = { n: b - a, a, at, d }; } });
-    const cars = best ? Math.min(3 + Math.floor(rnd() * 3), Math.floor(best.n / CAR)) : 0;
-    if (cars >= 2) {
-      const steam = rnd() < .3, back = rnd() < .5, d = back ? (best.d + 2) % 4 : best.d, u0 = best.a + rnd() * (best.n - cars * CAR), eng = pick(steam ? ENGINES.slice(0, 3) : ENGINES);
-      m.train = { d, cars: Array.from({ length: cars }, (_, k) => { const [i, j] = best.at(u0 + CAR * ((back ? k : cars - 1 - k) + .5)); return put('rail', k ? pick(steam ? COACHES : WAGONS) + '-' + d % 2 : eng + '-' + d, i, j, 'car'); }) };
-    }
+  m.art = []; m.stations = []; m.goods = []; m.trains = []; m.docks = []; m.boats = [];
+  const U = [[1, 0], [0, 1], [-1, 0], [0, -1]];   // a heading's step: 0..3 is +i, +j, -i, -j
+  // A line at a time: the track, the stations, the train.
+  // The track: Kenney's tile on every cell of the line, a straight, or at a bend the corner that joins the cell's two sides, a
+  // quarter turn of 1 tile about the cell's corner (bend-0 joins -i and -j, then -i and +j, +i and +j, +i and -j). path: the
+  // middle of the track as tile points, round each bend, which is where the train runs; a loop's ends where it starts.
+  const dirOf = (p, q) => q[0] > p[0] ? 0 : q[0] < p[0] ? 2 : q[1] > p[1] ? 1 : 3, road = (i, j) => m.net.cells.has(ckey(Math.floor(i / 2) * 2, Math.floor(j / 2) * 2));
+  const centres = m.rails.flatMap(L => L.cells.map(([i, j]) => [i + 1, j + 1]));
+  // A platform (3.1 by 1.2 tiles) beside the track at p, the line there heading d: on the side away from the eye (-i or -j), so a
+  // train at it is never hidden (a loop's on the side of its town, first: +1 or -1), or else the other; never on a road, on another platform or yard, or within reach of any track;
+  // and in no town, but in the square q its line ends in. A goods yard (3.2 by 1.6 tiles, yard: true) stands by the same rules.
+  const platform = (L, p, d, q = null, yard = false, first = -1) => { const hl = yard ? 1.6 : 1.55, hd = yard ? .8 : .6; for (const v of [first, -first].map(u => u * (yard ? 1.65 : 1.4))) {
+    const i = d % 2 ? p[0] + v : p[0], j = d % 2 ? p[1] : p[1] + v, r = d % 2 ? [i - hd, j - hl, i + hd, j + hl] : [i - hl, j - hd, i + hl, j + hd];
+    if ((q ? r[0] < q.i0 || r[2] > q.i1 || r[1] < q.j0 || r[3] > q.j0 + SQ : m.towns.some(t => r[0] < t.i1 && r[2] > t.i0 && r[1] < t.j1 && r[3] > t.j0)) || [[r[0], r[1]], [r[2], r[1]], [r[0], r[3]], [r[2], r[3]], [i, j]].some(c => road(...c)) ||
+      centres.some(c => Math.max(r[0] - c[0], c[0] - r[2], r[1] - c[1], c[1] - r[3]) < .7) || [...m.stations, ...m.goods].some(o => r[0] < o.r[2] && r[2] > o.r[0] && r[1] < o.r[3] && r[3] > o.r[1])) continue;
+    // The sprite by the side its track is on: +j, +i, -j, -i.
+    return (yard ? m.goods : m.stations).push(Object.assign(put('rail', (yard ? 'goods-' : 'station-') + (d % 2 + (v > 0 ? 2 : 0)), i, j, yard ? 'goods' : 'station'), { r, line: L, at: p, sq: q })); } };
+  for (const L of m.rails) {
+    const cs = L.cells.map(([i, j]) => [i + 1, j + 1]), n = cs.length;
+    const din = k => L.loop ? dirOf(cs[(k + n - 1) % n], cs[k]) : dirOf(cs[Math.max(1, k) - 1], cs[Math.max(1, k)]), dout = k => L.loop ? dirOf(cs[k], cs[(k + 1) % n]) : k < n - 1 ? dirOf(cs[k], cs[k + 1]) : din(k);
+    const path = [[cs[0][0] - U[din(0)][0], cs[0][1] - U[din(0)][1]]]; L.tiles = [];
+    cs.forEach(([i, j], k) => { const d = din(k), o = dout(k), a = (d + 2) % 4;
+      if (o === d) { L.tiles.push({ i, j, n: (road(i, j) ? 'xing-' : 'track-') + d % 2 }); return path.push([i + U[d][0], j + U[d][1]]); }   // across a road, the kit's bare rails
+      L.tiles.push({ i, j, n: 'bend-' + { 23: 0, 12: 1, '01': 2, '03': 3 }[[a, o].sort().join('')] });
+      for (let q = 0; q <= 6; q++) { const c = Math.cos(q * Math.PI / 12), sn = Math.sin(q * Math.PI / 12); path.push([i + U[a][0] + U[o][0] - U[o][0] * c - U[a][0] * sn, j + U[a][1] + U[o][1] - U[o][1] * c - U[a][1] * sn]); } });
+    L.path = path.filter((p, k) => !k || Math.hypot(p[0] - path[k - 1][0], p[1] - path[k - 1][1]) > 1e-6);   // a bend's end is the next piece's start
+    L.cum = [0]; L.path.slice(1).forEach((p, k) => L.cum.push(L.cum[k] + Math.hypot(p[0] - L.path[k][0], p[1] - L.path[k][1])));
+    const len = L.cum[L.cum.length - 1];
+    // Stations: a passenger line has one at each end, beside its first two cells; a loop has one, at the middle of a side (the
+    // sides nearest the eye first). A freight line has a goods yard at each end instead. An end or a loop with no room has none.
+    L.stop = null;
+    if (L.kind === 'pass') { platform(L, [cs[0][0] + U[din(0)][0], cs[0][1] + U[din(0)][1]], din(0), L.sq[0]); platform(L, [cs[n - 1][0] - U[din(n - 1)][0], cs[n - 1][1] - U[din(n - 1)][1]], din(n - 1), L.sq[1]); }
+    else if (L.kind === 'freight') { platform(L, [cs[0][0] + U[din(0)][0], cs[0][1] + U[din(0)][1]], din(0), null, true); platform(L, [cs[n - 1][0] - U[din(n - 1)][0], cs[n - 1][1] - U[din(n - 1)][1]], din(n - 1), null, true); }
+    else if (L.loop) { const runs = []; let k0 = 0; for (let k = 1; k <= n; k++) if (k === n || din(k) !== dout(k)) { if (k - k0 >= 3) runs.push(k0 + Math.floor((k - k0) / 2)); k0 = k + 1; }   // the middle cell of each side
+      const T = L.a, mid = [(T.i0 + T.i1) / 2, (T.j0 + T.j1) / 2];
+      for (const k of runs) if (platform(L, [cs[k][0] - U[din(k)][0], cs[k][1] - U[din(k)][1]], din(k), null, false, din(k) % 2 ? Math.sign(mid[0] - cs[k][0]) || -1 : Math.sign(mid[1] - cs[k][1]) || -1)) { L.stop = L.cum[Math.max(0, L.path.findIndex(p => Math.abs(p[0] - cs[k][0] + U[din(k)][0]) < 1e-6 && Math.abs(p[1] - cs[k][1] + U[din(k)][1]) < 1e-6))]; break; } }
+    // The train, as its line is. A line between two places is run both ways with no car turning, so it has the same engine at
+    // each end, facing out: a passenger set (a cab car at each end), or a diesel at each end of a freight train. A loop is run
+    // one way round, so it has one engine, in front: steam with coaches, a boxcab with its cars, or a tram by itself.
+    const mid = (l, q) => Array.from({ length: q }, (_, k) => [typeof l === 'string' ? l + (k % 2 ? '-c' : '-b') : pick(l), 0]);
+    let cars; const v = rnd(), q = 2 + Math.floor(rnd() * 2);
+    if (L.kind === 'pass') { const set = pick(SETS); cars = [[set + '-a', -1], ...mid(set, q), [set + '-a', 1]]; }
+    else if (L.kind === 'freight') { const e = pick(DIESEL); cars = [[e, -1], ...mid(WAGONS, q + 1), [e, 1]]; }
+    else cars = v < .3 ? [[pick(TRAMS), 1]] : v < .65 ? [...mid(COACHES.slice(0, 2), q), [pick(STEAM), 1]] : [...mid('diesel-box', q), ['diesel-box-a', 1]];
+    // A train between two places stands at an end of its line short of the first road there, so it is no longer than that.
+    const open = L.loop ? Infinity : Math.min(...[cs, [...cs].reverse()].map(l => { const k = l.findIndex(c => road(...c)); return 2 * (k < 0 ? n : k); }));
+    const room = Math.floor((Math.min(len - (L.loop ? 2 : 4), open - .4)) / CAR); while (cars.length > Math.max(room, 1) && cars.length > (L.loop ? 1 : 2)) cars.splice(L.loop ? 0 : 1, 1);
+    if (cars.length > room) continue;
+    // It stands at the start of its line, or at its loop's station.
+    const s0 = L.loop ? (L.stop === null ? 0 : L.stop - cars.length * CAR / 2) : .2;
+    m.trains.push({ line: L, s0, cars: cars.map(([base, f], k) => { const s = s0 + CAR * (k + .5), at = pathAt(L, s), c = { base, f }; return Object.assign(put('rail', carName(c, at.h), at.i, at.j, 'car'), c, { s, run: true }); }) });
   }
   // The port: a town of kind port, or a port estate (ConfigMgr's wharves), whose town is within DOCK_REACH tiles of the sea gets
   // piers on the shore due south of it, from the wet sand out over the shallows: a pier to about 5 tiles of its width, clear of
@@ -1718,6 +1828,23 @@ function railPort(m, h) {
     if (!dry(i, half) || m.boats.some(b => Math.hypot(b.i - i, b.j - j) < half + b.half + 2.5) || m.docks.some(o => Math.abs(o.i - i) < half + 2 && j < m.coast(o.i) + o.len + half + 2)) continue;
     m.boats.push(Object.assign(put('port', pick(ship ? SHIPS : SAILING) + '-' + d, i, j, ship ? 'ship' : 'boat'), { half }));
   }
+  // Each boat at sea sails a round from where it lies: four legs, ahead first and turning the same way at each corner, the
+  // widest round that keeps its whole length off the shore and the piers, and clear of the other boats and their rounds. A
+  // boat with no room for one lies still. route: the round's corners.
+  const seaJ = (i, half) => { let j = Math.max(m.coast(i - half), m.coast(i), m.coast(i + half)) + half + 2.5; for (const o of m.docks) if (Math.abs(o.i - i) < half + 2) j = Math.max(j, m.coast(o.i) + o.len + half + 2); return j; };
+  const rounds = [], sea = m.boats.filter(b => !b.moored);
+  for (const b of sea) {
+    const d = +b.n.slice(-1), h = b.half;
+    for (let w = b.kind === 'ship' ? 16 : 9, t = b.kind === 'ship' ? 5 : 4; w >= 3; w -= 2, t = Math.max(2, t - 1)) {
+      const [ai, aj] = U[d].map(v => v * (d % 2 ? t : w)), [bi, bj] = U[(d + 1) % 4].map(v => v * (d % 2 ? w : t)), r = [[b.i, b.j], [b.i + ai, b.j + aj], [b.i + ai + bi, b.j + aj + bj], [b.i + bi, b.j + bj]];
+      const i0 = Math.min(...r.map(q => q[0])), i1 = Math.max(...r.map(q => q[0])), j0 = Math.min(...r.map(q => q[1])), j1 = Math.max(...r.map(q => q[1]));
+      let ok = i0 >= -10 && i1 <= m.wi + 10 && j1 <= Math.max(m.coast(i0), m.coast(i1)) + 24; for (let i = i0; ok && i <= i1; i += .5) ok = j0 >= seaJ(i, h);
+      if (!ok || rounds.some(q => i0 - h - q.h - 1.5 < q.i1 && i1 + h + q.h + 1.5 > q.i0 && j0 - h - q.h - 1.5 < q.j1 && j1 + h + q.h + 1.5 > q.j0) ||
+        sea.some(o => o !== b && !o.route && o.i > i0 - h - o.half - 1 && o.i < i1 + h + o.half + 1 && o.j > j0 - h - o.half - 1 && o.j < j1 + h + o.half + 1)) continue;
+      b.route = r; b.run = true; rounds.push({ i0, i1, j0, j1, h }); break;
+    }
+    if (!b.route) rounds.push({ i0: b.i, i1: b.i, j0: b.j, j1: b.j, h });
+  }
 }
 function buildModel(data) {
   const m = { districts: [], blds: [], by: new Map(), rows: [], lines: [], trees: [], labels: [], cross: [], yards: [], squares: [] };
@@ -1746,7 +1873,9 @@ function buildModel(data) {
   m.coast = i => m.wj + 3 + 2.5 * Math.sin(i * .045 + h % 7) + 1.4 * Math.sin(i * .13 + (h >>> 4) % 5);
   terrain(m, h);
   railPort(m, h);
-  const built = (i, j, e) => m.stations.some(o => near(i, j, o.r, e)) || m.art.some(a => a.kind === 'cargo' && Math.abs(a.i - i) < e && Math.abs(a.j - j) < e);   // a station's platform, a quay's cargo
+  // A square a line ends in: its shrubs make way for the track and the platform.
+  m.trees = m.trees.filter(t => !t.shrub || !(m.railC.has(ckey(Math.floor(t.i / 2) * 2, Math.floor(t.j / 2) * 2)) || m.stations.some(o => t.i > o.r[0] - .4 && t.i < o.r[2] + .4 && t.j > o.r[1] - .4 && t.j < o.r[3] + .4)));
+  const built = (i, j, e) => [...m.stations, ...m.goods].some(o => near(i, j, o.r, e)) || m.art.some(a => a.kind === 'cargo' && Math.abs(a.i - i) < e && Math.abs(a.j - j) < e);   // a station's platform, a quay's cargo
   // Woods: seeded, clumped by a smooth noise, kept off towns, roads and the beach.
   let seed = h || 12345;
   const rnd = () => (seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296;
@@ -1784,7 +1913,68 @@ function buildModel(data) {
     if (near(i, j, [T.i0, T.j0, T.i1, T.j1], -RING - .3) && !T.estates.some(d => near(i, j, [d.i0, d.j0, d.i1, d.j1], AVE + .3))) prop(i, j, pick(u < .6 ? FLOWER : TUFT));
   }
   for (const t of m.trees) if (t.park) for (let k = 0; k < 4; k++) prop(t.park[0] + .25 + pr() * 1.5, t.park[1] + .25 + pr() * 1.5, pick(k < 3 ? FLOWER : TUFT));
+  townEdges(m, h);
   return m;
+}
+// ---------- what lies round a town ----------
+// A town has no wall or pavement round it. Its edge is Kenney's pieces, placed last from a seed of their own so nothing else
+// moves, and none of them a class: nothing here can be opened.
+//   - A broken line of trees, bushes and hedges along the outside of its outer road, thicker at the corners (m.trees with
+//     edge; a hedge is an m.art item).
+//   - Land by its kind, in the three cells out from it (m.lots, each a 2 x 2 cell and an m.art scene of the edge sheet):
+//     fenced fields round a suburb, rocks, solar panels and tanks round an industrial town, sand and palms on a port's
+//     seaward side, a fountain park or two by a city.
+//   - Outskirts: a house in a fenced garden here and there beside a road out of a city or a suburb, a signpost where a road
+//     leaves any town, and a camp or two in the woods.
+// A lot is open, level, dry ground: no road, track, river, hill, beach, town, depot, platform, pier or other lot. With no room
+// there is none. Wild trees and ground props make way for a lot.
+const EDGE_LAND = { suburb: ['field-0', 'field-1', 'field-2'], industrial: ['waste-0', 'waste-1', 'waste-2'], port: ['waste-0', 'waste-2'] };
+function townEdges(m, h) {
+  let s = (h ^ 0xED6E5) >>> 0 || 9;
+  const rnd = () => (s = (s * 1103515245 + 12345) >>> 0) / 4294967296, pick = l => l[Math.floor(rnd() * l.length)], ev = v => Math.floor(v / 2) * 2;
+  const towns = m.towns, sites = [...towns, m.yard, m.rank].map(T => [T.i0, T.j0, T.i1, T.j1]), strips = [...m.roads, m.yardRoad, m.rank.road].flatMap(r => r.strips);
+  const over = (a, b, e = 0) => a[0] < b[2] + e && a[2] > b[0] - e && a[1] < b[3] + e && a[3] > b[1] - e;
+  const hard = [...m.stations, ...m.goods].map(o => o.r).concat(m.art.filter(a => a.kind === 'cargo' || a.kind === 'pier').map(a => [a.i - 1, a.j - 1, a.i + 1, a.j + (a.len || 0) + 1]));
+  const lots = m.lots = [], signs = [];
+  const free = (i, j) => { const k = ckey(i, j), r = [i, j, i + 2, j + 2];
+    return !m.net.cells.has(k) && !m.wet.has(k) && !terrainAt(m, k) && j + 2 < Math.min(m.coast(i), m.coast(i + 2)) - 2 && i > -14 && j > -14 && i < m.wi + 12 &&
+      !sites.some(T => over(r, T)) && !strips.some(st => over(r, st)) && !hard.some(o => over(r, o, .3)) && !lots.some(o => over(r, o)) && !signs.some(q => over(r, [q.i, q.j, q.i, q.j])); };
+  const lot = (n, i, j) => { lots.push([i, j, i + 2, j + 2]); m.art.push({ kit: 'edge', n, i: i + 1, j: j + 1, kind: 'lot' }); };
+  const out = (T, i, j) => Math.max(T.i0 - i - 2, i - T.i1, T.j0 - j - 2, j - T.j1);   // how far cell (i, j) is from town T, in tiles
+  // Outskirts: beside a straight road within 8 tiles of a city or a suburb, and a signpost at the first cell of a road out of any town.
+  for (const pass of [0, 1]) for (const c of m.net.cells.values()) { if (c.piece !== 'straight' || c.wide || sites.some(T => over([c.i, c.j, c.i + 2, c.j + 2], T))) continue;
+    const near = towns.filter(T => out(T, c.i, c.j) <= 8), k = [0, 1, 2, 3].filter(k => !c.arms[k]);
+    if (pass) { if (near.some(T => T.kind === 'city' || T.kind === 'suburb')) for (const q of k) { const i = c.i + ARMS[q][0], j = c.j + ARMS[q][1], u = rnd(); if (u < .3 && free(i, j)) lot('home-' + Math.floor(u * 13.3), i, j); } }
+    else if (near.some(T => out(T, c.i, c.j) < 2) && k.length === 2) { const [a, b] = ARMS[k[c.i + c.j & 2 ? 0 : 1]], i = c.i + 1 + a * .53, j = c.j + 1 + b * .53;
+      if (!m.wet.has(ckey(ev(i), ev(j))) && !m.net.cells.has(ckey(ev(i), ev(j)))) { signs.push({ i, j }); m.art.push({ kit: 'edge', n: 'sign', i, j, kind: 'sign' }); } }
+  }
+  // Land by kind: the three rings of cells round the town, in clumps (a smooth noise).
+  for (const T of towns) { const a0 = ev(T.i0), a1 = ev(T.i1 + 1.99), b0 = ev(T.j0), b1 = ev(T.j1 + 1.99), ph = rnd() * 6, land = EDGE_LAND[T.kind]; let parks = 0;
+    for (let ring = 0; ring < (T.kind === 'port' ? 6 : 3); ring++) for (let i = a0 - 2 - 2 * ring; i <= a1 + 2 * ring; i += 2) for (let j = b0 - 2 - 2 * ring; j <= b1 + 2 * ring; j += 2) {
+      if (i > a0 - 2 - 2 * ring && i < a1 + 2 * ring && j > b0 - 2 - 2 * ring && j < b1 + 2 * ring) continue;
+      const u = rnd(), v = Math.sin(i * .31 + ph) + Math.sin(j * .37 + ph * 1.7);
+      if (T.kind === 'port' && j >= b1) { if (u < .4 && free(i, j)) lot('dune-' + (u < .2 ? 0 : 1), i, j); }
+      else if (T.kind === 'city') { if (ring === 1 && parks < 2 && u < .05 && free(i, j)) { lot('park', i, j); parks++; } }
+      else if (land && ring < 3 && v > (T.kind === 'suburb' ? 1 : 1.3) && u < (T.kind === 'suburb' ? .75 : .5) && free(i, j)) lot(pick(land), i, j);
+    } }
+  // A camp where the woods are, away from every town.
+  for (let t = 0, n = 0; t < 400 && n < Math.max(2, towns.length); t++) { const i = ev(-12 + rnd() * (m.wi + 24)), j = ev(-12 + rnd() * (m.wj + 12));
+    if (towns.every(T => out(T, i, j) > 6) && free(i, j) && m.trees.filter(o => o.wild && Math.abs(o.i - i - 1) < 3.5 && Math.abs(o.j - j - 1) < 3.5).length >= 5) { lot('camp', i, j); n++; } }
+  const inLot = (i, j, e) => lots.some(o => i > o[0] - e && i < o[2] + e && j > o[1] - e && j < o[3] + e);
+  m.trees = m.trees.filter(t => !t.wild || !inLot(t.i, t.j, .25)); m.props = m.props.filter(q => !inLot(q.i, q.j, .1));
+  // The tree line: along each side of the town, from just inside its edge (the open ground before the outer road's curb) to
+  // two tiles out, and further at the corners. Here and there a hedge runs along it. Sparse where a port meets its sand.
+  const hit = (set, i, j, e) => [[-e, -e], [e, -e], [-e, e], [e, e]].some(([a, b]) => set.has(ckey(ev(i + a), ev(j + b))));
+  const clear = (T, i, j, e) => j < m.coast(i) - 2 && !hit(m.wet, i, j, e) && !hit(m.net.cells, i, j, e) && !strips.some(st => over([i, j, i, j], st, e)) && !hard.some(o => over([i, j, i, j], o, e)) && !inLot(i, j, .25) &&
+    !sites.some(S => over([i, j, i, j], S, .5) && !(S[0] === T.i0 && S[1] === T.j0));
+  for (const T of towns) for (const [i0, j0, di, dj, ni, nj, len] of [[T.i0, T.j0, 1, 0, 0, -1, T.w], [T.i1, T.j0, 0, 1, 1, 0, T.d], [T.i0, T.j1, 1, 0, 0, 1, T.w], [T.i0, T.j0, 0, 1, -1, 0, T.d]]) {
+    const thin = T.kind === 'port' && nj > 0;
+    for (let u = -1.5, run = 0; u < len + 1.5; u += 1.2) { const corner = Math.min(u, len - u) < 3, at = (o, du) => [i0 + di * (u + du) + ni * o, j0 + dj * (u + du) + nj * o], r = rnd();
+      if (!run && r < .09 && !thin) run = 2 + Math.floor(r * 34);   // a hedge runs for 2 to 4 pieces
+      if (run && u > 0 && u < len - 1.2) { run--; const [i, j] = at(.3, .6); if (clear(T, i, j, .45) && !terrainAt(m, ckey(ev(i), ev(j)))) m.art.push({ kit: 'edge', n: 'hedge-' + (di ? 0 : 1), i, j, kind: 'hedge' }); continue; }
+      run = 0;
+      for (let k = corner ? 4 : 2; k > 0; k--) { const q = rnd(), o = -.3 + rnd() * (corner ? 3.2 : 1.7), du = rnd() * 1.2, sd = Math.floor(rnd() * 1e6), [i, j] = at(o, du);
+        if (q < (thin ? .25 : .7) && clear(T, i, j, .6)) m.trees.push({ i, j, s: sd, wild: true, edge: true, ...(q < .18 && { bush: true }), ...((T.kind !== 'suburb' || q < .45) && { town: true }) }); } } }
 }
 
 // Subways: association classes. In ConfigMgr namespaces also highways (a property holding another
@@ -1921,7 +2111,7 @@ const parkCv = (i, j) => {
 };
 // A radio quarter's broadcast mast stands in the middle of its square.
 const mastOf = d => [(d.i0 + d.i1) / 2, d.j0 + SQ / 2];
-const RIM = 1;   // the sidewalk round a town's plate, in tiles: a whole tile, so the road's curb starts where it ends
+const RIM = 1;   // the open ground between a town's edge and the curb of its outer road, in tiles
 // Kenney's road pieces as drawn: City Kit Roads at a 2-tile tile (read off road-straight.glb rendered at the map's projection). On
 // every side that is not an arm, a gutter band and over it a kerb band, the kerb KERB_H map units high with its face toward the
 // viewer; between two arms a corner square of each; white centre dashes on straights, a tile long, a tile apart. A bend's outer
@@ -1974,13 +2164,14 @@ function roadPaint(net) {
 // A tree, shrub, lamp or yard prop as a painted item: its place and a box that holds its sprite and shadow.
 // A station, a train's wagon, a pier, a boat (m.art) as a painted item: its place, and a box by its kind that holds any sprite of it.
 // A pier is painted by its far end, less a tile: after a boat moored behind it, before one moored in front.
-const ART_BB = { station: [-80, -52, 80, 46], car: [-36, -40, 36, 24], pier: [-125, -28, 30, 72], boat: [-34, -62, 34, 22], ship: [-80, -60, 80, 46], cargo: [-22, -46, 22, 14] };
+const ART_BB = { station: [-80, -52, 80, 46], goods: [-80, -78, 80, 48], car: [-36, -40, 36, 24], pier: [-125, -28, 30, 72], boat: [-34, -62, 34, 22], ship: [-80, -60, 80, 46], cargo: [-22, -46, 22, 14], lot: [-40, -44, 40, 22], hedge: [-16, -15, 18, 9], sign: [-4, -9, 7, 3] };
 const artItem = a => { const [x, y] = P(a.i, a.j), b = ART_BB[a.kind]; return { k: a.i + a.j + (a.len || 1) - 1, a, x, y, bb: [x + b[0], y + b[1], x + b[2], y + b[3]] }; };
 const treeItem = t => { const [x, y] = P(t.i, t.j); return { k: t.i + t.j, t, x, y, bb: t.ind ? [x - 24, y - 38, x + 28, y + 10] : [x - 12, y - 28, x + 18, y + 6] }; };
 function renderWorld() {
+  stopRides();   // the theme's sprites, or another city's line and sea
   TM = THEME_MAP[document.body.classList.contains('dark') ? 'dark' : 'light'];
   // The other theme's building sheets go, so only one theme's are held decoded (about 30 MB, not 60); Life's are small and stay.
-  for (const k of [...SHEETS.keys()]) if (/^(city|sub|ind|rail|port)-/.test(k) && !k.endsWith(TM === THEME_MAP.dark ? '-night' : '-day')) SHEETS.delete(k);
+  for (const k of [...SHEETS.keys()]) if (/^(city|sub|ind|rail|port|edge)-/.test(k) && !k.endsWith(TM === THEME_MAP.dark ? '-night' : '-day')) SHEETS.delete(k);
   routeSet = new Set();   // a route belongs to the city it was drawn on (setTheme redraws it)
   // The land, in paint order, as { p: points, f: fill, z: zoning fill }.
   const dp = (i0, j0, i1, j1) => [P(i0, j0), P(i1, j0), P(i1, j1), P(i0, j1)];
@@ -2004,19 +2195,9 @@ function renderWorld() {
   fl.push({ p: coast(0), f: shallow }, { p: coast(1.2), f: TM.water }, { p: coast(.1).slice(0, -2), f: foam, w: 1.8, near: true });
   for (const hl of M.hills) [[.12, .9], [0, 1.05], [-.18, 1.14]].forEach(([o, f], k) => { const rr = hl.r * (1 - k * .3);
     fl.push({ p: Array.from({ length: 18 }, (_, q) => { const a = q / 18 * 6.283, d = rr * (1 + .12 * Math.sin(a * 3 + hl.s % 7) + .07 * Math.sin(a * 5 + hl.s % 5)); return P(hl.i + o * hl.r + d * Math.cos(a), hl.j + o * hl.r + d * Math.sin(a)); }), f: shade(TM.grass, f) }); });
-  // The rail (ballast, sleepers, two rails, a platform and a hut at each end) and the bridges' parapets, as points once.
+  // The rail (its line for far out, and where each of Kenney's track tiles goes) and the bridges' parapets, as points once.
   M.railPaint = null; M.bridgePaint = [];
-  if (M.rail) {
-    const pts = M.rail.pts.map(p => [...p]), end = (p, q) => { p[0] += Math.sign(q[0] - p[0]); p[1] += Math.sign(q[1] - p[1]); };   // stopped a tile short of each town's rim
-    end(pts[0], pts[1]); end(pts[pts.length - 1], pts[pts.length - 2]);
-    const R = M.railPaint = { line: pts.map(p => P(p[0], p[1])), ties: [], rails: [], deck: [], boxes: [] };
-    pts.slice(1).forEach((q, k) => { const p = pts[k], al = p[1] === q[1], len = Math.abs(q[0] - p[0]) + Math.abs(q[1] - p[1]), sg = Math.sign(q[0] - p[0] + q[1] - p[1]);
-      const at = (u, v) => al ? P(p[0] + sg * u, p[1] + v) : P(p[0] + v, p[1] + sg * u);
-      for (let u = .35; u < len; u += .7) R.ties.push([at(u, -.5), at(u, .5)]);
-      for (const v of [-.2, .2]) R.rails.push([at(-.2, v), at(len + .2, v)]); });   // the gauge of Kenney's wagons at their scale
-    for (const { r: [a, c, e, d] } of M.stations) { const al = e - a > d - c;   // the drawn platform and hut, where the station stands, until its sprite is in
-      R.boxes.push(...boxFaces(a, e, c, d, 0, 2, '#B7A98F'), ...boxFaces(al ? a + .2 : a + .1, al ? a + 1.2 : e - .1, al ? c + .1 : c + .2, al ? d - .1 : c + 1.2, 2, 8, '#C9B79C')); }
-  }
+  if (M.rails.length) M.railPaint = { lines: M.rails.map(L => L.pts.map(p => P(p[0], p[1]))), deck: [], tiles: M.rails.flatMap(L => L.tiles.map(t => { const [x, y] = P(t.i, t.j); return { n: t.n, x, y }; })) };
   for (const b of M.bridges) {   // a parapet on each side of the deck; a rail bridge's deck under its ballast
     const { i, j } = b, sides = b.axis ? [[i + .02, i + .24, j, j + 2], [i + 1.76, i + 1.98, j, j + 2]] : [[i, i + 2, j + .02, j + .24], [i, i + 2, j + 1.76, j + 1.98]];
     // The deck's shadow on the water (to +i, -j, as every shadow falls), then each parapet: a stone wall under a lighter coping,
@@ -2028,20 +2209,12 @@ function renderWorld() {
     }
     if (b.rail && M.railPaint) M.railPaint.deck.push(dp(i, j, i + 2, j + 2));
   }
-  for (const t of M.towns)   // a town is a plate: its rim, a sidewalk edge, park; its roads are the network's (roadPaint)
-    fl.push({ p: [P(t.i0, t.j1), P(t.i1, t.j1), P(t.i1, t.j1, -7), P(t.i0, t.j1, -7)], f: shade(TM.walk, .6) },
-      { p: [P(t.i1, t.j0), P(t.i1, t.j1), P(t.i1, t.j1, -7), P(t.i1, t.j0, -7)], f: shade(TM.walk, .45) },
-      { p: dp(t.i0, t.j0, t.i1, t.j1), f: TM.walk }, { p: dp(t.i0 + RIM, t.j0 + RIM, t.i1 - RIM, t.j1 - RIM), f: TM.park });
+  // A town has no plate, wall or pavement round it, and no ground of its own: open ground runs up to the curbs of its roads.
   for (const d of M.districts) {   // an estate's sidewalk is the curb of the roads round it
     const g = shade(TM.ground[d.kind], .94 + (hsh(d.name) % 13) / 100);   // estates side by side differ a little
     fl.push({ p: dp(d.i0, d.j0, d.i1, d.j1), f: g, z: shade(ZONES[d.zone].c, TM.zg) }, { p: dp(d.i0 + .12, d.j0 + .12, d.i1 - .12, d.j0 + SQ - .12), f: TM.walk });   // and its square
   }
   M.roadPaint = roadPaint(M.net);
-  for (const t of M.towns) if (t.campus) {   // the ConfigMgr site is a walled campus, with a gate on each side
-    const mi = Math.round((t.i0 + t.i1) / 2), mj = Math.round((t.j0 + t.j1) / 2), wc = '#B7A98F', e = .5, z = 9;
-    for (const [a, b, c, d] of [[t.i0, mi - 2, t.j0, t.j0 + e], [mi + 2, t.i1, t.j0, t.j0 + e], [t.i0, t.i0 + e, t.j0, mj - 2], [t.i0, t.i0 + e, mj + 2, t.j1],
-      [t.i1 - e, t.i1, t.j0, mj - 2], [t.i1 - e, t.i1, mj + 2, t.j1], [t.i0, mi - 2, t.j1 - e, t.j1], [mi + 2, t.i1, t.j1 - e, t.j1]]) fl.push(...boxFaces(a, b, c, d, 0, z, wc).map(([p, f]) => ({ p, f })));
-  }
   // Streets, crossings, parks, labels, buildings, trees and masts don't change with the theme: made once per model, which
   // a city keeps while the other tab shows. A building's faces stay cached as Path2D with it.
   if (!M.items) {
@@ -2255,6 +2428,7 @@ function paint(moved = false) {
   const cw = Math.round(innerWidth * k * dpr), ch = Math.round(innerHeight * k * dpr);
   const x0 = vb.x - vb.w * MAP_PAD, y0 = vb.y - vb.h * MAP_PAD, vw = vb.w * k, vh = vb.h * k;
   const sc = Math.min(cw / vw, ch / vh), lite = vb.w > FAR_W;   // as the svg's viewBox (meet)
+  ridesSync(lite);
   const g = mipGeo(), r = sc / g.sc;
   if (!moved || (!mip && !mipT) || (mip && mip.sc !== g.sc)) mipStale = true;
   farView = lite && r <= 1 && r >= .5;
@@ -2316,7 +2490,7 @@ function natOf(t) {
   const h = Math.imul(t.s | 0, 0x9E3779B1) >>> 8;
   if (t.ind) { const l = t.ind === 1 ? IND_BIG : IND_SMALL, s = m[l[(h >>> 4) % l.length]]; return s ? { im, s } : null; }
   const pines = t.wild && !t.town && (Math.sin(t.i * .06) + Math.sin(t.j * .08) > -.5) === (h % 5 > 0);
-  const list = t.shrub ? NAT_BUSH : pines ? NAT_PINE : NAT_LEAF, s = m[list[(h >>> 4) % list.length]];
+  const list = t.shrub || t.bush ? NAT_BUSH : pines ? NAT_PINE : NAT_LEAF, s = m[list[(h >>> 4) % list.length]];
   return s ? { im, s } : null;
 }
 // What stands on a building's lot, as a loaded sprite: a building site in six stages while it goes up, else the building.
@@ -2588,11 +2762,11 @@ function draw(c, sc, tx, ty, px, lite, band) {
       if (!under) { ctx.fillStyle = TM.dash; ctx.fill(pth(rp.flatMap(o => o.dash || []))); }
     }
   }
-  if (M.railPaint) {   // the rail: far out one line; nearer, a rail bridge's deck, ballast, sleepers and rails, and the stations
-    const R = M.railPaint, railT = 'rail-' + (TM === THEME_MAP.dark ? 'night' : 'day');
-    if (lite) line([R.line], shade(TM.yard, .55), Math.max(4, 1.5 / px), []);
-    else { for (const p of R.deck) fill(p, shade('#8A8580', TM.face)); line([R.line], TM.yard, 26, []); line(R.ties, shade(TM.yard, .6), 3, []); line(R.rails, shade(TM.dash, .8), 1.4, []);
-      if (!(ART && ART[railT] && sheet(railT))) for (const [p, col] of R.boxes) fill(p, col); }   // the drawn platform and hut stand in for Kenney's station
+  if (M.railPaint) {   // the rail: far out, and until its sheet is in, one line; nearer, a rail bridge's deck and Kenney's track, a tile a cell
+    const R = M.railPaint, railT = 'rail-' + (TM === THEME_MAP.dark ? 'night' : 'day'), rm = !lite && ART && ART[railT], im = rm && sheet(railT);
+    if (!im) line(R.lines, shade(TM.yard, .55), Math.max(4, 1.5 / px), []);
+    else { for (const p of R.deck) fill(p, shade('#8A8580', TM.face));
+      for (const t of R.tiles) if (rm[t.n] && t.x > x0 - 60 && t.x < x1 + 60 && t.y > y0 - 40 && t.y < y1 + 40) stamp(ctx, im, rm[t.n], t.x, t.y, 1 / ART_S); }
   }
   if (!lite) for (const [p, col] of M.bridgePaint || []) fill(p, col);   // the bridges' parapets
   const vis = M.lc.filter(on);
@@ -2672,7 +2846,7 @@ function draw(c, sc, tx, ty, px, lite, band) {
       continue;
     }
     if (o.a) {   // a station, a wagon, a pier, a boat: Kenney's sprite or nothing, and nothing far out
-      if (lite) continue;
+      if (lite || M.riding && o.a.run) continue;   // out on the rides' layer, moving
       const name = o.a.kit + (TM === THEME_MAP.dark ? '-night' : '-day'), m = ART && ART[name], im = m && sheet(name), sp = im && m[o.a.n];
       if (sp) stamp(ctx, im, sp, o.x, o.y, 1 / ART_S);
       continue;
@@ -2778,7 +2952,7 @@ function draw(c, sc, tx, ty, px, lite, band) {
 }
 // A repaint soon (counts, traffic): a few a second at most, none while the map moves (setVB paints the commit).
 function dirty(ms = 300) { if (!paintT) paintT = setTimeout(() => { paintT = 0; if (!moving && M) { paint(); if (routeSet.size) drawRouteMarks(); markSel(shownSel()); } }, ms); }
-function clearCity() { crewN = svcN = 0; $('#life').innerHTML = ''; mip = null; clearTimeout(mipT); mipT = 0; farView = false; cityc.style.visibility = ''; placeFar(); const ctx = cityc.getContext('2d', { alpha: false }); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = TM.grass; ctx.fillRect(0, 0, cityc.width, cityc.height); }
+function clearCity() { crewN = svcN = 0; $('#life').innerHTML = ''; stopRides(); mip = null; clearTimeout(mipT); mipT = 0; farView = false; cityc.style.visibility = ''; placeFar(); const ctx = cityc.getContext('2d', { alpha: false }); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = TM.grass; ctx.fillRect(0, 0, cityc.width, cityc.height); }
 // The building drawn on top at map point (x, y), if any: inside the hexagon around footprint and roof. The faded buildings in
 // front of the selection are seen through, so a click goes through them too; one of them is found only with nothing behind.
 function hitBld(x, y) {
@@ -3285,6 +3459,7 @@ function setToggle(k, on) {
   if (k === 'traffic' && on && !D.live && !Object.keys(D.perf).length) toast('This export has no performance snapshot.');
   if (k === 'traffic') trafficKick();
   if (k === 'life' && !on) $('#life').innerHTML = '';
+  if (k === 'life') stopRides();
   mipAt = -1e9; paint();   // the backdrop too, soon
   renderLegend();
 }
@@ -3527,11 +3702,11 @@ $('#tSettings').addEventListener('click', () => { closeMenu(); syncSettings(); s
 sdlg.addEventListener('close', () => liveBack());
 $('#closeSettings').addEventListener('click', () => sdlg.close());
 $('#copyGfx').addEventListener('click', () => copyText(`CimCity graphics: ${graphics()} ${navigator.userAgent}`, 'Graphics details copied.'));
-$('#swAnim').addEventListener('click', () => { store('cimcity-animations', reduced() ? 'on' : 'off'); applyMotion(); syncSettings(); say(`Animation effects ${reduced() ? 'off' : 'on'}.`); });
+$('#swAnim').addEventListener('click', () => { store('cimcity-animations', reduced() ? 'on' : 'off'); applyMotion(); stopRides(); dirty(0); syncSettings(); say(`Animation effects ${reduced() ? 'off' : 'on'}.`); });
 $('#swLife').addEventListener('click', () => { setToggle('life', !document.body.classList.contains('life')); syncSettings(); say(`Life ${document.body.classList.contains('life') ? 'on' : 'off'}.`); });
 // The clock's switch says nothing: role=switch is read as on or off, and a theme change is silent.
 $('#swClock').addEventListener('click', () => { store('cimcity-theme', store('cimcity-theme') === 'auto' ? (document.body.classList.contains('dark') ? 'dark' : 'light') : 'auto'); followClock(); syncSettings(); });
-$('#animSystem').addEventListener('click', () => { store('cimcity-animations', ''); applyMotion(); syncSettings(); say(`Animation effects follow Windows: ${reduced() ? 'off' : 'on'}.`); });
+$('#animSystem').addEventListener('click', () => { store('cimcity-animations', ''); applyMotion(); stopRides(); dirty(0); syncSettings(); say(`Animation effects follow Windows: ${reduced() ? 'off' : 'on'}.`); });
 applyMotion();
 
 // ---------- data dialog ----------
@@ -3671,7 +3846,7 @@ const TABS = {
       body: `<p>Microsoft Configuration Manager keeps its site data behind the SMS Provider, a WMI provider on the site server. Each site has its own namespace, <code>root\\SMS\\site_&lt;code&gt;</code> (site_PS1 in this sample), with classes for devices, collections, apps, updates, and deployments. <code>root\\SMS</code> tells you which site code to use.</p>
       <p>To see your own site, run <code>Export-CimCity.ps1 -ConfigMgr</code> on the site server and open the file from <b>Data</b>, or use the desktop app there to explore it live.</p>
       <p><a href="https://cimcity.app/docs/#export-configmgr" style="color:var(--link)">Export a Configuration Manager site</a></p>` },
-    how: ['<b>Town</b> = a namespace. root\\SMS\\site_PS1 is the SMS Provider’s namespace for site PS1, a walled campus; root\\SMS is the Provider Gate that tells you where it is.',
+    how: ['<b>Town</b> = a namespace. root\\SMS\\site_PS1 is the SMS Provider’s namespace for site PS1, one campus; root\\SMS is the Provider Gate that tells you where it is.',
       '<b>Neighborhood</b> = a feature area inside the site namespace: App Quarter, Device Heights, Collection Square, Update Docks, Task Sequence Rail Yard, Deployment Exchange, Package Wharf, Compliance Court.',
       '<b>Street / block</b> = a base class. Every package sits on SMS_PackageBaseclass St.; apps, updates and update groups share SMS_ConfigurationItemBaseClass St.',
       '<b>Building</b> = a class. <b>Residents</b> = the objects: each device, app, collection, update or deployment.',
@@ -4671,6 +4846,71 @@ function vehicleEl(kind, k, s = 1) {
   };
   return g;
 }
+// ---------- the train and the boats run ----------
+// With Life on and animation effects on, the train runs the line from end to end and back, waiting at each station, and the
+// boats at sea sail their rounds: Kenney's sprites on a layer of their own under the crews' (#rides), at the map's own scale,
+// while the standing ones are left out of the picture (M.riding). Nothing in the data drives them: they run while Life is on.
+// Far out the layer is hidden, as the standing ones are. Life or animation off, another theme or another city: stopRides, and
+// the next paint starts them again from where they stand if it may.
+const TRAIN_V = 2.6, TRAIN_UP = 5, DWELL = 5000;   // tiles a second at full speed; the tiles it takes to reach it and to stop; ms at a station
+let rideGen = 0;
+function stopRides() { rideGen++; $('#rides').innerHTML = ''; if (M && M.riding) { M.riding = false; dirty(0); } }
+function ridesSync(lite) {
+  const G = $('#rides'); G.style.display = lite ? 'none' : '';
+  if (lite || M.riding || !document.body.classList.contains('life') || !motionOK() || !ART || !G.animate || !M.boats) return;
+  const T = TM === THEME_MAP.dark ? 'night' : 'day', boats = M.boats.filter(b => b.route), need = [M.trains.length && 'rail-' + T, boats.length && 'port-' + T].filter(Boolean);
+  if (!need.length || !need.map(n => sheet(n)).every(Boolean)) return;
+  M.riding = true; rideGen++; G.innerHTML = '';
+  for (const b of boats) sail(G, b, T);
+  for (const tr of M.trains) { const tg = svgEl('g', {}); G.append(tg); runTrain(tg, T, rideGen, M, tr); }
+}
+// One leg of a ride that takes T ms: a sprite moving through kf ([ms, x, y], map points in time order), seen only while it is on
+// the leg (hold: and from then on, at the leg's end). loop: the ride starts over when it ends. The timing is the animation's
+// own, so the legs of a ride, and the cars of a train, keep step with no callbacks.
+function rideLeg(G, sheetName, n, kf, T, loop, hold) {
+  const art = cut(sheetName, n); if (!art) return null;
+  const g = svgEl('g', { opacity: 0 }), z = kf[kf.length - 1], tr = p => `translate(${r1(p[1])}px,${r1(p[2])}px)`, o = { duration: T, iterations: loop ? Infinity : 1, fill: 'forwards' };
+  g.append(artImg(art)); G.append(g);
+  g.animate([{ offset: 0, transform: tr(kf[0]) }, ...kf.map(p => ({ offset: Math.min(1, p[0] / T), transform: tr(p) })), { offset: 1, transform: tr(z) }], o);
+  return g.animate([{ offset: 0, opacity: 0, easing: 'step-end' }, { offset: Math.min(1, kf[0][0] / T), opacity: 1, easing: 'step-end' }, { offset: Math.min(1, z[0] / T), opacity: hold ? 1 : 0, easing: 'step-end' }, { offset: 1, opacity: hold ? 1 : 0 }], o);
+}
+// A boat's round (its route's corners): a leg a side, in the sprite of that heading. Speedboats fast, ships slow.
+function sail(G, b, T) {
+  const r = b.route, v = /speed/.test(b.n) ? 2 : b.kind === 'ship' ? .55 : 1, d = +b.n.slice(-1), base = b.n.slice(0, -1);
+  let t = 0;
+  const legs = r.map((p, k) => { const q = r[(k + 1) % r.length]; return [[t, ...P(p[0], p[1])], [t += (Math.abs(q[0] - p[0]) + Math.abs(q[1] - p[1])) / v * 1000, ...P(q[0], q[1])]]; });
+  legs.forEach((kf, k) => rideLeg(G, 'port-' + T, base + (d + k) % 4, kf, t, true, false));
+}
+// A train's trips along its line's path, each car at its place in the train, from where it stands. On a line between two places:
+// to the far end, a wait, and back, the engine at that end leading and no car turning round. On a loop: once round to where it
+// started, a wait, and round again. It gathers speed over TRAIN_UP tiles and slows over as many. A car's leg is a stretch of one
+// heading, masked by the buildings that stand in front of it.
+function runTrain(G, T, gen, m, tr) {
+  const L = tr.line, len = L.cum[L.cum.length - 1], cars = tr.cars, A = tr.s0, B = L.loop ? A + len : len - cars.length * CAR - .2;
+  if (B - A < 2) return;
+  const trip = (from, to) => {
+    if (gen !== rideGen || M !== m || !G.isConnected) return;
+    const D = Math.abs(to - from), sg = Math.sign(to - from), ramp = Math.min(TRAIN_UP, D / 2), acc = TRAIN_V * TRAIN_V / (2 * ramp), tr1 = 2 * ramp / TRAIN_V, all = 2 * tr1 + (D - 2 * ramp) / TRAIN_V;
+    const time = x => 1000 * (x < ramp ? Math.sqrt(2 * x / acc) : x > D - ramp ? all - Math.sqrt(2 * Math.max(0, D - x) / acc) : tr1 + (x - ramp) / TRAIN_V);
+    const legs = [];
+    cars.forEach((c, q) => {
+      const off = CAR * (q + .5), xs = [0]; for (let x = .25; x < D; x += .25) xs.push(x); xs.push(D);
+      let kf = [], cur = null, h0 = 0;
+      xs.forEach((x, k) => { const at = pathAt(L, from + off + sg * x), pt = [time(x), ...P(at.i, at.j)], h = k < xs.length - 1 ? pathAt(L, from + off + sg * (x + xs[k + 1]) / 2).h : h0, n = k < xs.length - 1 ? carName(c, h) : cur;
+        kf.push(pt); if (n !== cur) { if (cur) legs.push({ n: cur, kf, o: (h0 < 2 ? 1 : -1) * off }); kf = [pt]; cur = n; } h0 = h; });
+      legs.push({ n: cur, kf, o: (h0 < 2 ? 1 : -1) * off, last: true });
+    });
+    G.innerHTML = '';
+    let done = null;
+    for (const leg of legs.sort((a, b) => a.o - b.o)) {   // the car nearer the eye over the one behind
+      const xs = leg.kf.map(p => p[1]), ys = leg.kf.map(p => p[2]), box = [Math.min(...xs) - 40, Math.min(...ys) - 45, Math.max(...xs) + 40, Math.max(...ys) + 25], hs = hiders(leg.kf.map(p => [p[1], p[2]]), box);
+      let on = G; if (hs.length) { const mk = maskFor(box, hs); on = svgEl('g', { mask: `url(#${mk.id})` }); G.append(mk, on); }
+      const an = rideLeg(on, 'rail-' + T, leg.n, leg.kf, all * 1000, false, leg.last); if (leg.last && an) done = an;
+    }
+    if (done) done.onfinish = () => setTimeout(trip, L.loop && L.stop === null ? 1200 : DWELL, L.loop ? A : to, L.loop ? B : from);
+  };
+  trip(A, B);
+}
 // ---------- Call a cab ----------
 // A CIMTaxi leaves the region's rank (placeYard), picks you up at the route's first stop (the class's ultimate parent, where the
 // walk up its inheritance really starts), then drives the route stop by stop, the view following it. Nothing to steer or set:
@@ -4956,9 +5196,13 @@ async function spaceEvent(e) {
   const near = M.towns.slice(0, -1).reduce((a, o) => Math.hypot(o.i0 - T.i0, o.j0 - T.j0) < Math.hypot(a.i0 - T.i0, a.j0 - T.j0) ? o : a);
   // The road round any town in the way and over the river as at load (fords), and a bridge wherever it crosses.
   const rc = M.river ? M.river.cells : [];
-  townCells(T, M.base); M.roads.push(...buildRoads([near, T], M.towns, M.base, 0, cs => fords(M.net.cells, cs, rc))); M.net = roadNet(M); for (const d of T.estates) crossLamps(M, d);
+  const newRoads = buildRoads([near, T], M.towns, M.base, 0, cs => fords(M.net.cells, cs, rc));
+  townCells(T, M.base); M.roads.push(...newRoads); M.net = roadNet(M); for (const d of T.estates) crossLamps(M, d);
   { const in_ = (p, r, e) => p.i > r[0] - e && p.i < r[2] + e && p.j > r[1] - e && p.j < r[3] + e;   // the ground's small things give way to the town and its road
-    M.props = M.props.filter(p => !in_(p, [T.i0, T.j0, T.i1, T.j1], .6) && !M.roads.some(r => r.strips.some(st => in_(p, st, .4)))); }
+    M.props = M.props.filter(p => !in_(p, [T.i0, T.j0, T.i1, T.j1], .6) && !M.roads.some(r => r.strips.some(st => in_(p, st, .4))));
+    // and so does what lay round the other towns (townEdges): a lot, a hedge or a signpost under the new town or its road
+    const h = a => a.kind === 'lot' ? 1 : .6, gone = a => a.kit === 'edge' && [[T.i0, T.j0, T.i1, T.j1], ...newRoads.flatMap(r => r.strips)].some(b => a.i - h(a) < b[2] && a.i + h(a) > b[0] && a.j - h(a) < b[3] && a.j + h(a) > b[1]);
+    M.lots = M.lots.filter(o => !gone({ kit: 'edge', kind: 'lot', i: o[0] + 1, j: o[1] + 1 })); M.items = M.items.filter(o => !(o.a && gone(o.a))); M.art = M.art.filter(a => !gone(a)); }
   for (const k of rc) { const c = M.net.cells.get(k); if (c && !M.bridges.some(b => b.i === c.i && b.j === c.j)) M.bridges.push({ i: c.i, j: c.j, axis: c.rot, rail: false }); }
   M.wi = Math.max(M.wi, T.i1 + 16);
   buildTransit(M, { namespaces: [ns] });

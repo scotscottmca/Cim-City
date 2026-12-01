@@ -1,4 +1,4 @@
-// Bakes the map's art from Kenney's CC0 kits: node tools/art/bake.mjs [--only=city,sub,ind,veh,ppl,nat,rail,port,site]
+// Bakes the map's art from Kenney's CC0 kits: node tools/art/bake.mjs [--only=city,sub,ind,veh,ppl,nat,rail,port,edge,site]
 //
 // Node 22 or later, nothing to install; Edge (or EDGE=<path to a Chromium>) renders. The kits come from the owner's own zips
 // from kenney.nl, never a download: KENNEY_PACK=<path to Kenney Game Assets All-in-1 3.8.0.zip>, and KENNEY_MINI=<path to
@@ -7,13 +7,13 @@
 // bake.html renders every model at the map's own projection and light, day and night, and packs the sprites into sheets. They
 // are written to web/brand/art: <sheet>.png and art.json, { sheet: { sprite: [x, y, w, h, anchor x, anchor y, height in map
 // units] } }. Commit those: the site and the app ship the sheets, so neither a build nor the exe ever needs the zip.
-import { spawn, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { launch, nap } from '../edge.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url)), KITS = join(HERE, 'kits'), OUT = join(HERE, '..', '..', 'web', 'brand', 'art');
 // The owner's zips: the variable that holds each one's path, and its SHA-256. Another file, or another version, stops the
@@ -30,12 +30,15 @@ const PACKS = {
   ind: ['pack', '3D assets/City Kit - Industrial/', 'GLB format'], road: ['pack', '3D assets/City Kit - Roads/', 'GLB format'],
   car: ['pack', '3D assets/Car Kit/', 'GLB format'], ppl: ['mini', '', 'GLB format'],
   nat: ['pack', '3D assets/Nature Kit/', 'GLTF format'],   // trees, grass and water (#59, #60, #58); its .glb files are in "GLTF format"
-  trn: ['pack', '3D assets/Train Kit/', 'GLB format'],   // the train (#70); the kit has no station, so that is a scene of other kits' pieces
+  trn: ['pack', '3D assets/Train Kit/', 'GLB format'],   // the trains and the track (#70); the kit has no station, so that is a scene of other kits' pieces
   // boats and cargo (#71); the Watercraft Pack has no dock, so the piers are the Pirate Kit's platforms
   wat: ['pack', '3D assets/Watercraft Pack/', 'GLB format'], pir: ['pack', '3D assets/Pirate Kit/', 'GLB format'],
+  // the station's platform and canopy (Building Kit) and bench (Retro Urban Kit); the goods yard's crane and crates (Factory Kit)
+  bld: ['pack', '3D assets/Building Kit/', 'GLB format'], urb: ['pack', '3D assets/Retro Urban Kit/', 'GLB format'], fac: ['pack', '3D assets/Factory Kit/', 'GLB format'],
+  // what lies round a town: the park's hedges and fountain and a field's cart (Fantasy Town Kit), the camp in the woods (Survival Kit)
+  fan: ['pack', '3D assets/Fantasy Town Kit/', 'GLB format'], srv: ['pack', '3D assets/Survival Kit/', 'GLB format'],
 };
 const ONLY = (process.argv.find(a => a.startsWith('--only=')) || '').slice(7);
-const nap = ms => new Promise(r => setTimeout(r, ms));
 
 mkdirSync(KITS, { recursive: true });
 const need = Object.keys(PACKS).filter(k => !existsSync(join(KITS, k)));
@@ -65,16 +68,7 @@ const server = createServer((q, r) => {
 if (!server.listening) await new Promise(r => server.once('listening', r));   // the port is known once it listens
 const port = server.address().port;
 
-const EDGE = process.env.EDGE || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', DBG = 9340;
-const edge = spawn(EDGE, [`--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), 'cimcity-art-'))}`, '--no-first-run', '--no-default-browser-check',
-  '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--window-size=1400,1200', 'about:blank'], { stdio: 'ignore' });
-let tgt;
-for (let k = 0; k < 50 && !tgt; k++) { await nap(200); try { tgt = (await (await fetch(`http://127.0.0.1:${DBG}/json`)).json()).find(t => t.type === 'page'); } catch { } }
-const ws = new WebSocket(tgt.webSocketDebuggerUrl); await new Promise(r => ws.onopen = r);
-let id = 0; const wait = new Map();
-ws.onmessage = m => { const d = JSON.parse(m.data); if (d.id && wait.has(d.id)) { wait.get(d.id)(d); wait.delete(d.id); } };
-const cdp = (method, params = {}) => new Promise((res, rej) => { const i = ++id; wait.set(i, d => d.error ? rej(new Error(d.error.message)) : res(d.result)); ws.send(JSON.stringify({ id: i, method, params })); });
-const js = async e => { const r = await cdp('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; };
+const { cdp, js, close } = await launch({ size: [1400, 1200], tag: 'art' });
 
 await cdp('Page.navigate', { url: `http://127.0.0.1:${port}/bake.html${ONLY ? '?only=' + ONLY : ''}` });
 const t0 = Date.now();
@@ -88,4 +82,4 @@ for (const sheet of await js('Object.keys(window.BAKE)')) {
 }
 writeFileSync(join(OUT, 'art.json'), JSON.stringify(manifest));
 console.log('baked in', Math.round((Date.now() - t0) / 1000), 's');
-edge.kill(); server.close(); process.exit(0);
+close(); server.close(); process.exit(0);

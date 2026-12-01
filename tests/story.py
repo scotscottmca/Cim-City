@@ -77,7 +77,7 @@ with sync_playwright() as p:
     check('roads: streets every 6 tiles (a pair of lot rows between)', roads[1])
     check('roads: the bottom row faces the avenue below, with no street of its own', roads[2])
     check('roads: estates in a shelf share its depth', roads[3])
-    check('roads: every road into the campus comes in through a gap in its wall (none on this city)', roads[4])
+    check('roads: every road into the campus comes in at the middle of a side (none on this city)', roads[4])
     # Every road cell (a 2 x 2 block on the lattice) is one of Kenney's pieces, and no two roads lie side by side (no 2 x 2 block
     # of road cells), on this city and on 20 generated regions (towns of one estate, shelves of mixed depths, odd sizes).
     STRESS = """(seed => { let s = seed; const r = () => (s = (s * 1103515245 + 12345) >>> 0) / 4294967296, ns = [];
@@ -121,7 +121,7 @@ with sync_playwright() as p:
         if (!inC.every(q => r(q) >= 2 - 1e-9 && r(q) <= 4 + 1e-9) || inC.filter(q => Math.abs(r(q) - 3) < 1e-9).length !== 3) bad.push(t.name + ' ' + i + ',' + j + ' ' + JSON.stringify(p)); }
       return bad; })()"""
     check('bends: no bridge on a wide bend, on 20 generated regions', ev(pg, f"[...Array(20).keys()].every(k => (m => m.bridges.every(b => !(m.net.cells.get(ckey(b.i, b.j)) || {{}}).wide))({STRESS}(k + 1)))"))
-    DRY = "(m => { const rail = new Set(m.rail ? routeCells(m.rail.pts, []) : []), rv = new Set(m.river ? m.river.cells : []); return [...m.net.cells.values()].filter(c => c.wide && c.piece === 'bend').every(c => { const { cx, cy } = c.wide, i = c.i < cx ? cx - 2 : cx, j = c.j < cy ? cy - 2 : cy, k = ckey(i, j); return !rv.has(k) && !rail.has(k) && !m.hills.some(h => Math.hypot(h.i - i - 1, h.j - j - 1) < h.r * 1.32 + 1.42); }); })"
+    DRY = "(m => { const rail = m.railC, rv = new Set(m.river ? m.river.cells : []); return [...m.net.cells.values()].filter(c => c.wide && c.piece === 'bend').every(c => { const { cx, cy } = c.wide, i = c.i < cx ? cx - 2 : cx, j = c.j < cy ? cy - 2 : cy, k = ckey(i, j); return !rv.has(k) && !rail.has(k) && !m.hills.some(h => Math.hypot(h.i - i - 1, h.j - j - 1) < h.r * 1.32 + 1.42); }); })"
     check('bends: no wide bend round the river, the rail or a hill, on 20 generated regions', ev(pg, f"[...Array(20).keys()].every(k => {DRY}({STRESS}(k + 1)))"))
     # traffic: a hot row on a wide bend's arm draws the arc hot; a drive starting in a wide corner starts on its arc
     check('bends: a hot arm of a wide bend draws its arc hot', ev(pg, "(() => { const c = [...M.net.cells.values()].find(c => c.wide && c.piece === 'bend'), A = c.wide.arms[0], was = A.row; A.row = { hot: true }; try { return roadHot(M.roadPaint.find(o => o.c === c)) === true; } finally { A.row = was; } })()"))
@@ -215,18 +215,36 @@ with sync_playwright() as p:
         ('art: the same class always gets the same model', "!!ART && (f => f(-1, 3).every((a, k) => a.s === f(-1, 3)[k].s))((c, fl) => { const d = M.districts.find(d => d.kind === 'industrial'); return Array.from({ length: 40 }, (_, k) => artFor({ d, fl, h: fl * FL, i0: 0, i1: 1, z: 'vend', c: { n: 'Fixture_Class' + k, c } })); })")]
     for n, e in NATURE: check(n, ev(pg, e))
     # the rail's stations and train, the port's piers and the boats (#70, #71): where each may stand, on a model m
-    # STATIONS: a platform at an end of the line (at both, where there is room), beside its last straight and off the track, no part
-    # of it in a town or on a road.
-    STATIONS = """(m => !m.rail ? m.stations.length === 0 : m.stations.length <= 2 && m.stations.every(s => { const [a, c, e, d] = s.r, pts = m.rail.pts, n = pts.length;
-      const gap = (p, q) => Math.max(Math.min(p[0], q[0]) - e, a - Math.max(p[0], q[0]), Math.min(p[1], q[1]) - d, c - Math.max(p[1], q[1]));   // from the platform to a stretch of the line's middle
-      return (gap(pts[0], pts[1]) < 1.2 || gap(pts[n - 1], pts[n - 2]) < 1.2) && pts.slice(1).every((q, n) => gap(pts[n], q) >= .7) && !m.towns.some(t => a < t.i1 && e > t.i0 && c < t.j1 && d > t.j0) &&
-        [[a, c], [e, c], [a, d], [e, d], [s.i, s.j]].every(([i, j]) => !m.net.cells.has(ckey(Math.floor(i / 2) * 2, Math.floor(j / 2) * 2))); }))"""
-    # TRAIN: an engine then wagons, a wagon's length apart on one straight of the line, 2 tiles or more from every bend and end,
-    # never on a bridge (a river cell) or a cell the line shares with a road.
-    TRAIN = """(m => { if (!m.train) return true; const cs = m.train.cars, rail = new Set(routeCells(m.rail.pts, [])), rv = new Set(m.river ? m.river.cells : []), cell = c => ckey(Math.floor(c.i / 2) * 2, Math.floor(c.j / 2) * 2);
-      return cs.length >= 2 && cs.length <= 5 && ENGINES.some(n => cs[0].n === n + '-' + m.train.d) && cs.slice(1).every(c => [...WAGONS, ...COACHES].some(n => c.n === n + '-' + m.train.d % 2)) &&
-        (cs.every(c => c.i === cs[0].i) || cs.every(c => c.j === cs[0].j)) && cs.slice(1).every((c, k) => Math.abs(Math.hypot(c.i - cs[k].i, c.j - cs[k].j) - CAR) < 1e-6) &&
-        cs.every(c => rail.has(cell(c)) && !rv.has(cell(c)) && !m.net.cells.has(cell(c)) && m.rail.pts.every(p => Math.hypot(p[0] - c.i, p[1] - c.j) >= 2)); })"""
+    # EDGES: what lies round a town (townEdges). A lot is a 2 x 2 cell of open ground: no road, track, river or hill on it, short
+    # of the beach, in no town or depot, off every platform, yard, pier and other lot, with no wild tree or ground prop left on
+    # it. Its scene suits a town near it: a field by a suburb, rough ground by an industrial town or a port, sand by a port, a
+    # park by a city. No hedge, signpost or tree of the edge stands on a road, a track, the river, a platform or a lot.
+    EDGES = """(m => { const ev = v => Math.floor(v / 2) * 2, ov = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1], E = m.art.filter(a => a.kit === 'edge'), L = E.filter(a => a.kind === 'lot'),
+        sites = [...m.towns, m.yard, m.rank].map(T => [T.i0, T.j0, T.i1, T.j1]), plats = [...m.stations, ...m.goods].map(o => o.r), by = { field: ['suburb'], waste: ['industrial', 'port'], dune: ['port'], park: ['city'], home: ['city', 'suburb'] },
+        off = (i, j) => { const k = ckey(ev(i), ev(j)); return !m.net.cells.has(k) && !m.wet.has(k) && !plats.some(r => i > r[0] && i < r[2] && j > r[1] && j < r[3]); };
+      return L.length === m.lots.length && E.every(a => ART['edge-day'][a.n] && ART['edge-night'][a.n] && ART_BB[a.kind]) && L.every((a, n) => { const r = m.lots[n], k = ckey(r[0], r[1]), kind = a.n.split('-')[0];
+          return r[0] === a.i - 1 && r[1] === a.j - 1 && r[0] % 2 === 0 && r[1] % 2 === 0 && !m.net.cells.has(k) && !m.wet.has(k) && !terrainAt(m, k) && r[3] < m.coast(a.i) - 1.5 && !sites.some(T => ov(r, T)) && !plats.some(o => ov(r, o)) &&
+            !m.lots.some((o, q) => q !== n && ov(r, o)) && !m.trees.some(t => t.wild && t.i > r[0] && t.i < r[2] && t.j > r[1] && t.j < r[3]) && !m.props.some(t => t.i > r[0] && t.i < r[2] && t.j > r[1] && t.j < r[3]) &&
+            (!by[kind] || m.towns.some(T => by[kind].includes(T.kind) && Math.max(T.i0 - r[2], r[0] - T.i1, T.j0 - r[3], r[1] - T.j1) <= (kind === 'dune' ? 12 : kind === 'home' ? 10 : 8))); }) &&
+        E.filter(a => a.kind !== 'lot').every(a => off(a.i, a.j) && !m.lots.some(o => a.i > o[0] && a.i < o[2] && a.j > o[1] && a.j < o[3])) && m.trees.filter(t => t.edge).every(t => t.wild && off(t.i, t.j)); })"""
+    # STATIONS: a platform, or a freight line's goods yard, beside its line's track and off every track, no part of it on a road
+    # or on another platform or yard, and none in a town but a platform wholly in the square its line ends in. At most one
+    # platform at each end of a passenger line and one on a loop; at most one yard at each end of a freight line. Each is the
+    # sprite for the side its track is on.
+    STATIONS = """(m => [...m.stations, ...m.goods].every(s => { const [a, c, e, d] = s.r, L = s.line, yard = m.goods.includes(s), q = s.sq, gap = p => Math.max(a - p[0], p[0] - e, c - p[1], p[1] - d), side = s.at[1] > s.j + .5 ? 0 : s.at[0] > s.i + .5 ? 1 : s.at[1] < s.j - .5 ? 2 : 3;
+        return m.rails.includes(L) && yard === (L.kind === 'freight') && s.n === (yard ? 'goods-' : 'station-') + side && ART['rail-day'][s.n] && ART['rail-night'][s.n] && gap(s.at) < 1.2 && m.rails.every(R => R.cells.every(q => gap([q[0] + 1, q[1] + 1]) >= .7)) &&
+          (q ? !yard && L.sq.includes(q) && a >= q.i0 && e <= q.i1 && c >= q.j0 && d <= q.j0 + SQ : !m.towns.some(t => a < t.i1 && e > t.i0 && c < t.j1 && d > t.j0)) &&
+          [[a, c], [e, c], [a, d], [e, d], [s.i, s.j]].every(([i, j]) => !m.net.cells.has(ckey(Math.floor(i / 2) * 2, Math.floor(j / 2) * 2))) && [...m.stations, ...m.goods].every(o => o === s || !(a < o.r[2] && e > o.r[0] && c < o.r[3] && d > o.r[1])); }) &&
+      m.rails.every(L => m.stations.filter(s => s.line === L).length <= (L.kind === 'pass' ? 2 : L.loop ? 1 : 0) && m.goods.filter(s => s.line === L).length <= (L.kind === 'freight' ? 2 : 0)))"""
+    # TRAIN: a train a line at most, its cars a wagon's length apart on the line's path, each in the sprite of its heading. A line
+    # between two places has the same engine at each end, facing out: a passenger set's cab cars with that set's cars between, or
+    # a diesel at each end of freight wagons, and no car of it stands on a road. A loop has one engine, in front: steam with coaches,
+    # a boxcab with its cars, or a tram.
+    TRAIN = """(m => m.trains.every(t => { const L = t.line, cs = t.cars, z = cs[cs.length - 1], mid = cs.slice(1, -1);
+        return m.rails.includes(L) && m.trains.filter(o => o.line === L).length === 1 && cs.every((c, k) => { const at = pathAt(L, c.s); return c.run && Math.abs(c.s - t.s0 - CAR * (k + .5)) < 1e-9 && Math.abs(at.i - c.i) < 1e-9 && Math.abs(at.j - c.j) < 1e-9 && c.n === carName(c, at.h); }) &&
+          (L.loop ? z.f === 1 && cs.slice(0, -1).every(c => c.f === 0) && (TRAMS.includes(z.base) ? cs.length === 1 : STEAM.includes(z.base) ? cs.length > 1 && cs.slice(0, -1).every(c => /^locomotive-passenger/.test(c.base)) : z.base === 'diesel-box-a' && cs.length > 1 && cs.slice(0, -1).every(c => /^diesel-box-[bc]$/.test(c.base)))
+            : cs.length >= 2 && cs[0].base === z.base && cs[0].f === -1 && z.f === 1 && mid.every(c => c.f === 0) && cs.every(c => !m.net.cells.has(ckey(Math.floor(c.i / 2) * 2, Math.floor(c.j / 2) * 2))) &&
+              (L.kind === 'pass' ? SETS.some(n => z.base === n + '-a' && mid.every(c => c.base === n + '-b' || c.base === n + '-c')) : DIESEL.includes(z.base) && mid.every(c => WAGONS.includes(c.base)))); }))"""
     # DOCKS: a pier only due south of a port (a port town, or a port estate) whose town is within DOCK_REACH of the sea, its foot on
     # the sand and its head over the water, clear of the river mouth; a moored boat beside a pier.
     DOCKS = """(m => { const mi = m.river ? m.river.pts[m.river.pts.length - 1][0] : 1e9;
@@ -238,18 +256,58 @@ with sync_playwright() as p:
     BOATS = """(m => { const mi = m.river ? m.river.pts[m.river.pts.length - 1][0] : 1e9, sea = m.boats.filter(b => !b.moored);
       return sea.length >= 4 && m.boats.every(b => [-b.half, 0, b.half].every(o => b.j - b.half > m.coast(b.i + o)) && Math.abs(b.i - mi) > MOUTH - 1 && !m.bridges.some(g => b.i > g.i - 1 && b.i < g.i + 3 && b.j > g.j - 1 && b.j < g.j + 3)) &&
         sea.every(b => Math.abs(b.i - mi) > MOUTH + b.half && b.j - b.half > m.coast(b.i) + 2 && m.boats.every(o => o === b || Math.hypot(o.i - b.i, o.j - b.j) >= b.half + o.half)); })"""
+    # TRACK: one of Kenney's track tiles on every cell of every line, a corner tile exactly where the line turns, and the train's
+    # path along them, no two points the same, a loop's ending where it starts. No line in a depot, on another line or beside
+    # one, or in a town, but a passenger line's end: along the lower half of a square of its town and straight out over the edge
+    # avenue. Where a line is on a road cell, the road is a straight piece and the kit's bare rails go straight across it.
+    TRACK = """(m => { const own = new Map(); m.rails.forEach((L, q) => L.cells.forEach(c => own.set(ckey(c[0], c[1]), q)));
+      return own.size === m.rails.reduce((a, L) => a + L.cells.length, 0) && own.size === m.railC.size && m.rails.every((L, q) => { const n = L.cells.length, path = L.path, z = path[path.length - 1];
+        return ['pass', 'freight', 'loop'].includes(L.kind) && L.loop === (L.kind === 'loop') && L.tiles.length === n && L.tiles.every((t, k) => { const [i, j] = L.cells[k], road = m.net.cells.get(ckey(i, j)), a = L.cells[L.loop ? (k + n - 1) % n : Math.max(0, k - 1)], b = L.cells[L.loop ? (k + 1) % n : Math.min(n - 1, k + 1)];
+            return t.i === i + 1 && t.j === j + 1 && ART['rail-day'][t.n] && ART['rail-night'][t.n] && (t.n[0] === 'b') === (a[0] !== b[0] && a[1] !== b[1]) && Math.abs(a[0] - i) + Math.abs(a[1] - j) <= 2 && Math.abs(b[0] - i) + Math.abs(b[1] - j) <= 2 &&
+              (road ? road.piece === 'straight' && !road.wide && t.n === 'xing-' + (1 - road.rot) : t.n[0] !== 'x') && ![...m.yards, m.rank].some(T => i < T.i1 && i + 2 > T.i0 && j < T.j1 && j + 2 > T.j0) &&
+              m.towns.every(T => !(i < T.i1 && i + 2 > T.i0 && j < T.j1 && j + 2 > T.j0) || L.kind === 'pass' && L.sq.some((q, e) => q && q.town === T && j === q.j0 + 2 && (e ? n - 1 - k : k) < 6 && (road ? i === q.i0 - 2 || i === q.i1 : i >= q.i0 - 4 && i <= q.i1 + 2))) &&
+              [-2, 0, 2].every(u => [-2, 0, 2].every(v => { const o = own.get(ckey(i + u, j + v)); return o === undefined || o === q; })); }) &&
+          path.slice(1).every((p, k) => Math.hypot(p[0] - path[k][0], p[1] - path[k][1]) > 1e-6) && path.every(p => L.tiles.some(t => Math.abs(p[0] - t.i) <= 1.001 && Math.abs(p[1] - t.j) <= 1.001)) &&
+          (!L.loop || Math.hypot(z[0] - path[0][0], z[1] - path[0][1]) < 1e-6); }); })"""
+    # ROUNDS: a boat at sea sails a square round from where it lies, every side of it on the water, clear of the shore and the piers.
+    ROUNDS = """(m => m.boats.every(b => !b.route ? !b.run : b.run && !b.moored && b.route.length === 4 && b.route[0][0] === b.i && b.route[0][1] === b.j && b.route.every((p, k) => { const q = b.route[(k + 1) % 4];
+      return (p[0] === q[0]) !== (p[1] === q[1]) && [0, .25, .5, .75].every(f => { const i = p[0] + (q[0] - p[0]) * f, j = p[1] + (q[1] - p[1]) * f; return j - b.half > m.coast(i) + 2 && !m.docks.some(d => Math.abs(d.i - i) < b.half + 1.5 && j - b.half < m.coast(d.i) + d.len); }); })))"""
     RAILPORT = [
-        ('rail: a station at each end of the line, beside the track and never on it, in a town or on a road', f"M.stations.length === 2 && {STATIONS}(M)"),
-        ('rail: a train (an engine, then wagons) stands on one straight of the line, off bends, bridges and roads', f"!!M.train && {TRAIN}(M)"),
+        ('rail: a passenger line from a square in the centre to a square in the suburb, a freight line from the port to the industrial zone, and a loop round a town', "M.rails[0].sq.every((q, k) => q && q.town === [M.rails[0].a, M.rails[0].b][k]) && JSON.stringify(M.rails.map(L => [L.kind, L.a.ns.name, L.b.ns.name])) === JSON.stringify([['pass', M.towns.find(t => t.kind === 'city').ns.name, M.towns.find(t => t.kind === 'suburb').ns.name], ['freight', M.towns.find(t => t.kind === 'port').ns.name, M.towns.find(t => t.kind === 'industrial').ns.name], ['loop', M.rails[2].a.ns.name, M.rails[2].a.ns.name]]) && M.rails[2].a.kind !== undefined && !M.rails.slice(0, 2).some(L => L.a === M.rails[2].a || L.b === M.rails[2].a)"),
+        ('rail: Kenney\'s track on every cell of every line, a corner where it turns, bare rails straight across any road, and no line on or beside another', f"M.rails.every(L => L.tiles.length > 4) && M.rails.some(L => L.tiles.some(t => t.n[0] === 'x')) && {TRACK}(M)"),
+        ('sea: boats at sea have a round to sail, every side of it on the water and clear of the piers', f"M.boats.some(b => b.route) && {ROUNDS}(M)"),
+        ('rail: a station in the square at each end of the passenger line, one on the loop and a goods yard at each end of the freight line, beside the track and never on one or on a road', f"M.stations.map(s => s.line.kind + (s.sq ? '+' : '')).join() === 'pass+,pass+,loop' && M.goods.length === 2 && {STATIONS}(M)"),
+        ('rail: a square a line ends in has no shrub on the track or the platform', "M.trees.every(t => !t.shrub || !M.railC.has(ckey(Math.floor(t.i / 2) * 2, Math.floor(t.j / 2) * 2)) && !M.stations.some(s => t.i > s.r[0] && t.i < s.r[2] && t.j > s.r[1] && t.j < s.r[3]))"),
+        ('rail: a train a line: a passenger set with a cab car at each end, freight with the same diesel at each end, and one engine in front on the loop', f"M.trains.length === 3 && {TRAIN}(M)"),
         ('port: the port town has piers on its shore, feet on the sand and heads over the water, with boats moored beside them', f"M.docks.length > 0 && M.docks.every(d => d.town.kind === 'port') && M.boats.some(b => b.moored) && {DOCKS}(M)"),
         ('sea: at least four boats at sea; no boat on land, on a bridge, in the river mouth or on another boat', f"{BOATS}(M)"),
         ('rail and port: every station, wagon, pier and boat is a painted item with a sprite by day and by night', "M.art.length > 0 && M.items.filter(o => o.a).length === M.art.length && M.art.every(a => ART[a.kit + '-day'][a.n] && ART[a.kit + '-night'][a.n] && ART_BB[a.kind])"),
         ('rail and port: every engine, wagon and boat the map may pick is in the sheets, in every heading', "[0, 1, 2, 3].every(d => ENGINES.every(n => ART['rail-day'][n + '-' + d]) && [...WAGONS, ...COACHES].every(n => ART['rail-night'][n + '-' + d % 2]) && [...MOORED, ...SAILING, ...SHIPS].every(n => ART['port-day'][n + '-' + d] && ART['port-night'][n + '-' + d])) && CARGO.every(n => ART['port-day'][n])"),
         ('rail and port: the same city gives the same stations, train, piers and boats', "JSON.stringify(buildModel(D).art.map(a => [a.n, a.i, a.j])) === JSON.stringify(M.art.map(a => [a.n, a.i, a.j]))"),
-        ('rail and port: no tree stands on a platform or on a quay\'s cargo', "M.trees.every(t => !M.stations.some(s => t.i > s.r[0] && t.i < s.r[2] && t.j > s.r[1] && t.j < s.r[3]) && !M.art.some(a => a.kind === 'cargo' && Math.abs(a.i - t.i) < 1 && Math.abs(a.j - t.j) < 1))"),
+        ('rail and port: no tree stands on a platform or on a quay\'s cargo', "M.trees.every(t => ![...M.stations, ...M.goods].some(s => t.i > s.r[0] && t.i < s.r[2] && t.j > s.r[1] && t.j < s.r[3]) && !M.art.some(a => a.kind === 'cargo' && Math.abs(a.i - t.i) < 1 && Math.abs(a.j - t.j) < 1))"),
+        ('edges: every kind of town has its land, and the outskirts their houses, signposts, hedges, camps and a tree line', "['field-', 'waste-', 'dune-', 'home-', 'park', 'camp', 'hedge-', 'sign'].every(n => M.art.some(a => a.kit === 'edge' && a.n.startsWith(n))) && M.trees.filter(t => t.edge).length > 200 && M.trees.some(t => t.bush)"),
+        ('edges: a lot is open, level, dry ground off every road, track, town, depot and platform, and no tree, hedge or signpost of the edge stands on a road or a track', f"{EDGES}(M)"),
+        ('edges: nothing round a town is a building or a class', "M.art.filter(a => a.kit === 'edge').every(a => !a.c && !M.blds.includes(a)) && M.lots.every(o => !M.blds.some(b => b.i0 < o[2] && b.i1 > o[0] && b.j0 < o[3] && b.j1 > o[1]))"),
+        ('edges: the same city gives the same edges', "JSON.stringify(buildModel(D).trees.filter(t => t.edge).map(t => [t.i, t.j, t.s])) === JSON.stringify(M.trees.filter(t => t.edge).map(t => [t.i, t.j, t.s]))"),
+        ('edges: they keep their rules on 20 generated regions', f"[...Array(20).keys()].every(k => {EDGES}({STRESS}(k + 1)))"),
         ('sea: a region with no port town has no piers and still has boats at sea', f"(m => m.docks.length === 0 && m.boats.length >= 4 && !m.boats.some(b => b.moored) && {BOATS}(m))({STRESS}(1))"),
-        ('rail and port: stations, trains, piers and boats keep their rules on 20 generated regions', f"[...Array(20).keys()].every(k => (m => {STATIONS}(m) && {TRAIN}(m) && {DOCKS}(m) && {BOATS}(m))({STRESS}(k + 1)))")]
+        ('rail and port: stations, trains, piers and boats keep their rules on 20 generated regions', f"[...Array(20).keys()].every(k => (m => {STATIONS}(m) && {TRAIN}(m) && {DOCKS}(m) && {BOATS}(m) && {TRACK}(m) && {ROUNDS}(m))({STRESS}(k + 1)))")]
     for n, e in RAILPORT: check(n, ev(pg, e))
+    # the train and the boats run while Life and animation effects are on, on a layer of their own; else they stand, painted
+    RIDES = """async () => { const keep = { ...vb }, c = M.trains[0].cars[0], [x, y] = P(c.i, c.j), wait = ms => new Promise(r => setTimeout(r, ms)), out = {};
+      const seen = () => [...document.querySelectorAll('#rides g')].filter(g => g.querySelector(':scope > image') && getComputedStyle(g).opacity === '1').map(g => getComputedStyle(g).transform).join(';');
+      vb = { x: x - 400, y: y - 300, w: 800, h: 800 * innerHeight / innerWidth }; setVB(); paint();
+      for (let k = 0; k < 40 && !M.riding; k++) { await wait(150); paint(); }
+      const a = seen(); await wait(700); const b = seen();
+      out.run = M.riding && !!a && a !== b; out.cars = document.querySelectorAll('#rides g image').length;
+      setToggle('life', false); out.off = !M.riding && !document.querySelector('#rides *');
+      setToggle('life', true); out.on = M.riding;
+      const was = store('cimcity-animations'); store('cimcity-animations', 'off'); applyMotion(); stopRides(); paint(); out.calm = !M.riding && !document.querySelector('#rides *');
+      store('cimcity-animations', was || ''); applyMotion(); paint(); out.back = M.riding;
+      vb = keep; setVB(); paint(); return out; }"""
+    r = pg.evaluate(RIDES)
+    check('rides: with Life on the train and the boats move, on a layer of their own (%d sprites)' % r['cars'], r['run'] and r['cars'] > 4)
+    check('rides: Life off, or animation effects off, and they stand; on again and they run', r['off'] and r['on'] and r['calm'] and r['back'])
     check('quarters: radio masts stand on their square', pg.evaluate("M.districts.every(d => (([i, j], s) => i >= s.i0 && i <= s.i1 && j >= s.j0 && j <= s.j1)(mastOf(d), M.squares.find(s => s.d === d))) && M.masts.every(([i, j]) => M.squares.some(s => i >= s.i0 && i <= s.i1 && j >= s.j0 && j <= s.j1))"))
     check('labels: a very long one-word name wraps into lines that each fit, none lost', pg.evaluate("(n => { const l = wrapName(n, 3.4, 6); return l.length > 1 && l.join('').replace(/ /g, '') === n.replace(/ /g, '') && l.every(t => t.length * .228 * 6 / 8.5 <= 3.4); })('MSFT_NetAdapterEncapsulatedPacketTaskOffloadCapabilities Close')") and pg.evaluate("wrapName('Win32 Close', 20, 8.5)") == ['Win32 Close'] and pg.evaluate("wrapName('MSFT_NetAdapterRss St.', 2.5, 6)") == ['MSFT_NetAdapter', 'Rss St.'])
     # a quarter's fill: its houses over its house-face lots plus every comb slot's 8 lots a side in its pocket zones (#48)
