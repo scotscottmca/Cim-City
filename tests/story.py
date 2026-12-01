@@ -215,6 +215,14 @@ with sync_playwright() as p:
         ('art: the same class always gets the same model', "!!ART && (f => f(-1, 3).every((a, k) => a.s === f(-1, 3)[k].s))((c, fl) => { const d = M.districts.find(d => d.kind === 'industrial'); return Array.from({ length: 40 }, (_, k) => artFor({ d, fl, h: fl * FL, i0: 0, i1: 1, z: 'vend', c: { n: 'Fixture_Class' + k, c } })); })")]
     for n, e in NATURE: check(n, ev(pg, e))
     # the rail's stations and train, the port's piers and the boats (#70, #71): where each may stand, on a model m
+    # FURN: the rail's furniture (kind post). Each crossing tile has two barricades and two signs in its own cell, each .4 or
+    # more from the middle of the track; a line between two places has a buffer stop at each end of its path and a loop none; a
+    # signal stands within .5 of a straight track cell's middle line, off every road and platform.
+    FURN = """(m => { const P = m.art.filter(a => a.kind === 'post'), ev = v => Math.floor(v / 2) * 2, X = m.rails.flatMap(L => L.tiles.filter(t => t.n[0] === 'x').map(t => [t, +t.n.slice(-1)]));
+      return P.every(a => ART['rail-day'][a.n] && ART['rail-night'][a.n]) && X.every(([t, d]) => { const q = P.filter(a => Math.abs(a.i - t.i) < 1 && Math.abs(a.j - t.j) < 1 && (a.n === 'xsign' || a.n === 'gate-' + d)); return q.length === 4 && q.filter(a => a.n === 'xsign').length === 2 && q.every(a => Math.abs(d ? a.i - t.i : a.j - t.j) >= .4); }) &&
+        P.filter(a => a.n === 'xsign' || a.n.startsWith('gate-')).length === 4 * X.length &&
+        m.rails.every(L => { const e = [L.path[0], L.path[L.path.length - 1]], b = P.filter(a => a.n.startsWith('buffer-') && e.some(p => Math.hypot(a.i - p[0], a.j - p[1]) < .1)); return L.loop ? true : b.length === 2; }) && P.filter(a => a.n.startsWith('buffer-')).length === 2 * m.rails.filter(L => !L.loop).length &&
+        P.filter(a => a.n === 'signal').every(a => m.railC.has(ckey(ev(a.i), ev(a.j))) && !m.net.cells.has(ckey(ev(a.i), ev(a.j))) && ![...m.stations, ...m.goods].some(o => a.i > o.r[0] && a.i < o.r[2] && a.j > o.r[1] && a.j < o.r[3])); })"""
     # EDGES: what lies round a town (townEdges). A lot is a 2 x 2 cell of open ground: no road, track, river or hill on it, short
     # of the beach, in no town or depot, off every platform, yard, pier and other lot, with no wild tree or ground prop left on
     # it. Its scene suits a town near it: a field by a suburb, rough ground by an industrial town or a port, sand by a port, a
@@ -285,6 +293,8 @@ with sync_playwright() as p:
         ('rail and port: every engine, wagon and boat the map may pick is in the sheets, in every heading', "[0, 1, 2, 3].every(d => ENGINES.every(n => ART['rail-day'][n + '-' + d]) && [...WAGONS, ...COACHES].every(n => ART['rail-night'][n + '-' + d % 2]) && [...MOORED, ...SAILING, ...SHIPS].every(n => ART['port-day'][n + '-' + d] && ART['port-night'][n + '-' + d])) && CARGO.every(n => ART['port-day'][n])"),
         ('rail and port: the same city gives the same stations, train, piers and boats', "JSON.stringify(buildModel(D).art.map(a => [a.n, a.i, a.j])) === JSON.stringify(M.art.map(a => [a.n, a.i, a.j]))"),
         ('rail and port: no tree stands on a platform or on a quay\'s cargo', "M.trees.every(t => ![...M.stations, ...M.goods].some(s => t.i > s.r[0] && t.i < s.r[2] && t.j > s.r[1] && t.j < s.r[3]) && !M.art.some(a => a.kind === 'cargo' && Math.abs(a.i - t.i) < 1 && Math.abs(a.j - t.j) < 1))"),
+        ('rail: every road crossing has a barricade and a warning sign on each side of the track, off the rails, every line between two places a buffer stop at each end, and there are signals', f"{FURN}(M) && M.art.some(a => a.n === 'signal') && M.art.some(a => a.n === 'xsign')"),
+        ('rail: crossings, buffer stops and signals keep their rules on 20 generated regions', f"[...Array(20).keys()].every(k => {FURN}({STRESS}(k + 1)))"),
         ('edges: every kind of town has its land, and the outskirts their houses, signposts, hedges, camps and a tree line', "['field-', 'waste-', 'dune-', 'home-', 'park', 'camp', 'hedge-', 'sign'].every(n => M.art.some(a => a.kit === 'edge' && a.n.startsWith(n))) && M.trees.filter(t => t.edge).length > 200 && M.trees.some(t => t.bush)"),
         ('edges: a lot is open, level, dry ground off every road, track, town, depot and platform, and no tree, hedge or signpost of the edge stands on a road or a track', f"{EDGES}(M)"),
         ('edges: nothing round a town is a building or a class', "M.art.filter(a => a.kit === 'edge').every(a => !a.c && !M.blds.includes(a)) && M.lots.every(o => !M.blds.some(b => b.i0 < o[2] && b.i1 > o[0] && b.j0 < o[3] && b.j1 > o[1]))"),

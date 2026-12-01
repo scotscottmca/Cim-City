@@ -156,6 +156,13 @@ for (const night of [false, true]) {
     for (let dir = 0; dir < 4; dir++) { await one(`rail-${T}`, 'station-' + dir, await station(dir, night), night, 0); await one(`rail-${T}`, 'goods-' + dir, await goods(dir, night), night, 0); }
     for (let dir = 0; dir < 2; dir++) { const { m } = await model('trn', 'railroad-rail-straight', { s: TRN_S, rot: ROT[dir], night, pivot: TRACK_AT }); await one(`rail-${T}`, 'xing-' + dir, [m], night, 0); }
     for (let dir = 0; dir < 2; dir++) { const { m } = await model('trn', 'railroad-straight', { s: TRN_S, rot: ROT[dir], night, pivot: TRACK_AT }); await one(`rail-${T}`, 'track-' + dir, [m], night, 0); }
+    // The Train Kit has no crossing gate, signal or buffer stop: until it has, other kits' pieces stand in. By the track's axis
+    // (0 along i, 1 along j): the Retro Urban kit's striped barricade beside a road crossing, and its concrete block across the
+    // end of a line. In one view: City Kit Roads' warning sign with its traffic light at a crossing, and the traffic light alone as a signal.
+    for (let dir = 0; dir < 2; dir++) { await one(`rail-${T}`, 'gate-' + dir, [(await model('urb', 'detail-barrier-type-a', { s: .7, rot: dir ? Math.PI / 2 : 0, night })).m], night, 0);
+      await one(`rail-${T}`, 'buffer-' + dir, [(await model('urb', 'detail-barrier-strong-type-b', { s: .75, rot: dir ? 0 : Math.PI / 2, night })).m], night, 0); }
+    await one(`rail-${T}`, 'xsign', [await at('road', 'road-sign-warning', -.08, 0, { night }), await at('road', 'traffic-light', .08, 0, { night })], night, 0);
+    await one(`rail-${T}`, 'signal', [await at('road', 'traffic-light', 0, 0, { night })], night, 0);
     for (let q = 0; q < 4; q++) { const { m } = await model('trn', 'railroad-corner-small', { s: TRN_S, rot: q * Math.PI / 2, night, pivot: TRACK_AT }); await one(`rail-${T}`, 'bend-' + q, [m], night, 0); }
   }
   if (go('port')) {

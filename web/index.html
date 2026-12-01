@@ -1783,7 +1783,17 @@ function railPort(m, h) {
     else if (L.kind === 'freight') { platform(L, [cs[0][0] + U[din(0)][0], cs[0][1] + U[din(0)][1]], din(0), null, true); platform(L, [cs[n - 1][0] - U[din(n - 1)][0], cs[n - 1][1] - U[din(n - 1)][1]], din(n - 1), null, true); }
     else if (L.loop) { const runs = []; let k0 = 0; for (let k = 1; k <= n; k++) if (k === n || din(k) !== dout(k)) { if (k - k0 >= 3) runs.push(k0 + Math.floor((k - k0) / 2)); k0 = k + 1; }   // the middle cell of each side
       const T = L.a, mid = [(T.i0 + T.i1) / 2, (T.j0 + T.j1) / 2];
-      for (const k of runs) if (platform(L, [cs[k][0] - U[din(k)][0], cs[k][1] - U[din(k)][1]], din(k), null, false, din(k) % 2 ? Math.sign(mid[0] - cs[k][0]) || -1 : Math.sign(mid[1] - cs[k][1]) || -1)) { L.stop = L.cum[Math.max(0, L.path.findIndex(p => Math.abs(p[0] - cs[k][0] + U[din(k)][0]) < 1e-6 && Math.abs(p[1] - cs[k][1] + U[din(k)][1]) < 1e-6))]; break; } }
+      for (const k of runs) if (platform(L, [cs[k][0] - U[din(k)][0], cs[k][1] - U[din(k)][1]], din(k), null, false, din(k) % 2 ? Math.sign(mid[0] - cs[k][0]) || -1 : Math.sign(mid[1] - cs[k][1]) || -1)) { L.stopK = k; L.stop = L.cum[Math.max(0, L.path.findIndex(p => Math.abs(p[0] - cs[k][0] + U[din(k)][0]) < 1e-6 && Math.abs(p[1] - cs[k][1] + U[din(k)][1]) < 1e-6))]; break; } }
+    // The line's furniture. The Train Kit has none, so other kits' pieces stand in (the rail sheet; kind post): at a road, a
+    // barricade and a warning sign with a light on each side of the track, beside the road; a concrete block for a buffer stop at
+    // each end of a line between two places; and a signal light beside the track three cells from each end, or two cells before a
+    // loop's station, where the track is straight, off a road and clear of a platform.
+    const post = (nm, i, j) => put('rail', nm, i, j, 'post');
+    cs.forEach(([i, j], k) => { if (L.tiles[k].n[0] !== 'x') return; const d = din(k) % 2, t = U[d], r = U[1 - d];
+      for (const a of [-1, 1]) for (const b of [-1, 1]) post(a * b > 0 ? 'gate-' + d : 'xsign', i + t[0] * a * .9 + r[0] * b * .5, j + t[1] * a * .9 + r[1] * b * .5); });
+    if (!L.loop) { const e = L.path[L.path.length - 1], a = U[din(0)], b = U[din(n - 1)]; post('buffer-' + din(0) % 2, L.path[0][0] + a[0] * .06, L.path[0][1] + a[1] * .06); post('buffer-' + din(n - 1) % 2, e[0] - b[0] * .06, e[1] - b[1] * .06); }
+    for (const k of L.loop ? (L.stopK == null ? [] : [(L.stopK - 2 + n) % n]) : [3, n - 4]) { if (k < 0 || k >= n || !L.tiles[k].n.startsWith('track-')) continue;
+      for (const v of [.42, -.42]) { const d = din(k), i = cs[k][0] + (d % 2 ? v : 0), j = cs[k][1] + (d % 2 ? 0 : v); if ([...m.stations, ...m.goods].some(o => i > o.r[0] - .15 && i < o.r[2] + .15 && j > o.r[1] - .15 && j < o.r[3] + .15)) continue; post('signal', i, j); break; } }
     // The train, as its line is. A line between two places is run both ways with no car turning, so it has the same engine at
     // each end, facing out: a passenger set (a cab car at each end), or a diesel at each end of a freight train. A loop is run
     // one way round, so it has one engine, in front: steam with coaches, a boxcab with its cars, or a tram by itself.
@@ -2164,7 +2174,7 @@ function roadPaint(net) {
 // A tree, shrub, lamp or yard prop as a painted item: its place and a box that holds its sprite and shadow.
 // A station, a train's wagon, a pier, a boat (m.art) as a painted item: its place, and a box by its kind that holds any sprite of it.
 // A pier is painted by its far end, less a tile: after a boat moored behind it, before one moored in front.
-const ART_BB = { station: [-80, -52, 80, 46], goods: [-80, -78, 80, 48], car: [-36, -40, 36, 24], pier: [-125, -28, 30, 72], boat: [-34, -62, 34, 22], ship: [-80, -60, 80, 46], cargo: [-22, -46, 22, 14], lot: [-40, -44, 40, 22], hedge: [-16, -15, 18, 9], sign: [-4, -9, 7, 3] };
+const ART_BB = { station: [-80, -52, 80, 46], goods: [-80, -78, 80, 48], car: [-36, -40, 36, 24], pier: [-125, -28, 30, 72], boat: [-34, -62, 34, 22], ship: [-80, -60, 80, 46], cargo: [-22, -46, 22, 14], lot: [-40, -44, 40, 22], hedge: [-16, -15, 18, 9], sign: [-4, -9, 7, 3], post: [-9, -16, 11, 6] };
 const artItem = a => { const [x, y] = P(a.i, a.j), b = ART_BB[a.kind]; return { k: a.i + a.j + (a.len || 1) - 1, a, x, y, bb: [x + b[0], y + b[1], x + b[2], y + b[3]] }; };
 const treeItem = t => { const [x, y] = P(t.i, t.j); return { k: t.i + t.j, t, x, y, bb: t.ind ? [x - 24, y - 38, x + 28, y + 10] : [x - 12, y - 28, x + 18, y + 6] }; };
 function renderWorld() {
