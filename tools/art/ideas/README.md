@@ -1,8 +1,8 @@
 # Ideas for Kenney's kits
 
-Mock-ups of pieces the map could use and Kenney's kits do not have, built in code from three.js primitives in the kits' own colours and proportions, to send to Kenney as ideas for future additions. They are not Kenney models and they do not go on the map: nothing here is wired into the bake. `node tools/art/ideas/render.mjs` serves `tools/art`, opens `ideas.html` in a headless Edge and writes `rail.png` and `other.png`. The track, trains, road tiles, cars, boats, trees and small containers shown beside the mock-ups are the kits' own models, for scale. `render.mjs ref` draws the kits' nearest pieces on their own, which is how the "checked" column below was filled in.
+Mock-ups of pieces the map could use and Kenney's kits do not have, built in code from three.js primitives in the kits' own colours and proportions, to send to Kenney as ideas for future additions. They are not Kenney models and they do not go on the map: nothing here is wired into the bake. `node tools/art/ideas/render.mjs` serves `tools/art`, opens `ideas.html` in a headless Edge and writes `rail.png` and `other.png`. The track, trains, road tiles, cars, boats, trees, crops, the suburban house, the tank and small containers shown beside the mock-ups are the kits' own models, for scale. `render.mjs ref` draws the kits' nearest pieces on their own, which is how the "checked" column below was filled in.
 
-Kits checked, by the folder names under `tools/art/kits`: Train Kit (`trn`), City Kit Roads (`road`), City Kit Industrial (`ind`), City Kit Commercial (`com`), City Kit Suburban (`sub`), Factory Kit (`fac`), Building Kit (`bld`), Retro Urban Kit (`urb`), Watercraft Pack (`wat`), Pirate Kit (`pir`) and Nature Kit (`nat`).
+Kits checked, by the folder names under `tools/art/kits`: Train Kit (`trn`), City Kit Roads (`road`), City Kit Industrial (`ind`), City Kit Commercial (`com`), City Kit Suburban (`sub`), Factory Kit (`fac`), Building Kit (`bld`), Retro Urban Kit (`urb`), Watercraft Pack (`wat`), Pirate Kit (`pir`), Nature Kit (`nat`), Car Kit (`car`), Fantasy Town Kit (`fan`) and Survival Kit (`srv`). Mini Forest was looked at too and is not unpacked.
 
 ## Rail (`rail.png`): additions to the Train Kit
 
@@ -42,7 +42,7 @@ The Train Kit's 103 models are track, engines, coaches, wagons and trams, so mos
 | `shed-engine` | A single-road engine shed. | None. The `ind` buildings looked at (`building-a`, `-f`, `-k`, `-p`) are closed blocks. |
 | `example-station`, `example-crossing`, `example-bridge`, `example-yard` | The pieces above put together. | |
 
-## Not rail (`other.png`): what the map still draws in code
+## Not rail (`other.png`): what the map still draws in code, and a farm
 
 These are at City Kit Roads' size: a tile is 1 by 1, as `road-straight` is. Each is drawn as a block of ground so the water can sit below the grass.
 
@@ -58,4 +58,8 @@ These are at City Kit Roads' size: a tile is 1 by 1, as `road-straight` is. Each
 | `quay-bollard` | A mooring bollard. | None. |
 | `crane-container` | A ship-to-shore container crane on rails. | `fac` cranes are indoor, as above. `wat` has the cargo ships it would load. |
 | `crane-tower` | A lattice tower crane for a building site. | `road` has `construction-fence`, `-cone`, `-barrier` and `-light`, but no crane. |
+| `farm-barn` | A red barn with a gambrel roof, big braced doors and a loft door at each end. It is the Suburban houses' size, about 1 by 1.4 tiles. | `sub` has 21 houses and no farm building. `ind` has halls and sheds in grey steel. `fan` has medieval wall and roof pieces, and a `windmill` that is bare sails with no tower. `srv` has small open shelters. |
+| `farm-house` | A two-storey farmhouse with a porch and a chimney, in the Suburban kit's cream and green. | `sub` houses are town houses with garages and drives; none has a porch or reads as a farm. They would do, and the map uses them beside its fields today. |
+| `farm-silo` | A banded silo with a domed cap, a ladder and a chute. | `ind` has `detail-tank` and `detail-tank-large` (low tanks) and `water-tower`; `fac` has `hopper-high-round`, an indoor hopper. None is a tall silo. |
+| `example-farm` | The three with the Nature Kit's crop rows and the Car Kit's tractor, which are what a farm has already. | `nat` has `crops_*`, `crop_*` and `fence_*`; `car` has `tractor`; `fan` has `cart`. |
 | `example-coast`, `example-port` | The pieces above put together. | |
