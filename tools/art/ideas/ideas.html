@@ -1,0 +1,705 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>ideas</title>
+<style>html,body{margin:0;background:#fff}canvas{display:block}</style>
+<!-- Mock-ups of pieces Kenney's kits do not have, built from three.js primitives in the kits' style and shown beside the real
+     models. Nothing here goes on the map: it is a sheet of ideas to send to Kenney. Run by render.mjs, which serves tools/art
+     so /kits/ resolves. ?sheet=rail|other|ref picks the sheet, ?only=a,b the cells. This page is the source of ideas.png, the
+     one file with every idea on it. Opened straight from disk it cannot load the kits, so it shows ideas.png. -->
+<script>if (location.protocol === 'file:') document.write('<p style="font:14px Segoe UI,sans-serif;margin:8px">This page draws <b>ideas.png</b> (shown below) when <code>node tools/art/ideas/render.mjs</code> runs it. The sheet to send is ideas.png.</p><img src="ideas.png" style="max-width:100%">');</script>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+if (location.protocol === 'file:') throw new Error('ideas.html draws only when render.mjs serves it');
+
+const q = new URLSearchParams(location.search), SHEET = q.get('sheet') || 'rail', ONLY = q.get('only') ? q.get('only').split(',') : null;
+const LH = 30, GAP = 8, SS = 2, HEAD = 46;
+const Group = THREE.Group, PI = Math.PI;
+
+// ---- the kits' own colours, read from their colormaps (Train Kit and City Kit Roads share most of one palette)
+const C = {
+  rail: '#bdc5ed', railS: '#7c8199', tie: '#ec9368', tieS: '#b46444',
+  k0: '#3a3b44', k1: '#5c6179', k2: '#6f748c', k3: '#80859c', k4: '#9ba3c3', k5: '#b0b9dd', k6: '#bdc5ed', k7: '#dde2f6', wh: '#f3f3f7',
+  red: '#e05359', redS: '#b53137', org: '#ff7f46', yel: '#ffc255', yelS: '#ffa63e', grn: '#62cc91', grnS: '#2f9a75', blu: '#6290d6', bluS: '#5062c4',
+  glass: '#cfe5ff', cream: '#fde3c5', creamS: '#f0c898', brick: '#c9785a', brickS: '#ad6145',
+  asph: '#515566', kerb: '#bdc6ee', kerbS: '#666b80', line: '#8e95b3', line2: '#9da4c4',
+  grass: '#86bb5e', grassS: '#6c9f4b', hill: '#74a851', hillS: '#5f9044', sand: '#fde3c5', sandS: '#e9c08e', water: '#6f9fe0', waterS: '#4f74c8', foam: '#f3f6fb', lampOn: '#ffe9a8'
+};
+
+// ---- primitives: flat colours, hard edges, a lighter top face instead of detail
+const mats = new Map();
+const M = (c, o) => { const k = c + (o ? JSON.stringify(o) : ''); if (!mats.has(k)) mats.set(k, new THREE.MeshStandardMaterial({ color: c, roughness: 1, metalness: 0, flatShading: true, ...o })); return mats.get(k); };
+const glow = (c, i = .7) => M(c, { emissive: c, emissiveIntensity: i });
+const mesh = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = m.receiveShadow = true; return m; };
+// A box standing on y, centred on x and z; `top` gives its upper face another colour.
+function box(w, h, d, c, x = 0, y = 0, z = 0, top) { const m = mesh(new THREE.BoxGeometry(w, h, d), top ? [M(c), M(c), M(top), M(c), M(c), M(c)] : (c.isMaterial ? c : M(c))); m.position.set(x, y + h / 2, z); return m; }
+// A cylinder (n sides) standing on y; axis 'x' or 'z' lays it down, centred on (x, y, z).
+function cyl(r, h, c, x = 0, y = 0, z = 0, n = 8, r2 = r, axis = 'y') { const m = mesh(new THREE.CylinderGeometry(r2, r, h, n), c.isMaterial ? c : M(c)); if (axis === 'y') m.position.set(x, y + h / 2, z); else { m.position.set(x, y, z); if (axis === 'x') m.rotation.z = PI / 2; else m.rotation.x = PI / 2; } return m; }
+// A bar from a to b: t thick (up), w wide.
+function beam(a, b, t, c, w = t) { const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), m = mesh(new THREE.BoxGeometry(w, t, A.distanceTo(B)), c.isMaterial ? c : M(c)); m.position.copy(A).lerp(B, .5); if (Math.abs(B.x - A.x) + Math.abs(B.z - A.z) < 1e-6) m.up.set(1, 0, 0); m.lookAt(B); return m; }
+const shape = (pts, holes = []) => { const s = new THREE.Shape(pts.map(p => new THREE.Vector2(p[0], p[1]))); for (const h of holes) s.holes.push(new THREE.Path(h.map(p => new THREE.Vector2(p[0], p[1])))); return s; };
+const ext = (s, d, c, cap) => mesh(new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false, curveSegments: 6 }), [M(cap || c), M(c)]);
+// An outline in (x, y) pushed along z; in (z, y) pushed along x; in plan (x, z) raised from y0 to y1. `cap` colours the outline's own faces.
+function prismZ(pts, z0, z1, c, cap, holes) { const m = ext(shape(pts, holes), z1 - z0, c, cap); m.position.z = z0; return m; }
+function prismX(pts, x0, x1, c, cap, holes) { const f = p => [-p[0], p[1]], m = ext(shape(pts.map(f), (holes || []).map(h => h.map(f))), x1 - x0, c, cap); m.rotation.y = PI / 2; m.position.x = x0; return m; }
+function plan(pts, y0, y1, c, top, holes) { const f = p => [p[0], -p[1]], m = ext(shape(pts.map(f), (holes || []).map(h => h.map(f))), y1 - y0, c, top); m.rotation.x = -PI / 2; m.position.y = y0; return m; }
+const arc = (cx, cy, r, a0, a1, n = 8) => Array.from({ length: n + 1 }, (_, k) => { const a = a0 + (a1 - a0) * k / n; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; });
+const sector = (cx, cy, r0, r1, a0, a1, n = 8) => r0 > 0 ? [...arc(cx, cy, r1, a0, a1, n), ...arc(cx, cy, r0, a1, a0, n)] : [[cx, cy], ...arc(cx, cy, r1, a0, a1, n)];
+// A strip w wide along a path in plan.
+function ribbon(path, w, y0, h, c, top) {
+  const L = [], R = [], n = path.length;
+  for (let i = 0; i < n; i++) { const a = path[Math.max(i - 1, 0)], b = path[Math.min(i + 1, n - 1)]; let tx = b[0] - a[0], tz = b[1] - a[1]; const l = Math.hypot(tx, tz); tx /= l; tz /= l; L.push([path[i][0] - tz * w / 2, path[i][1] + tx * w / 2]); R.push([path[i][0] + tz * w / 2, path[i][1] - tx * w / 2]); }
+  return plan([...L, ...R.reverse()], y0, y0 + h, c, top);
+}
+const G = (...os) => { const g = new Group(); for (const o of os.flat(9)) if (o) g.add(o); return g; };
+const at = (o, x = 0, y = 0, z = 0, ry = 0) => { o.position.set(x, y, z); o.rotation.y = ry; return o; };
+const mirrorX = o => { o.scale.x = -1; return o; };
+
+// ---- Kenney's models
+const loader = new GLTFLoader(), cache = new Map();
+async function kit(k, name, { s = 1, x = 0, y = 0, z = 0, rot = 0, len = 0 } = {}) {
+  const key = k + '/' + name; if (!cache.has(key)) cache.set(key, loader.loadAsync(`/kits/${k}/${name}.glb`).then(g => g.scene));
+  const m = (await cache.get(key)).clone(true); m.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+  if (len) { const b = new THREE.Box3().setFromObject(m), v = b.getSize(new THREE.Vector3()); s = len / Math.max(v.x, v.z); }
+  m.scale.setScalar(s); m.rotation.y = rot; m.position.set(x, y, z); return m;
+}
+// The Train Kit's straight is 1 by 4 from z = 0, its sleepers' underside at y = -1; its rolling stock stands on y = 0. T is the kit's scale.
+let T = 1;
+const track = (zc = 0, x = 0, y = 0, rot = 0) => kit('trn', 'railroad-straight', { s: T, x: x - Math.sin(rot) * 2 * T, y: y + T, z: zc - Math.cos(rot) * 2 * T, rot });
+const train = (name, z = 0, x = 0, y = 0, rot = 0) => kit('trn', name, { s: T, x, y: y + .1 * T, z, rot });
+// My own track to the same section, for pieces the kit's straight cannot be cut into.
+const GA = .3, TW = .17;   // the rails' centres from the middle of the track, and a sleeper's width
+function rails(z0, z1, { x = 0, y = 0, ties = true } = {}) {
+  const g = new Group(), zc = (z0 + z1) / 2;
+  for (const s of [-1, 1]) g.add(box(.1, .05, z1 - z0, C.railS, x + s * GA, y + .05, zc, C.rail));
+  if (ties) for (let z = z0 + .25; z < z1 - .01; z += .5) g.add(box(1, .05, TW, C.tieS, x, y, z, C.tie));
+  return g;
+}
+// A Nature Kit tree at the map's size. The kit's materials are all metal, which renders near black, so that is turned off.
+async function tree(name, x, z) { const m = await kit('nat', name, { s: .58 * (T * 2), x, z }); m.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.metalness = 0; } }); return m; }
+// City Kit Roads' tile, R tiles a unit (2 beside the Train Kit, whose unit is half a tile).
+let R = 2;
+const road = (name, x, z, rot = 0, y = 0) => kit('road', name, { s: R, x, y, z, rot });
+
+// =====================================================================================================================
+// Sheet 1: rail. Units are the Train Kit's own; the track runs along z, through the origin.
+// =====================================================================================================================
+const PH = .5;   // platform height: the coaches' floor
+function platform(z0, z1, x0 = -2.1, x1 = -.66) {
+  const w = x1 - x0, xc = (x0 + x1) / 2, len = z1 - z0, zc = (z0 + z1) / 2;
+  return G(box(w - .08, PH - .09, len, C.k3, xc - .0, 0, zc), box(w, .09, len, C.k5, xc, PH - .09, zc, C.k7),
+    box(.1, .012, len, C.wh, x1 - .05, PH, zc), box(.07, .012, len, C.yel, x1 - .24, PH, zc));
+}
+function ramp(z0, z1, x0 = -2.1, x1 = -.66) {   // falls from z0 to z1
+  const w = x1 - x0, t = Math.atan2(PH, Math.abs(z1 - z0)), o = .012;
+  return G(prismX([[z0, 0], [z0, PH], [z1, 0]], x0 + .04, x1 - .04, C.k7, C.k3), box(w, .09, .06, C.k5, (x0 + x1) / 2, PH - .09, z0 - .0 + (z1 > z0 ? -.03 : .03), C.k7),
+    beam([x1 - .24, PH + o, z0], [x1 - .24, o, z1], .012, C.yel, .07), beam([x1 - .09, PH + o, z0], [x1 - .09, o, z1], .012, C.wh, .1));
+}
+function canopy(z0, z1, xp = -1.55) {
+  const g = new Group(), y = PH, e = -.72;
+  for (const z of [z0 + .7, z1 - .7]) g.add(box(.3, .1, .3, C.k4, xp, y, z), box(.13, 1.42, .13, C.k1, xp, y, z), beam([xp, y + 1.0, z], [xp + .6, y + 1.5, z], .08, C.k1), beam([xp, y + 1.0, z], [xp - .55, y + 1.36, z], .08, C.k1));
+  const r = [[xp - .75, 1.96], [xp, 1.84], [e, 2.1], [e, 2.22], [xp, 1.96], [xp - .75, 2.08]];
+  g.add(prismZ(r, z0 + .04, z1 - .04, C.grn, C.grnS), box(.1, .16, z1 - z0, C.wh, e + .03, 2.08, (z0 + z1) / 2), box(.1, .14, z1 - z0, C.wh, xp - .73, 1.95, (z0 + z1) / 2));
+  return g;
+}
+function bench(x = -1.7, z = 0, y = PH) {
+  const g = new Group();
+  for (const dz of [-.36, .36]) g.add(box(.3, .2, .06, C.k1, x, y, z + dz), box(.05, .5, .06, C.k1, x - .14, y, z + dz));
+  for (const dx of [-.07, .05]) g.add(box(.1, .045, .92, C.tieS, x + dx, y + .2, z, C.tie));
+  g.add(box(.045, .1, .92, C.tieS, x - .13, y + .3, z, C.tie), box(.045, .1, .92, C.tieS, x - .13, y + .43, z, C.tie));
+  return g;
+}
+function lamp(x = -1.9, z = 0, y = PH) {
+  return G(cyl(.09, .12, C.k1, x, y, z), cyl(.04, 1.55, C.k1, x, y, z, 6), beam([x, y + 1.5, z], [x + .42, y + 1.62, z], .06, C.k1), box(.3, .07, .2, C.k1, x + .42, y + 1.6, z), box(.24, .05, .15, glow(C.lampOn), x + .42, y + 1.55, z));
+}
+function nameSign(x = -1.95, z = 0, y = PH) {
+  const g = new Group();
+  for (const dz of [-.45, .45]) g.add(cyl(.04, 1.05, C.k1, x, y, z + dz, 6));
+  g.add(box(.07, .42, 1.2, C.bluS, x, y + .62, z), box(.02, .3, 1.08, C.blu, x + .045, y + .68, z), box(.02, .1, .82, C.wh, x + .06, y + .78, z), box(.02, .05, .5, C.wh, x + .06, y + .7, z));
+  return g;
+}
+function stationSmall() {
+  const g = new Group(), y = PH, x0 = -3.05, x1 = -1.7, z0 = -1.3, z1 = 1.3, xc = (x0 + x1) / 2, wh = 1.25;
+  g.add(box(x1 - x0 + .08, .14, z1 - z0 + .08, C.k2, xc, y, 0, C.k4), box(x1 - x0, wh, z1 - z0, C.cream, xc, y + .14, 0));
+  const ey = y + .14 + wh, ry = ey + .62;
+  g.add(prismZ([[x0, ey], [xc, ry - .1], [x1, ey]], z0, z1, C.cream, C.cream));   // gables
+  g.add(prismZ([[x0 - .28, ey - .1], [xc, ry], [x1 + .28, ey - .1], [x1 + .28, ey + .04], [xc, ry + .14], [x0 - .28, ey + .04]], z0 - .25, z1 + .25, C.grn, C.grnS));
+  g.add(box(.3, .12, z1 - z0, C.grnS, xc, ry + .08, 0, C.grn));   // ridge
+  g.add(box(.24, .5, .24, C.brickS, xc - .3, ry - .2, -.75, C.brick), box(.3, .06, .3, C.k2, xc - .3, ry + .3, -.75));
+  // the front, on the platform side
+  g.add(box(.04, .8, .46, C.bluS, x1 + .02, y + .14, 0), box(.05, .08, .56, C.wh, x1 + .025, y + .94, 0), box(.02, .3, .16, C.glass, x1 + .045, y + .56, -.1), box(.02, .3, .16, C.glass, x1 + .045, y + .56, .1));
+  for (const z of [-.82, .82]) g.add(box(.04, .46, .44, C.glass, x1 + .02, y + .5, z), box(.06, .06, .54, C.wh, x1 + .03, y + .44, z), box(.05, .46, .04, C.wh, x1 + .03, y + .5, z), box(.06, .05, .54, C.wh, x1 + .03, y + .96, z));
+  g.add(box(.05, .2, .9, C.bluS, x1 + .03, y + 1.12, 0), box(.02, .1, .7, C.wh, x1 + .06, y + 1.17, 0));
+  // the gable end facing the camera
+  g.add(box(.4, .46, .04, C.glass, xc, y + .52, z1 + .02), box(.5, .06, .06, C.wh, xc, y + .46, z1 + .03), box(.04, .46, .05, C.wh, xc, y + .52, z1 + .03), box(.5, .05, .06, C.wh, xc, y + .98, z1 + .03));
+  g.add(cyl(.16, .05, C.k1, xc, ey + .16, z1 + .03, 8, .16, 'z'), cyl(.12, .06, C.wh, xc, ey + .16, z1 + .04, 8, .12, 'z'));
+  return g;
+}
+function footbridge() {
+  const g = new Group(), H = 2.2, hw = .38, xs = 1.3 + hw, rise = (H + .1) / 8, run = .3, top = H + .1;
+  g.add(box(2 * xs + 2 * hw, .1, 2 * hw, C.k2, 0, H, 0, C.k5));
+  for (const z of [-hw, hw]) g.add(box(2 * xs + 2 * hw - (z > 0 ? 4 * hw : 0), .42, .05, C.grn, 0, top, z + (z > 0 ? -.025 : .025), C.grn), box(2 * xs + 2 * hw - (z > 0 ? 4 * hw : 0) + .04, .05, .09, C.wh, 0, top + .42, z + (z > 0 ? -.025 : .025)));
+  for (const s of [-1, 1]) {
+    const x = s * xs, st = [[hw, top]];
+    for (let i = 1; i <= 7; i++) st.push([hw + (i - 1) * run, top - i * rise], [hw + i * run, top - i * rise]);
+    const ze = hw + 7 * run; st.push([ze, 0], [ze - .5, 0], [hw, top - .75]);
+    g.add(prismX(st, x - hw + .03, x + hw - .03, C.k5, C.k2));
+    for (const dx of [-hw + .05, hw - .05]) for (const dz of [-hw + .05, hw - .05]) g.add(box(.1, H, .1, C.k1, x + dx, 0, dz));
+    g.add(beam([x - hw + .05, .9, -hw + .05], [x + hw - .05, 1.7, -hw + .05], .07, C.k1), beam([x + hw - .05, .9, -hw + .05], [x - hw + .05, 1.7, -hw + .05], .07, C.k1));
+    g.add(box(.05, .42, 2 * hw, C.grn, x + s * (hw - .025), top, 0), box(.09, .05, 2 * hw + .04, C.wh, x + s * (hw - .025), top + .42, 0));
+    for (const dx of [-hw + .025, hw - .025]) g.add(beam([x + dx, top + .21, hw], [x + dx, .21 + rise, ze], .42, C.grn, .05), beam([x + dx, top + .445, hw], [x + dx, .445 + rise, ze], .05, C.wh, .09), box(.1, .62, .1, C.k1, x + dx, 0, ze - .02));
+  }
+  return g;
+}
+// The level crossing: a City Kit road tile (2 units here) with the rails let into it. The road runs along x.
+function crossingTile() {
+  const g = new Group(), e = GA + .075, o = [[-1, 0], [-1, .04], [-.6, .1], [-e, .1], [-e, 0]];
+  g.add(box(1, .05, 2, C.k1, 0, 0, 0));
+  for (const s of [-1, 1]) {
+    const p = o.map(([x, y]) => [s * x, y]), pa = o.map(([x, y]) => [s * x, Math.max(0, y - .012)]);
+    g.add(prismZ(pa, -.8, .8, C.asph, C.kerbS), prismZ(p, .8, 1, C.kerb, C.kerbS), prismZ(p, -1, -.8, C.kerb, C.kerbS));
+    g.add(beam([s * 1, .03, 0], [s * .6, .09, 0], .006, C.line, .04), box(e - .02, .004, .04, C.line, s * (.6 + e) / 2 * 1, .088, 0), beam([s * .9, .045, 0], [s * .8, .06, 0], .006, C.kerb, 1.5));
+    g.add(box(.1, .05, 2, C.railS, s * GA, .05, 0, C.rail));
+  }
+  const w = 2 * (GA - .075);
+  g.add(box(w, .088, 1.6, C.kerbS, 0, 0, 0, C.asph), box(w, .1, .2, C.kerbS, 0, 0, .9, C.kerb), box(w, .1, .2, C.kerbS, 0, 0, -.9, C.kerb), box(w, .004, .04, C.line, 0, .088, 0));
+  return g;
+}
+async function crossingScene(g, ctx) {
+  g.add(crossingTile()); ctx.add(await track(3), await track(-3), await road('road-straight', 2, 0), await road('road-straight', -2, 0), await road('road-straight', 4, 0), await road('road-straight', -4, 0));
+}
+function gate(open) {   // stands at the origin, its arm reaching along -z
+  const g = new Group(), arm = new Group(), L = 1.56;
+  g.add(box(.26, .1, .26, C.k2, 0, 0, 0), box(.2, .62, .2, C.k4, 0, .1, 0, C.k6), box(.21, .1, .21, C.yel, 0, .3, 0), box(.1, .12, .1, C.k1, 0, .72, 0), cyl(.05, .06, glow(C.red, .5), .0, .87, 0, 8));
+  for (let i = 0; i < 6; i++) arm.add(box(.06, .09, L / 6, i % 2 ? C.wh : C.red, .14, -.045, -(i + .5) * L / 6));
+  arm.add(box(.1, .16, .34, C.k1, .14, -.08, .22), box(.08, .08, .12, C.k1, .09, -.04, 0));
+  arm.position.set(0, .56, 0); arm.rotation.x = open ? 1.36 : 0; g.add(arm); return g;
+}
+function crossbuck() {   // faces +x
+  const g = new Group();
+  g.add(box(.22, .1, .22, C.k2, 0, 0, 0), cyl(.045, 2.0, C.k5, 0, .1, 0, 6));
+  for (const a of [.62, -.62]) { const b = G(box(.035, .13, 1.0, C.wh, 0, -.065, 0), box(.04, .135, .14, C.red, 0, -.0675, .44), box(.04, .135, .14, C.red, 0, -.0675, -.44)); b.position.set(.06, 1.78, 0); b.rotation.x = a; g.add(b); }
+  g.add(box(.05, .3, .74, C.k0, .05, 1.0, 0), box(.08, .06, .74, C.k0, .09, 1.3, 0));
+  for (const z of [-.2, .2]) g.add(cyl(.1, .05, glow(C.red, .9), .09, 1.15, z, 8, .1, 'x'));
+  g.add(box(.04, .16, .4, C.yel, .05, .72, 0));
+  return g;
+}
+function signalLight() {   // faces +z
+  const g = new Group();
+  g.add(box(.3, .12, .3, C.k2, 0, 0, 0, C.k4), cyl(.05, 1.5, C.k1, 0, .12, 0, 6), box(.42, .04, .3, C.k1, 0, 1.3, -.12), box(.03, .2, .3, C.k1, .2, 1.34, -.12), box(.03, .2, .3, C.k1, -.2, 1.34, -.12));
+  g.add(box(.36, .92, .08, C.k0, 0, 1.5, .02), box(.42, .05, .1, C.k0, 0, 2.42, .02));
+  [[C.red, 2.2, .25], [C.yel, 1.95, .25], [C.grn, 1.7, 1]].forEach(([c, y, i]) => g.add(cyl(.09, .05, glow(c, i), 0, y, .07, 8, .09, 'z'), box(.24, .03, .12, C.k0, 0, y + .1, .1)));
+  for (let y = .3; y < 1.3; y += .2) g.add(box(.2, .025, .025, C.k3, 0, y, -.1));
+  g.add(box(.025, 1.2, .025, C.k3, -.1, .12, -.1), box(.025, 1.2, .025, C.k3, .1, .12, -.1), box(.26, .34, .2, C.k4, .42, 0, 0, C.k6));
+  return g;
+}
+function signalSemaphore() {   // faces +z, its arm to +x
+  const g = new Group();
+  g.add(box(.34, .12, .34, C.k2, 0, 0, 0, C.k4), box(.14, .5, .14, C.k0, 0, .12, 0), box(.11, 2.2, .11, C.wh, 0, .62, 0), cyl(.1, .2, C.red, 0, 2.82, 0, 4, 0));
+  const arm = G(box(1.0, .2, .04, C.red, .5, -.1, 0), box(.12, .205, .045, C.wh, .72, -.1025, 0), box(.3, .34, .05, C.k0, -.1, -.17, -.01), cyl(.07, .06, glow(C.red, .8), -.12, .07, .0, 8, .07, 'z'), cyl(.07, .06, glow(C.grn, .3), -.12, -.1, .0, 8, .07, 'z'));
+  arm.position.set(.0, 2.55, .09); g.add(arm);
+  g.add(box(.06, .06, .12, C.k1, 0, 2.5, .04), box(.3, .08, .04, C.k1, .1, .8, .08), box(.12, .14, .06, C.k0, .26, .76, .08), beam([.02, .84, .08], [.02, 2.4, .08], .025, C.k1));
+  for (let y = .8; y < 2.5; y += .22) g.add(box(.22, .025, .025, C.k3, 0, y, -.09));
+  g.add(box(.025, 1.9, .025, C.k3, -.11, .62, -.09), box(.025, 1.9, .025, C.k3, .11, .62, -.09));
+  return g;
+}
+function signalGround() {   // faces +z
+  return G(box(.34, .08, .3, C.k2, 0, 0, 0, C.k4), box(.1, .2, .1, C.k1, 0, .08, 0), box(.4, .34, .16, C.k0, 0, .26, 0), box(.46, .04, .22, C.k0, 0, .6, .02),
+    cyl(.075, .05, glow(C.red, .9), -.1, .43, .09, 8, .075, 'z'), cyl(.075, .05, glow(C.wh, .2), .1, .43, .09, 8, .075, 'z'), box(.06, .04, .04, C.yel, 0, .3, .09));
+}
+function bufferStop(z = 0) {   // its beam faces +z
+  const g = new Group();
+  for (const s of [-1, 1]) g.add(box(.12, .62, .12, C.k1, s * GA, .05, z), beam([s * GA, .62, z], [s * GA, .08, z - .55], .1, C.k1), beam([s * GA, .1, z], [s * GA, .1, z - .55], .08, C.k1), cyl(.11, .1, C.k0, s * .3, .5, z + .16, 8, .11, 'z'), cyl(.05, .1, C.k3, s * .3, .5, z + .1, 6, .05, 'z'));
+  for (let i = 0; i < 5; i++) g.add(box(1.25 / 5, .24, .14, i % 2 ? C.wh : C.red, (i - 2) * 1.25 / 5, .38, z + .02));
+  g.add(cyl(.07, .1, glow(C.red, .7), 0, .67, z, 8), box(.1, .05, .1, C.k0, 0, .62, z));
+  return g;
+}
+// Bridges: one family. The deck's top (where the sleepers sit) is at y.
+function girder(y = 0) {
+  const g = new Group();
+  g.add(box(1.5, .14, 4, C.k1, 0, y - .14, 0, C.k2));
+  for (const s of [-1, 1]) {
+    g.add(box(.1, .62, 4, C.redS, s * .76, y - .2, 0, C.red), box(.2, .06, 4, C.red, s * .76, y + .42, 0), box(.2, .06, 4, C.redS, s * .76, y - .24, 0));
+    for (let z = -1.75; z < 2; z += .5) g.add(box(.17, .6, .06, C.red, s * .76, y - .19, z));
+  }
+  return g;
+}
+function pier(h = 1.6) {
+  return G(box(1.5, .14, 1.0, C.k3, 0, 0, 0, C.k5), prismZ([[-.56, .14], [-.42, h - .3], [.42, h - .3], [.56, .14]], -.3, .3, C.k5, C.k6), box(1.3, .08, .78, C.k4, 0, h - .3, 0), box(1.9, .22, .9, C.k5, 0, h - .22, 0, C.k7));
+}
+function abutment(h = 1.6) {   // the bank is behind it, at -z; the bridge leaves at +z
+  const g = new Group();
+  g.add(prismZ([[-2.3, 0], [-.95, h], [.95, h], [2.3, 0]], -2, 0, C.hill, C.hillS));
+  g.add(prismZ([[-2.5, 0], [-2.5, .3], [-1.15, h + .14], [1.15, h + .14], [2.5, .3], [2.5, 0]], 0, .32, C.k7, C.k5), box(1.9, h - .22, .3, C.k4, 0, 0, .44, C.k7), box(2.3, .08, .12, C.k7, 0, h + .14, .2));
+  g.add(box(1.2, .06, 2.3, C.k2, 0, h - .05, -.85, C.k3), rails(-2, .32, { y: h }));
+  return g;
+}
+function truss(y = 0) {
+  const g = new Group(), H = 2.3, t = .14, c = C.red;
+  g.add(box(1.5, .12, 4, C.k1, 0, y - .12, 0, C.k2));
+  for (const s of [-1, 1]) {
+    const x = s * .78, b = y - .02, u = y + H;
+    g.add(beam([x, b, -2], [x, b, 2], t + .04, C.redS, t), beam([x, u, -1], [x, u, 1], t, c), beam([x, b, -2], [x, u, -1], t, c), beam([x, b, 2], [x, u, 1], t, c),
+      beam([x, u, -1], [x, b, 0], t * .8, c), beam([x, b, 0], [x, u, 1], t * .8, c), beam([x, b, -1], [x, u, -1], t * .8, c), beam([x, b, 1], [x, u, 1], t * .8, c));
+    for (const z of [-2, -1, 0, 1, 2]) g.add(box(.2, .2, .2, C.redS, x, b - .1, z));
+  }
+  for (const z of [-1, 0, 1]) g.add(beam([-.78, y + H, z], [.78, y + H, z], t * .8, c));
+  g.add(beam([-.78, y + H, -1], [.78, y + H, 0], .08, C.redS), beam([.78, y + H, 0], [-.78, y + H, 1], .08, C.redS));
+  return g;
+}
+function viaduct(h = 2.3) {   // one arch, 4 long; half a pier at each end, so arches join into a row
+  const g = new Group(), r = 1.55, sy = .5, o = [[-2, 0], [-2, h], [2, h], [2, 0], [r, 0], ...arc(0, sy, r, 0, PI, 10), [-r, 0]];
+  g.add(prismX(o, -.72, .72, C.brickS, C.brick));
+  g.add(prismX([...arc(0, sy, r + .16, 0, PI, 10), ...arc(0, sy, r - .04, PI, 0, 10)], -.77, .77, C.creamS, C.cream));
+  for (const s of [-1, 1]) g.add(box(1.66, sy - .1, .56, C.creamS, 0, 0, s * 1.72, C.cream), box(.14, .34, 4, C.brickS, s * .7, h, 0, C.brick), box(.2, .06, 4, C.creamS, s * .7, h + .34, 0, C.cream));
+  g.add(box(1.6, .08, 4, C.creamS, 0, h - .1, 0, C.cream));
+  return g;
+}
+function tunnelPortal() {   // its mouth at z = 0, facing +z; the hill behind
+  const g = new Group(), r = .82, sy = 1.45;
+  g.add(prismZ([[-3.4, 0], [-2.7, 1.9], [-1.5, 3.25], [1.5, 3.25], [2.7, 1.9], [3.4, 0]], -4.2, -.3, C.hill, C.hillS));
+  const o = [[-1.6, 0], [-1.6, 2.62], [-1.8, 2.62], [-1.8, 2.9], [1.8, 2.9], [1.8, 2.62], [1.6, 2.62], [1.6, 0], [r, 0], ...arc(0, sy, r, 0, PI, 8), [-r, 0]];
+  g.add(prismZ(o, -.34, .06, C.k4, C.k6), prismZ([[r + .17, 0], ...arc(0, sy, r + .17, 0, PI, 8), [-r - .17, 0], [-r, 0], ...arc(0, sy, r, PI, 0, 8), [r, 0]], -.3, .13, C.k3, C.k5));
+  g.add(box(.26, .3, .5, C.k3, 0, sy + r - .04, -.12, C.k7), box(1.9, 2.5, .05, C.k0, 0, 0, -.36), box(1.66, .02, .4, C.k0, 0, 0, -.14));
+  for (const s of [-1, 1]) g.add(prismZ([[s * 1.6, 0], [s * 1.6, 1.5], [s * 2.5, .7], [s * 2.5, 0]], -.3, -.02, C.k4, C.k6), box(.3, .5, .34, C.k4, s * 2.6, 0, -.14, C.k7));
+  return g;
+}
+// Points: the straight road and one that swings two units aside over the straight's four, as the kit's railroad-curve does.
+function turnout(side) {   // -1 left, 1 right, seen from the toe at +z
+  const g = new Group(), off = z => { const t = (2 - z) / 4; return side * 2 * (3 * t * t - 2 * t * t * t); }, slope = z => { const t = (2 - z) / 4; return -side * 3 * t * (1 - t); },   // dx/dz
+    path = d => Array.from({ length: 25 }, (_, k) => { const z = 2 - k / 6, a = Math.atan(slope(z)); return [off(z) + d * Math.cos(a), z - d * Math.sin(a)]; });
+  for (const s of [-1, 1]) g.add(box(.1, .05, 4, C.railS, s * GA, .05, 0, C.rail), ribbon(path(s * GA), .1, .05, .05, C.railS, C.rail));
+  for (let z = -1.75; z < 2; z += .5) {
+    const d = off(z);
+    if (Math.abs(d) < 1.12) { const a = Math.min(-.5, d - .5), b = Math.max(.5, d + .5); g.add(box(b - a, .05, TW, C.tieS, (a + b) / 2, 0, z, C.tie)); }
+    else { g.add(box(1, .05, TW, C.tieS, 0, 0, z, C.tie)); const k = box(1, .05, TW, C.tieS, d, 0, z, C.tie); k.rotation.y = Math.atan(slope(z)); g.add(k); }
+  }
+  // the frog, where the two inner rails cross, the check rail opposite it, and the lever that throws the blades
+  const zf = .52; g.add(box(.16, .052, .36, C.k2, side * GA, .05, zf, C.k4), box(.05, .045, .8, C.railS, -side * (GA - .1), .05, zf, C.rail));
+  g.add(box(.6, .05, TW, C.tieS, -side * .75, 0, 1.75, C.tie), box(.16, .16, .16, C.k1, -side * .9, .05, 1.75), beam([-side * .9, .2, 1.75], [-side * .9, .62, 1.6], .05, C.k1), box(.05, .2, .2, C.red, -side * .9, .56, 1.6), box(.055, .08, .21, C.wh, -side * .9, .62, 1.6));
+  g.add(box(.9, .03, .05, C.k1, -side * .4, .03, 1.75));
+  return g;
+}
+function diamond() {
+  const g = new Group();
+  for (const s of [-1, 1]) g.add(box(.1, .05, 4, C.railS, s * GA, .05, 0, C.rail), box(4, .05, .1, C.railS, 0, .05, s * GA, C.rail));
+  for (const p of [.85, 1.3, 1.75]) for (const s of [-1, 1]) g.add(box(1, .05, TW, C.tieS, 0, 0, s * p, C.tie), box(TW, .05, 1, C.tieS, s * p, 0, 0, C.tie));
+  g.add(box(1.24, .05, 1.24, C.tieS, 0, 0, 0, C.tie));
+  for (const s of [-1, 1]) g.add(box(.05, .045, .36, C.railS, s * (GA - .11), .05, 0, C.rail), box(.36, .045, .05, C.railS, 0, .05, s * (GA - .11), C.rail));
+  for (const a of [-1, 1]) for (const b of [-1, 1]) g.add(box(.18, .052, .18, C.k2, a * GA, .05, b * GA, C.k4));
+  return g;
+}
+function mast(x = .98, z = 0, len = 4) {   // the wire over x = 0
+  const g = new Group(), s = Math.sign(x), wy = 2.28, my = 2.74;
+  g.add(box(.36, .16, .36, C.k3, x, 0, z, C.k5), box(.14, 3.1, .14, C.k1, x, .16, z), box(.2, .06, .2, C.k0, x, 3.26, z));
+  g.add(beam([x, 2.95, z], [-s * .12, my + .02, z], .06, C.k1), beam([x, 2.2, z], [-s * .1, my, z], .06, C.k1), beam([x - s * .25, 2.32, z], [s * .05, wy + .08, z], .05, C.k1));
+  for (const [px, py] of [[x - s * .14, 2.93], [x - s * .14, 2.28]]) g.add(cyl(.07, .14, C.cream, px, py, z, 6, .07, 'x'));
+  g.add(beam([0, my, z - len / 2], [0, my, z + len / 2], .04, C.k0), beam([0, wy, z - len / 2], [0, wy, z + len / 2], .04, C.k0));
+  for (const dz of [-1.3, 1.3]) g.add(beam([0, wy, z + dz], [0, my, z + dz], .02, C.k0));
+  return g;
+}
+// The freight yard
+function container(c, cS, cT) {   // the size of the one the kit's container wagon carries: 1 by .75 by 2.5
+  const g = new Group();
+  g.add(box(.9, .6, 2.3, cS, 0, .08, 0), box(1, .08, 2.5, cS, 0, 0, 0), box(1, .08, 2.5, cS, 0, .67, 0, cT));
+  for (const x of [-.46, .46]) for (const z of [-1.21, 1.21]) g.add(box(.08, .6, .08, cS, x, .08, z));
+  for (let z = -.9; z < 1; z += .45) g.add(box(.94, .5, .1, c, 0, .13, z));
+  g.add(box(.78, .52, .04, C.k3, 0, .12, 1.17, C.k5), box(.03, .5, .05, C.k5, -.12, .13, 1.2), box(.03, .5, .05, C.k5, .12, .13, 1.2), box(.03, .5, .05, C.k5, -.3, .13, 1.2), box(.03, .5, .05, C.k5, .3, .13, 1.2));
+  return g;
+}
+const CONT = { red: [C.red, '#cb4248', C.red], blue: [C.blu, C.bluS, '#7aa4e4'], green: [C.grn, C.grnS, '#7ad8a3'], yellow: [C.yel, C.yelS, '#ffd27a'] };
+const cont = (k, x = 0, y = 0, z = 0, ry = 0) => at(container(...CONT[k]), x, y, z, ry);
+function freightPlatform(z0 = -2, z1 = 2, x0 = -2.5, x1 = -.62) {
+  const w = x1 - x0, xc = (x0 + x1) / 2, len = z1 - z0, zc = (z0 + z1) / 2, h = .46, g = new Group();
+  g.add(box(w - .06, h - .08, len, C.k2, xc, 0, zc), box(w, .08, len, C.k4, xc, h - .08, zc, C.k6), box(.1, .16, len, C.tieS, x1 + .02, h - .22, zc, C.tie));
+  for (let z = z0 + .25; z < z1; z += .5) g.add(box(.16, .014, .25, Math.round((z - z0) * 2) % 2 ? C.k0 : C.yel, x1 - .08, h, z + 0));
+  for (let z = z0 + .5; z < z1; z += 1) g.add(box(.12, h - .08, .12, C.k1, x1 - .1, 0, z), box(.12, h - .08, .12, C.k1, x0 + .1, 0, z));
+  return g;
+}
+const crate = (s, x, y, z, ry = 0) => at(G(box(s, s, s, C.tieS, 0, 0, 0, C.tie), box(s + .03, .06, s + .03, C.tieS, 0, s * .15, 0), box(s + .03, .06, s + .03, C.tieS, 0, s * .7, 0)), x, y, z, ry);
+function gantry() {   // straddles the track at x = 0 and a lane beside it
+  const g = new Group(), xa = -.95, xb = 2.55, zl = 1.55, H = 3.0, y = C.yel, yS = C.yelS;
+  for (const x of [xa, xb]) {
+    g.add(box(.3, .22, 2 * zl + .5, yS, x, .16, 0, y), box(.26, .3, 2 * zl + .3, yS, x, H, 0, y));
+    for (const z of [-zl, zl]) g.add(box(.22, H - .3, .22, yS, x, .3, z, y), box(.36, .18, .5, C.k0, x, 0, z), beam([x, H - .7, z], [x, H + .05, z - Math.sign(z) * .8], .1, yS));
+  }
+  for (const z of [-.5, .5]) g.add(box(xb - xa + 1.3, .36, .24, yS, (xa + xb) / 2 + .15, H + .3, z, y));
+  g.add(box(.2, .2, 1.24, C.k1, xa - .4, H + .38, 0), box(.2, .2, 1.24, C.k1, xb + .7, H + .38, 0));
+  // the trolley with its cab, and the spreader on its ropes
+  const tx = 0; g.add(box(.9, .2, 1.3, C.k1, tx, H + .66, 0, C.k3), box(.5, .34, .6, C.red, tx, H + .86, 0, '#ee6a70'), box(.5, .5, .5, C.wh, tx + .72, H - .3, .78, C.k7), box(.52, .22, .42, C.glass, tx + .73, H - .18, .8), box(.3, .3, .3, C.k1, tx + .6, H + .2, .7));
+  const sy = 2.06; g.add(box(.94, .1, 2.3, yS, tx, sy, 0, y), box(.5, .12, .7, C.k1, tx, sy + .1, 0));
+  for (const a of [-1, 1]) for (const b of [-1, 1]) g.add(beam([tx + a * .3, sy + .1, b * .5], [tx + a * .3, H + .66, b * .5], .035, C.k0));
+  g.add(cont('blue', tx, sy - .75, 0));
+  return g;
+}
+function yardFence(z0 = -2, z1 = 2, x = 0) {
+  const g = new Group();
+  for (let z = z0; z <= z1 + .01; z += 1) g.add(box(.1, 1.0, .1, C.k1, x, 0, Math.min(Math.max(z, z0 + .05), z1 - .05)), box(.14, .05, .14, C.k0, x, 1.0, Math.min(Math.max(z, z0 + .05), z1 - .05)));
+  for (const y of [.2, .72]) g.add(box(.05, .07, z1 - z0, C.k2, x - .03, y, (z0 + z1) / 2));
+  for (let z = z0 + .1; z < z1; z += .2) g.add(box(.035, .82, .1, C.k4, x + .02, .08, z, C.k6), cyl(.055, .1, C.k6, x + .02, .9, z, 4, 0));
+  return g;
+}
+function waterTower() {   // the spout swings out to +x
+  const g = new Group(), ty = 1.95;
+  g.add(box(1.7, .1, 1.7, C.k3, 0, 0, 0, C.k5));
+  for (const a of [-1, 1]) for (const b of [-1, 1]) g.add(beam([a * .68, .1, b * .68], [a * .5, ty, b * .5], .13, C.tieS));
+  for (const s of [-1, 1]) g.add(beam([s * .64, .5, -.64], [s * .56, 1.5, .56], .07, C.tieS), beam([s * .64, .5, .64], [s * .56, 1.5, -.56], .07, C.tieS), beam([-.64, .5, s * .64], [.56, 1.5, s * .56], .07, C.tieS), beam([.64, .5, s * .64], [-.56, 1.5, s * .56], .07, C.tieS));
+  g.add(box(1.5, .12, 1.5, C.tieS, 0, ty - .06, 0, C.tie), cyl(.74, 1.15, C.tie, 0, ty + .06, 0, 10));
+  for (const y of [ty + .2, ty + .62, ty + 1.02]) g.add(cyl(.765, .07, C.k1, 0, y, 0, 10));
+  g.add(cyl(.86, .5, C.k2, 0, ty + 1.21, 0, 10, 0), cyl(.06, .16, C.k1, 0, ty + 1.68, 0, 6));
+  g.add(beam([.6, ty + .15, 0], [1.5, ty - .12, 0], .13, C.k1), box(.14, .4, .14, C.k1, 1.5, ty - .5, 0), beam([.3, ty + 1.0, 0], [1.45, ty - .05, 0], .03, C.k0), cyl(.09, .1, C.k0, .72, ty + .1, 0, 6, .09, 'x'));
+  for (let y = .3; y < ty + 1.2; y += .22) g.add(box(.025, .025, .24, C.k1, -.8, y, 0));
+  g.add(beam([-.74, .1, -.12], [-.8, ty + 1.2, -.12], .03, C.k1), beam([-.74, .1, .12], [-.8, ty + 1.2, .12], .03, C.k1));
+  return g;
+}
+function engineShed(z0 = -2, z1 = 2) {   // one road; the doors at z1
+  const g = new Group(), w = 1.25, wh = 2.1, ry = 2.95, zc = (z0 + z1) / 2, len = z1 - z0;
+  const front = [[-w, 0], [-w, wh], [0, ry - .1], [w, wh], [w, 0], [.72, 0], [.72, 1.75], [.4, 2.05], [-.4, 2.05], [-.72, 1.75], [-.72, 0]];
+  g.add(prismZ(front, z1 - .16, z1, C.brickS, C.brick), prismZ([[-w, 0], [-w, wh], [0, ry - .1], [w, wh], [w, 0]], z0, z0 + .16, C.brickS, C.brick));
+  for (const s of [-1, 1]) g.add(box(.16, wh, len - .3, C.brick, s * (w - .08), 0, zc), box(.2, .22, len, C.k2, s * (w - .08), 0, zc, C.k4));
+  g.add(box(2 * w - .3, .03, len - .3, C.k0, 0, 0, zc));
+  g.add(prismZ([[-w - .25, wh - .12], [0, ry], [w + .25, wh - .12], [w + .25, wh + .04], [0, ry + .16], [-w - .25, wh + .04]], z0 - .2, z1 + .2, C.k2, C.k1));
+  g.add(box(.4, .2, len * .6, C.k1, 0, ry + .06, zc, C.k3), box(.56, .06, len * .6 + .16, C.k1, 0, ry + .26, zc, C.k3));
+  for (let z = z0 + .7; z < z1 - .3; z += 1.3) g.add(box(.04, .7, .6, C.glass, w + .0, .9, z), box(.07, .07, .72, C.cream, w + .01, .83, z), box(.07, .07, .72, C.cream, w + .01, 1.6, z), box(.06, .7, .05, C.cream, w + .01, .9, z));
+  g.add(prismZ([[.72, 1.75], [.4, 2.05], [-.4, 2.05], [-.72, 1.75], [-.84, 1.75], [-.46, 2.17], [.46, 2.17], [.84, 1.75]], z1 - .02, z1 + .04, C.creamS, C.cream), box(.12, 1.75, .06, C.creamS, .78, 0, z1 + .01, C.cream), box(.12, 1.75, .06, C.creamS, -.78, 0, z1 + .01, C.cream));
+  for (const s of [-1, 1]) { const d = G(box(.7, 1.75, .07, C.grnS, .35, 0, 0), box(.6, .06, .09, C.grn, .35, 1.2, 0), box(.6, .06, .09, C.grn, .35, .4, 0)); d.position.set(s * .76, 0, z1 + .04); d.rotation.y = s > 0 ? -1.15 : PI + 1.15; d.scale.x = 1; g.add(d); }
+  g.add(cyl(.2, .04, C.wh, 0, 2.45, z1 + .01, 8, .2, 'z'), cyl(.14, .05, C.glass, 0, 2.45, z1 + .02, 8, .14, 'z'));
+  return g;
+}
+
+const RAIL = [
+  ['platform-straight', async (g, c) => { g.add(platform(-2, 2), await track()); }],
+  ['platform-ramp', async (g, c) => { g.add(ramp(0, -2), platform(0, 2), await track()); }],
+  ['platform-canopy', async (g, c) => { g.add(platform(-2, 2), canopy(-2, 2), await track()); }],
+  ['platform-bench', async (g, c) => { g.add(bench(-1.65, 0)); c.add(platform(-2, 2), await track()); return { focus: [-2.3, 0, -1.1, .6, 1.2, 1.1] }; }],
+  ['platform-lamp', async (g, c) => { g.add(lamp(-1.9, 0)); c.add(platform(-2, 2), await track()); return { focus: [-2.3, 0, -1.3, .6, 2.2, 1.3] }; }],
+  ['platform-sign', async (g, c) => { g.add(nameSign(-1.9, 0)); c.add(platform(-2, 2), await track()); return { focus: [-2.3, 0, -1.2, .6, 1.5, 1.2] }; }],
+  ['station-small', async (g, c) => { g.add(platform(-2, 2, -3.25), stationSmall(), await track()); }],
+  ['footbridge', async (g, c) => { g.add(footbridge(), await track(), await train('train-electric-city-a', -1.2)); }],
+  ['railroad-crossing-road', async (g, c) => { await crossingScene(g, c); return { focus: [-2.6, 0, -2.6, 2.6, .3, 2.6] }; }],
+  ['crossing-gate-open', async (g, c) => { await crossingScene(c, c); g.add(at(gate(true), .78, .1, .9), at(gate(true), -.78, .1, -.9, PI)); return { focus: [-2.2, 0, -2.2, 2.2, 1.9, 2.2] }; }],
+  ['crossing-gate-closed', async (g, c) => { await crossingScene(c, c); g.add(at(gate(false), .78, .1, .9), at(gate(false), -.78, .1, -.9, PI)); return { focus: [-2.2, 0, -2.2, 2.2, 1.2, 2.2] }; }],
+  ['crossing-sign', async (g, c) => { await crossingScene(c, c); g.add(at(crossbuck(), .95, .1, .9)); return { focus: [-1.2, 0, -1.2, 1.9, 2.3, 1.9] }; }],
+  ['signal-light', async (g, c) => { g.add(at(signalLight(), .95, 0, 0)); c.add(await track()); return { focus: [-.6, 0, -.8, 1.5, 2.5, .8] }; }],
+  ['signal-semaphore', async (g, c) => { g.add(at(signalSemaphore(), .95, 0, 0)); c.add(await track()); return { focus: [-.6, 0, -.8, 2.0, 2.95, .8] }; }],
+  ['signal-ground', async (g, c) => { g.add(at(signalGround(), .8, 0, 0)); c.add(await track()); return { focus: [-.7, 0, -.9, 1.3, .8, .9] }; }],
+  ['railroad-straight-buffer', async (g, c) => { g.add(rails(-1.75, 2), bufferStop(-1.45)); c.add(await track(4)); return { focus: [-.9, 0, -2, .9, .9, 2] }; }],
+  ['bridge-girder', async (g, c) => { g.add(girder(1.6), await track(0, 0, 1.6)); c.add(at(pier(1.46), 0, 0, -2), at(pier(1.46), 0, 0, 2)); return { focus: [-1.1, 0, -2.4, 1.1, 2.2, 2.4] }; }],
+  ['bridge-pier', async (g, c) => { g.add(pier(1.46)); c.add(await track(0, 3)); return { focus: [-1.2, 0, -1.4, 3.6, 1.5, 1.4] }; }],
+  ['bridge-abutment', async (g, c) => { g.add(abutment(1.6)); c.add(at(girder(1.6), 0, 0, 2.4), await track(2.4, 0, 1.6)); return { focus: [-2.5, 0, -2, 2.5, 1.9, 1.6] }; }],
+  ['bridge-truss', async (g, c) => { g.add(truss(.12), await track(0, 0, .12), await train('train-diesel-a', 0, 0, .12)); }],
+  ['bridge-viaduct', async (g, c) => { g.add(viaduct(2.3), await track(0, 0, 2.3)); }],
+  ['tunnel-portal', async (g, c) => { g.add(tunnelPortal(), rails(-.3, 0), await track(2), await train('train-electric-city-a', 1.5)); }],
+  ['railroad-switch-left', async (g, c) => { g.add(turnout(-1)); c.add(await track(4), await track(-4), await track(-4, -2)); return { focus: [-2.5, 0, -2, .9, .5, 2] }; }],
+  ['railroad-switch-right', async (g, c) => { g.add(turnout(1)); c.add(await track(4), await track(-4), await track(-4, 2)); return { focus: [-.9, 0, -2, 2.5, .5, 2] }; }],
+  ['railroad-cross', async (g, c) => { g.add(diamond()); c.add(await track(4), await track(-4), await track(0, 4, 0, PI / 2), await track(0, -4, 0, PI / 2)); return { focus: [-2.2, 0, -2.2, 2.2, .3, 2.2] }; }],
+  ['overhead-mast', async (g, c) => { g.add(mast(.98, 0), await track(), await train('train-electric-city-a', -.4)); }],
+  ['freight-platform', async (g, c) => { g.add(mirrorX(G(freightPlatform(), crate(.42, -1.9, .46, -1.3, .2), crate(.42, -1.4, .46, -1.2, -.1), crate(.36, -1.7, .88, -1.25, .5), crate(.5, -1.8, .46, 1.1))), await track(), await train('train-carriage-box', .3)); }],
+  ['crane-gantry', async (g, c) => { g.add(gantry(), cont('green', 1.55, 0, 0), cont('red', 1.55, .75, 0), await track(), await train('train-carriage-flatbed', 0)); }],
+  ['container-stack', async (g, c) => { g.add(cont('red', -1.9, 0, 0), cont('blue', -3.0, 0, 0), cont('green', -2.45, .75, .1), cont('yellow', -1.9, 0, -2.7), await track(), await train('train-carriage-container-red', .2)); return { focus: [-3.5, 0, -2.2, .6, 1.5, 2] }; }],
+  ['fence-yard', async (g, c) => { g.add(yardFence(-2, 2, -1.1), await track()); }],
+  ['water-tower', async (g, c) => { g.add(at(waterTower(), -1.95, 0, .5), await track(), await train('train-locomotive-a', .3)); }],
+  ['shed-engine', async (g, c) => { g.add(at(engineShed(), 0, 0, -1), await track(-1), await track(3), await train('train-diesel-a', 1.4)); return { focus: [-1.6, 0, -3.1, 1.6, 3.1, 3.2] }; }],
+  ['example-station', async (g, c) => { for (const z of [-6, -2, 2, 6]) g.add(await track(z)); g.add(platform(-6, 6), ramp(-6, -8), ramp(6, 8), canopy(-1, 3), platform(-4.6, -1.4, -3.25, -2.1), at(stationSmall(), 0, 0, -3), bench(-1.7, 4.2), bench(-1.7, -.2), lamp(-1.95, 5.2), lamp(-1.95, -5.4), nameSign(-1.95, 3.6), at(signalLight(), .95, 0, 6.5), mast(.98, -4), mast(.98, 0), mast(.98, 4), await train('train-electric-city-a', 3.2), await train('train-electric-city-b', .7)); }],
+  ['example-crossing', async (g, c) => { await crossingScene(g, g); g.add(at(gate(false), .78, .1, .9), at(gate(false), -.78, .1, -.9, PI), at(crossbuck(), 1.05, .1, .9), at(crossbuck(), -1.05, .1, -.9, PI), at(signalGround(), .8, 0, 3.4), await train('train-diesel-a', -2.3), await train('train-carriage-container-red', -4.9)); return { focus: [-3.6, 0, -4.4, 3.6, 2, 3.6] }; }],
+  ['example-bridge', async (g, c) => { g.add(at(abutment(1.6), 0, 0, -6), at(abutment(1.6), 0, 0, 6, PI), at(girder(1.6), 0, 0, -4), truss(1.6), at(girder(1.6), 0, 0, 4), at(pier(1.46), 0, 0, -2), at(pier(1.46), 0, 0, 2)); for (const z of [-4, 0, 4]) g.add(await track(z, 0, 1.6)); g.add(await train('train-locomotive-a', -.4, 0, 1.6), await train('train-carriage-coal', -3.0, 0, 1.6)); }],
+  ['example-yard', async (g, c) => { for (const z of [-2, 2]) g.add(await track(z), await track(z, 3.4)); g.add(at(gantry(), 0, 0, 1.5), cont('green', 1.55, 0, 1.5), cont('red', 1.55, .75, 1.5), cont('yellow', 1.55, 0, -1.4), cont('blue', 1.55, .75, -1.4), yardFence(-4, 4, -1.5), at(bufferStop(-3.7), 0, 0, 0), at(bufferStop(-3.7), 3.4, 0, 0), await train('train-carriage-flatbed', 1.5), await train('train-carriage-container-green', -1.3), await train('train-diesel-box-a', 2.4, 3.4), await train('train-carriage-tank', -.4, 3.4), at(engineShed(-2, 2), 6.3, 0, -1.5), await track(-1.5, 6.3), at(waterTower(), 8.6, 0, 1.6)); }],
+];
+
+// =====================================================================================================================
+// Sheet 2: not rail. Units are City Kit Roads' own: a road tile is 1 by 1. Each tile is a block of ground 0.2 deep, its
+// grass at y = 0, so the water can sit below it and a road tile on top.
+// =====================================================================================================================
+const B = -.2, WY = -.07, SY = -.03;
+const grassT = (i = 0, j = 0) => box(1, -B, 1, C.grassS, i, B, j, C.grass);
+const seaT = (i = 0, j = 0) => box(1, WY - B, 1, C.waterS, i, B, j, C.water);
+const sq = (x0, z0, x1, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+const tile = (o, i = 0, j = 0, turns = 0) => at(o, i, 0, j, turns * PI / 2);
+function riverStraight() {   // flows along x
+  const g = new Group();
+  for (const s of [-1, 1]) g.add(box(1, -B, .14, C.grassS, 0, B, s * .43, C.grass), box(1, SY - B, .11, C.sandS, 0, B, s * .305, C.sand));
+  g.add(box(1, WY - B, .5, C.waterS, 0, B, 0, C.water), box(.2, .004, .025, C.glass, -.2, WY, .1), box(.14, .004, .025, C.glass, .25, WY, -.08));
+  return g;
+}
+function riverBend() {   // joins the -x and -z sides, round the corner at (-.5, -.5)
+  const g = new Group(), c = -.5, q = PI / 2;
+  g.add(plan(sector(c, c, 0, .14, 0, q), B, 0, C.grassS, C.grass), plan(sector(c, c, .14, .25, 0, q), B, SY, C.sandS, C.sand), plan(sector(c, c, .25, .75, 0, q), B, WY, C.waterS, C.water), plan(sector(c, c, .75, .86, 0, q), B, SY, C.sandS, C.sand));
+  g.add(plan([...arc(c, c, .86, 0, q), [-.5, .5], [.5, .5], [.5, -.5]], B, 0, C.grassS, C.grass), plan(sector(c, c, .55, .575, .5, .9, 3), WY, WY + .004, C.glass));
+  return g;
+}
+function riverMouth() {   // the river comes in at -x and opens to the sea at +x; its banks turn into the shore's sand
+  const g = new Group(), m = (p, s) => p.map(([x, z]) => [x, s * z]);
+  for (const s of [-1, 1]) g.add(plan(m([[-.5, -.5], [-.3, -.5], [-.36, -.36], [-.5, -.36]], s), B, 0, C.grassS, C.grass), plan(m([[-.5, -.36], [-.36, -.36], [-.3, -.5], [.05, -.5], [-.12, -.25], [-.5, -.25]], s), B, SY, C.sandS, C.sand),
+    plan(m([[.05, -.5], [.11, -.5], [-.07, -.25], [-.12, -.25]], s), B, WY + .012, C.glass, C.foam));
+  g.add(plan([[-.5, -.25], [-.07, -.25], [.11, -.5], [.5, -.5], [.5, .5], [.11, .5], [-.07, .25], [-.5, .25]], B, WY, C.waterS, C.water), box(.2, .004, .025, C.glass, .1, WY, .12), box(.16, .004, .025, C.glass, .3, WY, -.2));
+  return g;
+}
+function shoreStraight() {   // land at -z, sea at +z
+  return G(box(1, -B, .2, C.grassS, 0, B, -.4, C.grass), box(1, SY - B, .35, C.sandS, 0, B, -.125, C.sand), box(1, WY + .012 - B, .06, C.glass, 0, B, .08, C.foam), box(1, WY - B, .39, C.waterS, 0, B, .305, C.water));
+}
+function shoreCorner() {   // land only in the corner at (-.5, -.5)
+  const c = -.5, q = PI / 2;
+  return G(plan(sector(c, c, 0, .2, 0, q), B, 0, C.grassS, C.grass), plan(sector(c, c, .2, .55, 0, q), B, SY, C.sandS, C.sand), plan(sector(c, c, .55, .61, 0, q), B, WY + .012, C.glass, C.foam), plan([...arc(c, c, .61, 0, q), [-.5, .5], [.5, .5], [.5, -.5]], B, WY, C.waterS, C.water));
+}
+function shoreInner() {   // sea only in the corner at (-.5, -.5)
+  const c = -.5, q = PI / 2;
+  return G(plan(sector(c, c, 0, .39, 0, q), B, WY, C.waterS, C.water), plan(sector(c, c, .39, .45, 0, q), B, WY + .012, C.glass, C.foam), plan(sector(c, c, .45, .8, 0, q), B, SY, C.sandS, C.sand), plan([...arc(c, c, .8, 0, q), [-.5, .5], [.5, .5], [.5, -.5]], B, 0, C.grassS, C.grass));
+}
+function roadBridge() {   // the road along x, humped over a river flowing along z; one tile
+  const g = new Group(), h = .19, f = .2, r = .09, ay = .05;
+  g.add(tile(riverStraight(), 0, 0, 1));
+  const o = [[-.5, 0], [-.5, .02], [-f, h], [f, h], [.5, .02], [.5, 0], [.25, 0], [.25, SY], [.22, SY], ...arc(.13, ay, r, 0, PI, 6), [.04, -.12], [-.04, -.12], ...arc(-.13, ay, r, 0, PI, 6), [-.22, SY], [-.25, SY], [-.25, 0]];
+  g.add(prismZ(o, -.5, .5, C.kerbS, C.line2));
+  const prof = [[-.5, .02], [-f, h], [f, h], [.5, .02]];
+  for (let k = 0; k < 3; k++) { const a = prof[k], b = prof[k + 1]; g.add(beam([a[0], a[1] + .001, 0], [b[0], b[1] + .001, 0], .006, C.asph, .8), beam([a[0], a[1] + .003, 0], [b[0], b[1] + .003, 0], .006, C.line, .02)); }
+  const par = [[-.5, .02], [-.5, .13], [-f, h + .11], [f, h + .11], [.5, .13], [.5, .02], [f, h], [-f, h]];
+  for (const s of [-1, 1]) {
+    g.add(prismZ(par, s > 0 ? .41 : -.5, s > 0 ? .5 : -.41, C.kerb, '#adb5d9'));
+    for (const x of [-.46, -f, f, .46]) g.add(box(.07, .04, .11, C.kerb, x, (Math.abs(x) > f ? .13 : h + .11) - .005, s * .455, C.wh));
+    g.add(box(.1, .2, .03, C.line2, 0, -.12, s * .51, C.kerb));
+  }
+  return g;
+}
+// The wide road: City Kit Roads' road-straight section (kerb .1, asphalt .01 lower) at twice the width, four lanes.
+function wideStraight() {   // along x, 1 long, 2 wide
+  const g = new Group();
+  g.add(box(1, .01, 1.8, C.kerbS, 0, 0, 0, C.asph), box(1, .02, .1, C.kerbS, 0, 0, .95, C.kerb), box(1, .02, .1, C.kerbS, 0, 0, -.95, C.kerb));
+  for (const z of [-.025, .025]) g.add(box(1, .002, .02, C.line, 0, .01, z));
+  for (const z of [-.46, .46]) for (const x of [-.25, .25]) g.add(box(.26, .002, .02, C.line2, x, .01, z));
+  return g;
+}
+function wideBend() {   // 3 by 3, round the corner at (-1.5, -1.5): joins the -x and -z sides
+  const g = new Group(), c = -1.5, q = PI / 2, n = 12;
+  g.add(plan(sector(c, c, 1, 1.1, 0, q, n), 0, .02, C.kerbS, C.kerb), plan(sector(c, c, 1.1, 2.9, 0, q, n), 0, .01, C.kerbS, C.asph), plan(sector(c, c, 2.9, 3, 0, q, n), 0, .02, C.kerbS, C.kerb));
+  for (const r of [1.975, 2.025]) g.add(plan(sector(c, c, r - .01, r + .01, 0, q, n), .01, .012, C.line));
+  for (const r of [1.54, 2.46]) for (let k = 0; k < 8; k++) g.add(plan(sector(c, c, r - .01, r + .01, (k + .2) * q / 8, (k + .8) * q / 8, 2), .01, .012, C.line2));
+  return g;
+}
+function wideTaper() {   // along x, 2 long: four lanes at -x narrow to road-straight's two at +x
+  const g = new Group(), m = (p, s) => p.map(([x, z]) => [x, s * z]);
+  g.add(plan([[-1, -.9], [1, -.4], [1, .4], [-1, .9]], 0, .01, C.kerbS, C.asph));
+  for (const s of [-1, 1]) g.add(plan(m([[-1, -1], [1, -.5], [1, -.4], [-1, -.9]], s), 0, .02, C.kerbS, C.kerb), box(.9, .002, .02, C.line, -.55, .01, s * .025), box(.26, .002, .02, C.line2, -.75, .01, s * .46), beam([-.5, .011, s * .52], [-.1, .011, s * .32], .002, C.line2, .02));
+  g.add(box(1.1, .002, .02, C.line, .45, .01, 0));
+  return g;
+}
+const ground = (x0, z0, x1, z1) => box(x1 - x0, -B, z1 - z0, C.grassS, (x0 + x1) / 2, B, (z0 + z1) / 2, C.grass);
+// The port: the quay stands a little above the ground, so its wall shows over the water.
+const QY = .05;
+function quayApron() { return G(box(1, QY - B, 1, C.line, 0, B, 0, '#adb5d9'), box(1, .004, .012, C.line, 0, QY, 0), box(.012, .004, 1, C.line, 0, QY, 0)); }
+function quayEdge(rail = true) {   // the sea at +z
+  const g = new Group();
+  g.add(box(1, QY - B, .66, C.line, 0, B, -.17, '#adb5d9'), box(1, QY + .025 - B, .14, C.kerbS, 0, B, .23, C.kerb), box(1, .004, .03, C.yel, 0, QY, .135), box(1, WY - B, .2, C.waterS, 0, B, .4, C.water));
+  for (const x of [-.3, 0, .3]) g.add(box(.08, .11, .035, C.k0, x, -.06, .3175));
+  if (rail) g.add(box(1, .012, .03, C.railS, 0, QY, -.02, C.rail));
+  return g;
+}
+function bollard() { return G(cyl(.06, .012, C.k1, 0, 0, 0, 8), cyl(.034, .075, C.k0, 0, .012, 0, 8, .028), cyl(.03, .03, C.yel, 0, .087, 0, 8, .052), cyl(.052, .012, C.yelS, 0, .117, 0, 8)); }
+function stsCrane() {   // its sea-side legs on the rail at z = 0, the land-side at z = -1; the boom reaches out to +z
+  const g = new Group(), c = C.red, cS = C.redS, hx = .36, LY = 1.32, y0 = QY;
+  for (const z of [0, -1]) {
+    g.add(box(2 * hx + .22, .07, .08, cS, 0, y0 + .05, z, c), box(2 * hx + .1, .09, .08, cS, 0, y0 + LY - .09, z, c));
+    for (const s of [-1, 1]) g.add(box(.08, LY - .05, .08, cS, s * hx, y0 + .05, z, c), box(.12, .05, .14, C.k0, s * hx, y0, z), beam([s * hx, y0 + LY - .35, z], [s * (hx - .3), y0 + LY - .05, z], .045, cS));
+  }
+  for (const s of [-1, 1]) g.add(beam([s * hx, y0 + .68, 0], [s * hx, y0 + .68, -1], .07, cS), beam([s * hx, y0 + LY - .04, 0], [s * hx, y0 + LY - .04, -1], .08, cS), beam([s * hx, y0 + .68, -1], [s * hx, y0 + LY - .05, -.5], .04, cS), beam([s * hx, y0 + .68, 0], [s * hx, y0 + LY - .05, -.5], .04, cS));
+  const by = y0 + LY + .04, z0 = -1.55, z1 = 1.75;
+  for (const s of [-1, 1]) g.add(beam([s * .2, by, z0], [s * .2, by, z1], .1, C.k7, .07));
+  for (const z of [z0 + .03, -1, 0, .85, z1 - .03]) g.add(box(.47, .06, .06, C.k5, 0, by - .05, z));
+  // the A-frame and its stays
+  const ap = [0, by + .78, -.12];
+  for (const s of [-1, 1]) g.add(beam([s * hx, y0 + LY, 0], [s * .1, ap[1], ap[2]], .07, cS), beam([s * hx, y0 + LY, -1], [s * .1, ap[1], ap[2]], .06, cS), beam([s * .2, by + .04, z1 - .1], [s * .1, ap[1], ap[2]], .03, C.k1), beam([s * .2, by + .04, .85], [s * .1, ap[1], ap[2]], .03, C.k1), beam([s * .2, by + .04, z0 + .1], [s * .1, ap[1], ap[2]], .03, C.k1));
+  g.add(box(.3, .06, .1, cS, 0, ap[1] - .03, ap[2], c));
+  // the machinery house, the trolley and cab, the spreader with a box on it
+  g.add(box(.5, .26, .52, C.k5, 0, by + .05, -1.2, C.wh), box(.51, .06, .53, C.blu, 0, by + .13, -1.2), box(.2, .07, .2, C.k1, 0, by + .31, -1.2));
+  const tz = 1.0; g.add(box(.36, .06, .26, C.k1, 0, by - .1, tz), box(.15, .13, .16, C.wh, .14, by - .24, tz + .2, C.k7), box(.16, .06, .13, C.glass, .14, by - .2, tz + .23));
+  const sy = .62; g.add(box(.2, .03, .44, C.yelS, 0, sy, tz, C.yel));
+  for (const a of [-1, 1]) for (const b of [-1, 1]) g.add(beam([a * .07, sy + .03, tz + b * .1], [a * .07, by - .1, tz + b * .1], .014, C.k0));
+  g.userData.hook = [0, sy, tz];
+  return g;
+}
+function towerCrane() {   // the jib reaches out to +x
+  const g = new Group(), H = 2.05, a = .085, t = .03, y = C.yel, yS = C.yelS;
+  g.add(box(.56, .07, .56, C.k4, 0, 0, 0, C.k6), box(.26, .05, .26, C.k1, 0, .07, 0));
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.add(box(t + .008, H - .1, t + .008, yS, sx * a, .1, sz * a, y));
+  const n = 9, dh = (H - .15) / n;
+  for (let k = 0; k < n; k++) { const y0 = .12 + k * dh, y1 = y0 + dh, f = k % 2 ? 1 : -1;
+    g.add(beam([-a * f, y0, a], [a * f, y1, a], t, y), beam([a * f, y0, -a], [-a * f, y1, -a], t, y), beam([a, y0, -a * f], [a, y1, a * f], t, y), beam([-a, y0, a * f], [-a, y1, -a * f], t, y));
+    g.add(box(2 * a, t, t, yS, 0, y1 - t / 2, a), box(2 * a, t, t, yS, 0, y1 - t / 2, -a), box(t, t, 2 * a, yS, a, y1 - t / 2, 0), box(t, t, 2 * a, yS, -a, y1 - t / 2, 0)); }
+  g.add(cyl(.13, .07, C.k1, 0, H, 0, 8), box(.24, .06, .24, yS, 0, H + .07, 0, y), box(.13, .15, .15, C.wh, .06, H - .1, .17, C.k7), box(.14, .08, .12, C.glass, .07, H - .06, .19));
+  const jy = H + .13, ty = jy + .13, J = 1.75, Cj = .6, ap = [0, H + .55, 0];
+  for (const s of [-1, 1]) g.add(beam([-Cj, jy, s * .06], [J, jy, s * .06], t + .006, yS, t + .006), beam([s * .09, jy, s * .09], ap, t + .008, y), beam([s * .09, jy, -s * .09], ap, t + .008, y));
+  g.add(beam([.1, ty, 0], [J - .1, ty, 0], t + .006, y));
+  const m = 11, dj = (J - .1) / m;
+  for (let k = 0; k < m; k++) { const x0 = .05 + k * dj, x1 = x0 + dj; for (const s of [-1, 1]) g.add(beam([x0, jy, s * .06], [x0 + dj / 2, ty, 0], t * .8, y), beam([x0 + dj / 2, ty, 0], [x1, jy, s * .06], t * .8, y)); g.add(box(t, t, .12, yS, x1, jy - t / 2, 0)); }
+  g.add(box(Cj - .05, .02, .14, C.k4, -Cj / 2 - .05, jy + .01, 0));
+  for (const x of [-.58, -.47, -.36]) g.add(box(.09, .16, .2, C.k3, x, jy - .15, 0, C.k5));
+  g.add(beam(ap, [J * .62, ty, 0], .018, C.k0), beam(ap, [-Cj + .03, jy + .02, 0], .018, C.k0), box(.05, .05, .05, C.red, 0, ap[1], 0));
+  const hx = 1.15, hy = 1.25; g.add(box(.12, .04, .14, C.k1, hx, jy - .06, 0), beam([hx, jy - .06, 0], [hx, hy + .08, 0], .014, C.k0), box(.07, .08, .05, yS, hx, hy, 0, y), box(.02, .05, .02, C.k0, hx, hy - .05, 0));
+  return g;
+}
+
+// The farm, at the City Kit Suburban houses' size (a house there is about 1.3 by 1 tiles): what a field's edge has no building for.
+function barn() {   // the doors at +z, the ridge along z
+  const g = new Group(), w = .5, l = .7;
+  g.add(box(2 * w + .06, .04, 2 * l + .06, C.k3, 0, 0, 0, C.k4));
+  g.add(at(G(prismZ([[-w, 0], [w, 0], [w, .5], [.3, .78], [0, .9], [-.3, .78], [-w, .5]], -l, l, C.redS, C.red)), 0, .04, 0));
+  g.add(at(G(prismZ([[.57, .46], [.34, .83], [0, .96], [-.34, .83], [-.57, .46], [-w, .5], [-.3, .78], [0, .9], [.3, .78], [w, .5]], -l - .06, l + .06, C.k2, C.k1)), 0, .04, 0));
+  for (const e of [-1, 1]) {   // each end: the big doors with their braces, and the loft door over them
+    const z = e * (l + .012);
+    g.add(box(.5, .46, .02, C.wh, 0, .04, z), box(.26, .22, .02, C.wh, 0, .58, z), box(.2, .17, .03, C.redS, 0, .6, z));
+    for (const sx of [-1, 1]) g.add(box(.215, .41, .03, C.redS, sx * .115, .06, z), beam([sx * .02, .08, z + e * .018], [sx * .21, .45, z + e * .018], .02, C.wh, .012), beam([sx * .21, .08, z + e * .018], [sx * .02, .45, z + e * .018], .02, C.wh, .012));
+  }
+  for (const sx of [-1, 1]) for (const z of [-.42, 0, .42]) g.add(box(.02, .17, .19, C.wh, sx * (w + .006), .22, z), box(.03, .12, .14, C.glass, sx * (w + .006), .245, z));
+  for (const sx of [-1, 1]) for (const z of [-l, l]) g.add(box(.035, .5, .035, C.wh, sx * (w + .004), .04, z + Math.sign(z) * .004));
+  g.add(box(.05, .1, .05, C.k1, 0, .98, 0), box(.09, .02, .09, C.k0, 0, 1.08, 0));
+  return g;
+}
+function farmhouse() {   // the porch and the door at +x, the ridge along z
+  const g = new Group(), w = .4, l = .46;
+  g.add(box(2 * w + .06, .04, 2 * l + .06, C.k3, 0, 0, 0, C.k4));
+  g.add(at(G(prismZ([[-w, 0], [w, 0], [w, .6], [0, .9], [-w, .6]], -l, l, C.creamS, C.cream)), 0, .04, 0));
+  g.add(at(G(prismZ([[w + .08, .54], [0, .97], [-w - .08, .54], [-w, .6], [0, .9], [w, .6]], -l - .05, l + .05, C.grn, C.grnS)), 0, .04, 0));
+  g.add(box(.11, .3, .11, C.brickS, -.16, .72, -.22, C.brick), box(.13, .03, .13, C.k1, -.16, 1.02, -.22));
+  const win = (x, y, z, side) => side ? G(box(.02, .17, .16, C.wh, x, y, z), box(.03, .12, .11, C.glass, x, y + .025, z)) : G(box(.16, .17, .02, C.wh, x, y, z), box(.11, .12, .03, C.glass, x, y + .025, z));
+  for (const z of [-.26, .26]) g.add(win(w + .006, .13, z, 1), win(w + .006, .41, z, 1), win(-w - .006, .13, z, 1), win(-w - .006, .41, z, 1));
+  g.add(win(w + .006, .41, 0, 1), box(.02, .26, .15, C.wh, w + .006, .07, 0), box(.03, .23, .11, C.brickS, w + .006, .07, 0));
+  for (const e of [-1, 1]) g.add(win(-.17, .13, e * (l + .006), 0), win(.17, .13, e * (l + .006), 0), win(0, .43, e * (l + .006), 0), win(0, .68, e * (l + .006), 0));
+  // the porch
+  g.add(box(.24, .07, .8, C.k4, w + .12, 0, 0, C.k6), box(.3, .03, .88, C.grnS, w + .13, .34, 0, C.grn), box(.1, .035, .2, C.k4, w + .29, 0, 0, C.k6));
+  for (const z of [-.37, -.13, .13, .37]) g.add(box(.03, .27, .03, C.wh, w + .22, .07, z));
+  for (const z of [-.25, .25]) g.add(box(.02, .02, .22, C.wh, w + .22, .16, z));
+  return g;
+}
+function silo() {
+  const g = new Group(), r = .25, H = 1.1;
+  g.add(cyl(r + .05, .04, C.k4, 0, 0, 0, 12), cyl(r, H, C.k7, 0, .04, 0, 12));
+  for (const y of [.2, .47, .74, 1.01]) g.add(cyl(r + .008, .03, C.k5, 0, y, 0, 12));
+  g.add(cyl(r + .02, .16, C.red, 0, H + .04, 0, 12, .1), cyl(.1, .06, C.redS, 0, H + .2, 0, 12, .02));
+  // a ladder up the side and a chute down to the ground
+  for (const sx of [-1, 1]) g.add(box(.012, H, .012, C.k1, sx * .04, .04, r + .012));
+  for (let y = .12; y < H; y += .1) g.add(box(.08, .01, .012, C.k1, 0, y, r + .012));
+  g.add(beam([r + .01, .7, 0], [r + .16, .12, 0], .05, C.k3), box(.07, .12, .07, C.k1, r + .16, 0, 0));
+  return g;
+}
+function hayBale(x, z, ry = 0) { return at(G(cyl(.07, .12, C.yelS, 0, .07, 0, 10, .07, 'x'), cyl(.072, .015, C.creamS, -.03, .07, 0, 10, .072, 'x'), cyl(.072, .015, C.creamS, .03, .07, 0, 10, .072, 'x')), x, 0, z, ry); }
+
+const OTHER = [
+  ['river-straight', async (g, c) => { for (const i of [-1, 0, 1]) g.add(grassT(i, -1), tile(riverStraight(), i, 0), grassT(i, 1), await road('road-straight', i, 1)); }],
+  ['river-bend', async (g, c) => { g.add(tile(riverBend(), 0, 0), tile(riverStraight(), -1, 0), tile(riverStraight(), 0, -1, 1), grassT(-1, -1), grassT(1, -1), grassT(1, 0), grassT(-1, 1), grassT(0, 1), grassT(1, 1)); for (const i of [-1, 0, 1]) g.add(await road('road-straight', i, 1)); }],
+  ['river-mouth', async (g, c) => { g.add(tile(riverStraight(), -1, 0), tile(riverMouth(), 0, 0), seaT(1, 0), grassT(-1, -1), grassT(-1, 1), tile(shoreStraight(), 0, -1, 1), tile(shoreStraight(), 0, 1, 1), seaT(1, -1), seaT(1, 1)); }],
+  ['shore-straight', async (g, c) => { for (const i of [-1, 0, 1]) g.add(grassT(i, -1), tile(shoreStraight(), i, 0), seaT(i, 1), await road('road-straight', i, -1)); }],
+  ['shore-corner', async (g, c) => { g.add(grassT(-1, -1), tile(shoreStraight(), 0, -1, 1), tile(shoreStraight(), -1, 0), tile(shoreCorner(), 0, 0), seaT(1, -1), seaT(1, 0), seaT(-1, 1), seaT(0, 1), seaT(1, 1)); }],
+  ['shore-corner-inner', async (g, c) => { g.add(seaT(-1, -1), tile(shoreStraight(), 0, -1, 3), tile(shoreStraight(), -1, 0, 2), tile(shoreInner(), 0, 0), grassT(1, -1), grassT(1, 0), grassT(-1, 1), grassT(0, 1), grassT(1, 1)); }],
+  ['road-bridge-river', async (g, c) => { g.add(roadBridge()); for (const j of [-1, 1]) g.add(tile(riverStraight(), 0, j, 1)); for (const i of [-1, 1]) for (const j of [-1, 0, 1]) g.add(grassT(i, j)); g.add(await road('road-straight', -1, 0), await road('road-straight', 1, 0), await kit('car', 'sedan', { len: .46, x: -1, y: .01, z: .2, rot: PI / 2 })); }],
+  ['road-wide-straight', async (g, c) => { for (const i of [-1, 0, 1]) { g.add(tile(wideStraight(), i, 0)); for (const j of [-1.5, -.5, .5, 1.5]) g.add(grassT(i, j)); } g.add(await kit('car', 'sedan', { len: .46, x: -.6, y: .01, z: .68, rot: PI / 2 }), await kit('car', 'taxi', { len: .46, x: .5, y: .01, z: .24, rot: PI / 2 }), await kit('car', 'delivery', { len: .56, x: .2, y: .01, z: -.68, rot: -PI / 2 }), await kit('car', 'suv', { len: .48, x: -.9, y: .01, z: -.24, rot: -PI / 2 })); }],
+  ['road-wide-bend', async (g, c) => { g.add(tile(wideBend(), 0, 0)); for (const i of [-1, 0, 1]) for (const j of [-1, 0, 1]) g.add(grassT(i, j)); g.add(at(wideStraight(), -2, 0, .5), at(wideStraight(), .5, 0, -2, PI / 2)); for (const j of [-1, 0, 1]) g.add(grassT(-2, j), grassT(j, -2)); g.add(await kit('car', 'sedan', { len: .46, x: .35, y: .01, z: .3, rot: -PI / 4 })); }],
+  ['road-wide-taper', async (g, c) => { g.add(wideTaper(), tile(wideStraight(), -1.5, 0), await road('road-straight', 1.5, 0), ground(-2, -1.5, 2, 1.5), await kit('car', 'sedan', { len: .46, x: 1.4, y: .01, z: .2, rot: PI / 2 }), await kit('car', 'taxi', { len: .46, x: -.9, y: .01, z: -.25, rot: -PI / 2 })); }],
+  ['quay-edge', async (g, c) => { for (const i of [-1, 0, 1]) g.add(tile(quayApron(), i, -1), tile(quayEdge(false), i, 0), seaT(i, 1)); for (const x of [-1, 0, 1]) g.add(at(bollard(), x, QY + .025, .23)); g.add(await kit('wat', 'boat-tug-a', { s: .26, x: 0, y: WY - .04, z: .78, rot: PI / 2 })); }],
+  ['quay-bollard', async (g, c) => { g.add(at(bollard(), 0, QY + .025, .23)); for (const i of [-1, 0, 1]) c.add(tile(quayApron(), i, -1), tile(quayEdge(false), i, 0), seaT(i, 1)); return { focus: [-.42, -.1, -.1, .42, .2, .5], kmax: 900 }; }],
+  ['crane-container', async (g, c) => { for (const i of [-1, 0, 1]) g.add(tile(quayApron(), i, -2), tile(at(quayEdge(true), 0, 0, 0), i, -1), tile(quayEdge(true), i, 0), seaT(i, 1), seaT(i, 2)); const k = stsCrane(); g.add(k); const [hx, hy, hz] = k.userData.hook;
+    g.add(await kit('ind', 'shipping-container-a', { s: .5, x: hx, y: hy - .175, z: hz }), await kit('ind', 'shipping-container-b', { s: .5, x: -.8, y: QY, z: -.5 }), await kit('ind', 'shipping-container-c', { s: .5, x: -1.02, y: QY, z: -.5 }), await kit('ind', 'shipping-container-a', { s: .5, x: -.9, y: QY + .174, z: -.5 }), await kit('wat', 'ship-cargo-a', { s: .26, x: -.2, y: WY - .05, z: 1.05, rot: PI / 2 })); }],
+  ['crane-tower', async (g, c) => { g.add(ground(-1.5, -1.2, 1.5, 1.5)); for (const i of [-1, 0, 1]) g.add(await road('road-straight', i, 1)); g.add(at(towerCrane(), .3, 0, -.3, PI + .4), await kit('road', 'construction-fence', { s: 1, x: .55, y: 0, z: .3 }), await kit('road', 'construction-fence', { s: 1, x: -.75, y: 0, z: .3 }), await kit('road', 'construction-cone', { s: 1, x: -.1, y: 0, z: .35 })); }],
+  ['farm-barn', async (g, c) => { g.add(ground(-1.5, -1.5, 1.5, 1.5)); for (const i of [-1, 0, 1]) g.add(await road('road-straight', i, 1)); g.add(at(barn(), -.1, 0, -.5, .0), hayBale(.75, .1), hayBale(.92, .15, .5), hayBale(.83, .13).translateY(.12), await kit('car', 'tractor', { len: .5, x: .85, y: 0, z: -.7, rot: .4 })); }],
+  ['farm-house', async (g, c) => { g.add(ground(-1.5, -1.5, 1.5, 1.5)); for (const i of [-1, 0, 1]) g.add(await road('road-straight', i, 1)); g.add(at(farmhouse(), -.1, 0, -.35, -PI / 2), await kit('sub', 'building-type-a', { s: 1, x: -1.0, y: 0, z: -.9 }), await tree('tree_oak', .95, -.6)); }],
+  ['farm-silo', async (g, c) => { g.add(ground(-1.5, -1.5, 1.5, 1.5)); for (const i of [-1, 0, 1]) g.add(await road('road-straight', i, 1)); g.add(at(silo(), -.3, 0, -.3), at(silo(), .35, 0, -.45, .6), await kit('ind', 'detail-tank', { s: 1, x: 1.0, y: 0, z: .1 })); }],
+  ['example-farm', async (g, c) => {
+    g.add(ground(-2.5, -2.5, 2.5, 1.5)); for (const i of [-2, -1, 0, 1, 2]) g.add(await road('road-straight', i, 2));
+    g.add(at(barn(), -.2, 0, -1.1), at(silo(), .75, 0, -1.5), at(silo(), 1.3, 0, -1.25, .6), at(farmhouse(), -1.6, 0, .6, -PI / 2), hayBale(.7, -.4), hayBale(.9, -.35, .5), hayBale(.5, -.3, -.3));
+    g.add(await kit('car', 'tractor', { len: .5, x: .3, y: 0, z: .5, rot: PI / 2 }));
+    for (let r = 0; r < 4; r++) for (let k = 0; k < 3; k++) for (const [n, y, dz] of [['crops_dirtRow', 0, 0], [r % 2 ? 'crops_leafsStageB' : 'crops_wheatStageB', .02, .15]]) { const m = await kit('nat', n, { s: .45, x: 1.05 + k * .45, y, z: .1 + r * .3 + dz }); m.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.metalness = 0; } }); g.add(m); }
+    for (const [x, z, n] of [[-2.1, -1.8, 'tree_oak'], [-1.2, -2, 'tree_default'], [2.1, -2, 'tree_fat'], [-2.2, -.4, 'tree_default']]) g.add(await tree(n, x, z)); }],
+  ['example-coast', async (g, c) => {
+    g.add(tile(riverStraight(), 0, -2, 1), at(roadBridge(), 0, 0, -1), tile(riverStraight(), 0, 0, 1), tile(riverStraight(), 0, 1, 1), tile(riverMouth(), 0, 2, 3), ground(-2.5, -2.5, -.5, 1.5), ground(.5, -2.5, 2.5, 1.5));
+    for (const i of [-2, -1, 1, 2]) g.add(await road('road-straight', i, -1), tile(shoreStraight(), i, 2), seaT(i, 3)); g.add(seaT(0, 3));
+    g.add(await kit('car', 'sedan', { len: .46, x: -1.6, y: .01, z: -.8, rot: PI / 2 }), await kit('car', 'delivery', { len: .56, x: 1.5, y: .01, z: -1.2, rot: -PI / 2 }), await kit('wat', 'boat-sail-a', { s: .26, x: 1.2, y: WY - .04, z: 3, rot: PI / 2 }), await kit('wat', 'boat-row-small', { s: .26, x: 0, y: WY - .02, z: .2 }));
+    for (const [x, z, n] of [[-1.7, .4, 'tree_oak'], [-1, -2, 'tree_default'], [1.3, .3, 'tree_fat'], [2, -2, 'tree_oak'], [1.9, .9, 'tree_default']]) g.add(await tree(n, x, z)); }],
+  ['example-port', async (g, c) => {
+    for (const i of [-2, -1, 0, 1, 2]) g.add(tile(quayApron(), i, -2), tile(quayEdge(true), i, -1), tile(quayEdge(true), i, 0), seaT(i, 1), seaT(i, 2), at(bollard(), i - .4, QY + .025, .23));
+    const k = at(stsCrane(), .9, 0, 0); g.add(k); const [hx, hy, hz] = k.userData.hook;
+    g.add(await kit('ind', 'shipping-container-a', { s: .5, x: .9 + hx, y: hy - .175, z: hz }), await kit('wat', 'ship-cargo-a', { s: .26, x: .3, y: WY - .05, z: 1.0, rot: PI / 2 }), await kit('wat', 'boat-tug-a', { s: .26, x: -1.9, y: WY - .04, z: 1.6, rot: .5 }));
+    const names = ['a', 'b', 'c']; let n = 0;
+    for (const x of [-2.2, -1.95, -1.7, -1.2, -.95]) for (const z of [-1.5, -.6]) for (let l = 0; l < 1 + (n * 7 % 3 > 0); l++) g.add(await kit('ind', 'shipping-container-' + names[n++ % 3], { s: .5, x, y: QY + l * .174, z })); }],
+];
+
+// The kits' own models, close up: what the mocks are matched against.
+const REF = [
+  ['ref track + mine', async (g) => { g.add(await track(), rails(-2, 2, { x: 1.5 })); }],
+  ['ref railroad-curve', async (g) => { g.add(await kit('trn', 'railroad-curve', { y: 1, z: -2 }), turnout(-1)); }],
+  ['ref trains', async (g) => { g.add(await track(), await train('train-electric-city-a', 0), await track(0, 1.5), await train('train-carriage-container-red', 0, 1.5), await track(0, 3), await train('train-locomotive-a', 0, 3), await track(0, -1.5), await train('train-carriage-flatbed', 0, -1.5)); }],
+  ['ref road', async (g) => { g.add(await road('road-straight', -2, 0), await road('road-bend', 0, 0), await road('road-crossing', 2, 0), await road('road-bridge', 0, 2), await road('road-straight-barrier', 2, 2)); }],
+  ['ref ind', async (g) => { g.add(await kit('ind', 'water-tower', { x: -1 }), await kit('ind', 'shipping-container-a', {}), await kit('ind', 'shipping-container-b', { x: .5 }), await kit('fac', 'crane', { x: 2 }), await kit('wat', 'cargo-container-a', { z: 1.5 })); }],
+  ['ref wat', async (g) => { g.add(await kit('wat', 'ship-cargo-a', {}), await kit('wat', 'boat-tug-a', { x: 3 })); }],
+  ['ref road bits', async (g) => { g.add(await kit('road', 'construction-fence', {}), await kit('road', 'construction-cone', { x: .5 }), await kit('road', 'bridge-pillar', { x: 1 }), await kit('road', 'light-square', { x: -.6 }), await kit('urb', 'detail-bench', { z: 1 }), await kit('car', 'sedan', { z: -1 })); }],
+  ['ref urb asphalt', async (g) => { let x = -3; for (const n of ['road-asphalt-straight', 'road-asphalt-side', 'road-asphalt-center', 'road-asphalt-corner', 'road-asphalt-pavement', 'road-asphalt-corner-outer']) g.add(await kit('urb', n, { x: x += 1.2 })); }],
+  ['ref rdp', async (g) => { let k = 0; for (const n of ['tile000', 'tile001', 'tile010', 'tile050', 'tile100', 'tile150', 'tile200', 'tile250', 'tile290']) { g.add(await kit('rdp', n, { x: (k % 3) * 1.3, z: Math.floor(k / 3) * 1.3 })); k++; } }],
+  ['ref pir fac', async (g) => { g.add(await kit('pir', 'structure-platform-dock', {}), await kit('pir', 'platform-planks', { x: 2 }), await kit('fac', 'crane-lift', { x: 4 }), await kit('fac', 'catwalk-stairs', { x: 6 }), await kit('urb', 'detail-light-single', { z: 2 }), await kit('nat', 'fence_planks', { z: 2, x: 2 }), await kit('sub', 'fence', { z: 2, x: 4 })); }],
+  ['ref wide road', async (g) => { R = 1; g.add(await road('road-side', -1, 0), await road('road-square', 0, 0), await road('road-side', 1, 0, PI), await road('road-straight', 0, 1.3), await road('road-split', 0, -1.6)); R = 2; }],
+  ['ref lamps', async (g) => { g.add(await track(), platform(-2, 2), lamp(-1.9, -1), await kit('road', 'light-square', { s: 2, x: -1.9, y: PH, z: .2 }), await kit('road', 'light-curved', { s: 2, x: -1.9, y: PH, z: 1.2 }), await kit('urb', 'detail-light-single', { x: -1.9, y: PH, z: -1.8 }), await kit('urb', 'detail-bench', { x: -1.2, y: PH, z: .8 }), bench(-1.65, -1.6)); return { focus: [-2.3, 0, -2, .6, 2.2, 2] }; }],
+  ['ref stairs', async (g) => { g.add(await track(), await train('train-electric-city-a', 0), await kit('fac', 'catwalk-stairs', { x: 2 }), await kit('fac', 'catwalk-straight', { x: 3.5 }), await kit('urb', 'detail-awning-wide', { x: 2, z: 2 }), await kit('road', 'bridge-pillar', { s: 2, x: -1.2, z: -1.5 }), await kit('road', 'electricity-pole', { s: 2, x: -1.2, z: 1.5 }), await kit('road', 'road-bridge', { s: 2, x: -3, z: 0 })); }],
+  ['ref nat ends', async (g) => { R = 1; let x = -3; for (const n of ['ground_riverEnd', 'ground_riverOpen', 'platform_beach', 'cliff_cave_rock']) g.add(await kit('nat', n, { x: x += 1.3 })); g.add(await road('road-straight', 0, 1.3)); R = 2; }],
+  ['ref ind hall', async (g) => { g.add(await track(0, 0), await train('train-diesel-a', 1), await kit('ind', 'building-a', { x: -2.5 }), await kit('ind', 'building-f', { x: -2.5, z: 3 }), await kit('ind', 'building-k', { x: 2.5 }), await kit('ind', 'building-p', { x: 2.5, z: 3 })); }],
+  ['ref towers', async (g) => { g.add(await track(0, 0), await kit('ind', 'water-tower', { x: 2.2 }), at(waterTower(), -2, 0, 0), cont('red', 4, 0, 0), await kit('ind', 'shipping-container-a', { x: 5.2 }), await kit('wat', 'cargo-container-a', { x: 6 })); }],
+  ['ref nat river', async (g) => { g.add(await kit('nat', 'ground_riverStraight', {}), await kit('nat', 'ground_riverBend', { x: 1.2 }), await kit('nat', 'bridge_stone', { x: -1.2 })); }],
+];
+
+// =====================================================================================================================
+// The sheet
+// =====================================================================================================================
+const SHEETS = {
+  rail: { cell: [300, 226], cols: 6, cells: RAIL, T: 1, R: 2, bg: C.grass, base: 0, grid: 2, kmax: 80, title: 'Train Kit: ideas for pieces it does not have', sub: 'Mock-ups built in code, not Kenney models. The track, trains and road tiles shown with them are the kits\' own, for scale.' },
+  other: { cell: [452, 330], cols: 4, cells: OTHER, T: .5, R: 1, bg: '#e6ebf5', base: B, grid: 0, kmax: 260, title: 'City Kit Roads: ideas for water, shore, bridge, wide road, port and farm pieces', sub: 'Mock-ups built in code, not Kenney models. Road tiles, cars, boats, containers, the house, tank, tractor, crops and trees shown with them are the kits\' own, for scale.' },
+  ref: { cell: [452, 330], cols: 4, cells: REF, T: 1, R: 2, bg: C.grass, base: 0, grid: 0, kmax: 150, title: 'reference', sub: '' }
+};
+const sheetDef = SHEETS[SHEET]; T = sheetDef.T; R = sheetDef.R;
+const [CW, CH] = sheetDef.cell, COLS = +(q.get('cols') || sheetDef.cols);
+const cells = sheetDef.cells.filter(c => !ONLY || ONLY.includes(c[0]));
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1); renderer.setSize(CW * SS, CH * SS); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.setClearColor(0, 0);
+// The bake's camera: orthographic, 30 degrees up, looking from +i +j. And its daylight.
+const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, -100, 200);
+{ const el = PI / 6; cam.position.set(Math.cos(el) * Math.SQRT1_2 * 50, Math.sin(el) * 50, Math.cos(el) * Math.SQRT1_2 * 50); cam.lookAt(0, 0, 0); cam.updateMatrixWorld(true); }
+function stage(base) {
+  const sc = new THREE.Scene();
+  sc.add(new THREE.HemisphereLight('#ffffff', '#8a9a7a', 1.6));
+  const sun = new THREE.DirectionalLight('#fff6e8', 2.2);
+  sun.position.set(-12, 30, 7); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 1, far: 80 }); sun.shadow.bias = -.0005; sc.add(sun);
+  const catcher = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.ShadowMaterial({ opacity: .3 }));
+  catcher.rotation.x = -PI / 2; catcher.position.y = base; catcher.receiveShadow = true; sc.add(catcher);
+  return sc;
+}
+function grid(step) {   // the tile grid, faint: a tile is `step` units, the track down the middle of one
+  const p = []; for (let k = -9; k <= 9; k += 2) { p.push(k * step / 2, .004, -12, k * step / 2, .004, 12); p.push(-12, .004, (k + 1) * step / 2, 12, .004, (k + 1) * step / 2); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  return new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: '#5d9440', transparent: true, opacity: .55 }));
+}
+const rows = Math.ceil(cells.length / COLS), W = COLS * CW + (COLS + 1) * GAP, H = HEAD + rows * (CH + LH + GAP) + GAP + 4;
+const sheet = document.createElement('canvas'); sheet.width = W; sheet.height = H; document.body.append(sheet);
+const x2 = sheet.getContext('2d'); x2.fillStyle = '#f7f5ee'; x2.fillRect(0, 0, W, H);
+x2.fillStyle = '#1f2a33'; x2.textBaseline = 'middle'; x2.font = '600 19px "Segoe UI", system-ui, sans-serif'; x2.fillText(sheetDef.title, GAP + 2, 17);
+x2.fillStyle = '#5b6670'; x2.font = '13px "Segoe UI", system-ui, sans-serif'; x2.fillText(sheetDef.sub, GAP + 2, 36);
+const R0 = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0), U0 = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1);
+const errors = [];
+for (let k = 0; k < cells.length; k++) {
+  const [name, build] = cells[k], sc = stage(sheetDef.base), g = new Group(), ctx = new Group(); sc.add(g, ctx);
+  let o = {}; try { o = await build(g, ctx) || {}; } catch (e) { errors.push(name + ': ' + (e.stack || e)); }
+  if (sheetDef.grid) sc.add(grid(sheetDef.grid));
+  sc.updateMatrixWorld(true);
+  const bb = o.focus ? new THREE.Box3(new THREE.Vector3(o.focus[0], o.focus[1], o.focus[2]), new THREE.Vector3(o.focus[3], o.focus[4], o.focus[5])) : new THREE.Box3().setFromObject(g);
+  let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+  for (let c = 0; c < 8; c++) { const p = new THREE.Vector3(c & 1 ? bb.max.x : bb.min.x, c & 2 ? bb.max.y : bb.min.y, c & 4 ? bb.max.z : bb.min.z), u = p.dot(R0), v = p.dot(U0); u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+  const K = Math.min(CW * .9 / (u1 - u0), CH * .86 / (v1 - v0), o.kmax || sheetDef.kmax), uc = (u0 + u1) / 2, vc = (v0 + v1) / 2;
+  cam.left = uc - CW / 2 / K; cam.right = uc + CW / 2 / K; cam.top = vc + CH / 2 / K; cam.bottom = vc - CH / 2 / K; cam.updateProjectionMatrix();
+  renderer.render(sc, cam);
+  const cx = GAP + (k % COLS) * (CW + GAP), cy = HEAD + Math.floor(k / COLS) * (CH + LH + GAP);
+  x2.save(); x2.beginPath(); x2.roundRect(cx, cy, CW, CH + LH, 8); x2.clip();
+  x2.fillStyle = sheetDef.bg; x2.fillRect(cx, cy, CW, CH); x2.imageSmoothingQuality = 'high'; x2.drawImage(renderer.domElement, cx, cy, CW, CH);
+  x2.fillStyle = '#fffdf6'; x2.fillRect(cx, cy + CH, CW, LH);
+  x2.fillStyle = '#1f2a33'; x2.font = '600 14px Consolas, "Cascadia Mono", monospace'; x2.textAlign = 'center'; x2.fillText(name, cx + CW / 2, cy + CH + LH / 2 + 1, CW - 12); x2.textAlign = 'left';
+  x2.restore();
+  sc.traverse(m => { if (m.isMesh || m.isLineSegments) m.geometry.dispose(); });
+}
+window.ERRORS = errors; window.PNG = () => sheet.toDataURL('image/png'); document.title = 'done';
+</script>

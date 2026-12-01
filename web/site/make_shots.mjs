@@ -3,15 +3,13 @@
 //
 // Node 22 or later, nothing to install; Edge (or EDGE=<path to a Chromium>) renders. It serves web/ itself, over http, because
 // the map's art does not load from a file. The page is the unbuilt one, which looks the same as the built one.
-import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { launch, nap } from '../../tools/edge.mjs';
 
 const WEB = join(dirname(fileURLToPath(import.meta.url)), '..'), IMG = join(WEB, 'site', 'img');
-const nap = ms => new Promise(r => setTimeout(r, ms));
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 const server = createServer((q, r) => {
   let p = decodeURIComponent(q.url.split('?')[0]); if (p.endsWith('/')) p += 'index.html';
@@ -21,16 +19,7 @@ const server = createServer((q, r) => {
 }).listen(0);
 const APP = `http://127.0.0.1:${server.address().port}/index.html`;
 
-const EDGE = process.env.EDGE || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', DBG = 9341;
-const edge = spawn(EDGE, [`--remote-debugging-port=${DBG}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), 'cimcity-shots-'))}`, '--no-first-run', '--no-default-browser-check',
-  '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--window-size=1700,1300', 'about:blank'], { stdio: 'ignore' });
-let tgt;
-for (let k = 0; k < 50 && !tgt; k++) { await nap(200); try { tgt = (await (await fetch(`http://127.0.0.1:${DBG}/json`)).json()).find(t => t.type === 'page'); } catch { } }
-const ws = new WebSocket(tgt.webSocketDebuggerUrl); await new Promise(r => ws.onopen = r);
-let id = 0; const wait = new Map();
-ws.onmessage = m => { const d = JSON.parse(m.data); if (d.id && wait.has(d.id)) { wait.get(d.id)(d); wait.delete(d.id); } };
-const cdp = (method, params = {}) => new Promise((res, rej) => { const i = ++id; wait.set(i, d => d.error ? rej(new Error(method + ': ' + d.error.message)) : res(d.result)); ws.send(JSON.stringify({ id: i, method, params })); });
-const js = async e => { const r = await cdp('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; };
+const { cdp, js, close } = await launch({ size: [1700, 1300], tag: 'shots' });
 await cdp('Page.enable'); await cdp('Page.bringToFront');
 
 // A fresh page at a size, with the art in (every sheet it will draw has loaded) and the map repainted.
@@ -80,4 +69,4 @@ await cdp('Page.setDocumentContent', { frameId: frameTree.frame.id, html: `<html
 const fonts = await js(`Promise.all(["500 20px 'IBM Plex Sans'", "500 20px 'IBM Plex Mono'"].map(f => document.fonts.load(f))).then(r => r.every(l => l.length))`);
 if (!fonts) throw new Error("the card's fonts did not load");
 await nap(500); await shot(join(WEB, 'brand', 'og-image.png'), 'png');
-edge.kill(); server.close(); process.exit(0);
+close(); server.close(); process.exit(0);

@@ -11,6 +11,20 @@ description: "Where CimCity stands as of November 30, 2026: what's shipped, what
 ## Shipped
 
 November 27 to 30:
+- **Rail and port** (issues #70 and #71, closed; part of #64): three more kits from the pack.
+  - **Rail:** three kinds of line, all on Kenney's track (a straight or a corner tile on each cell, bare rails across a road), and a train to suit each. A passenger line runs from the centre to the nearest suburb and ends in a quarter's square at each, where its station stands among the houses; its train is an electric set with a cab car at each end. A freight line from the port to the industrial zone has a goods yard with a crane at each end, and the same diesel at each end of its wagons. A loop round a town has one station and one engine in front: steam with coaches, a boxcab with its cars, or a tram. Lines keep off the roads but for a straight crossing, and off each other.
+  - **Stations and yards from Kenney's pieces:** no kit has a station or a goods yard, so each is a baked scene. The station is the Building Kit's floor and columns, the Industrial kit's hall and the Retro Urban kit's bench. The yard is the Factory Kit's crane, crates and conveyor on the Building Kit's floor, with the Industrial kit's containers. Nothing in either is drawn in code now.
+  - **Port:** piers on the shore south of a port town or a ConfigMgr port estate, boats and houseboats moored at them, cargo on the sand, buoys, and four to nine boats and ships at sea on every map. The Watercraft Pack has no dock, so a pier is its ramp and the Pirate Kit's platforms.
+  - **Running:** with Life on and animation effects on, a train between two places runs there and back, led by the engine at that end and waiting at each; a loop's train goes round, stopping at its station; and the boats at sea sail a round. Nothing in the data drives them yet; that is for #61.
+  - **Rules and checks:** nothing stands on a road, in a town, on a bridge or in the river mouth, and story checks hold that, the track and the boats' rounds on the sample city and on 20 generated regions. Far zoom is unchanged.
+- **No walls round towns:** the raised edge and the pavement border round every town, and the wall round the ConfigMgr campus, are gone. Open ground runs up to the curb of a town's outer road.
+- **Town edges from Kenney's pieces:** each town now has a broken line of trees, bushes and hedges round it, land to suit its kind (fenced fields round a suburb, stones, solar panels and tanks round an industrial town, sand and palms between a port and the beach, a fountain park by a city), and outskirts: houses in fenced gardens along the roads out of a city or a suburb, a signpost where a road leaves town, and camps in the woods. None of it is a class and none of it can be opened. The pieces come from the Nature, Suburban, Industrial, Pirate and Car kits, and two kits new to the map: Fantasy Town (hedges, fountain, cart) and Survival (camp, barrels, signpost). Mini Forest was checked and adds nothing.
+- **Ideas for Kenney:** `tools/art/ideas/ideas.png` has mock-ups, built in code in Kenney's style, of the pieces no kit has (platforms, crossings, signals, buffer stops, rail bridges, a tunnel mouth, points, river and shore tiles, a wide road, a quay, a tower crane, and a barn, farmhouse and silo). They are for sending to Kenney, and are not on the map.
+- **Branch line:** a second passenger line with three stations. On the sample city it runs from Standards Square in Downtown, straight through Financial District's square, and round to Vendor Heights' square, in place of the loop round Financial District whose station stood in a field. A region where no town's square can be run through still gets loops.
+- **Crossings, signals and buffer stops:** the Train Kit has none, so other kits' pieces stand in: the Retro Urban kit's striped barricade and City Kit Roads' warning sign and traffic light at each side of a road crossing, a traffic light as a signal near each end of a line and before a loop's station, and the Retro Urban kit's concrete block as a buffer stop at each end of a line. #75 tracks replacing them.
+- **Edge is always closed:** `tools/edge.mjs` starts Edge for the bake, the screenshots and any render check, and stops it when the script ends, fails or is killed. Before, a run that failed left a headless Edge behind.
+- **Kenney only:** `CLAUDE.md` now says everything on the map comes from Kenney's kits, and that anything a kit lacks is raised with the owner before it is drawn in code.
+  - **Site:** the screenshots and the share preview are re-rendered.
 - **#69** (issues #59 and #60, closed; part of #58, #62 and #64): the art bakes from the owner's own Kenney zips, not a download.
   - **Trees and ground:** Nature Kit trees and bushes replace the drawn ones, and tufts, flowers, rocks and logs are scattered over open ground and parks.
   - **Water:** the river has banks, shallows and a mouth, the coast has a sand shore, and bridges have parapets and piers. All of it is drawn in code, because the kit's river tiles and bridge didn't fit.
@@ -44,21 +58,22 @@ The machine this is developed on is a ConfigMgr site server with the client inst
 
 ## Recommended next steps
 
-The pack bake, the trees, the ground and the water are in. What's left of the map work is traffic, and the last boxes on #58, #62 and #64.
+The pack bake, the trees, the ground, the water, the rail and the port are in. What's left of the map work is traffic, the last boxes on #58, #62 and #64, and what is still drawn in code.
 
 1. **Always-on traffic (#61):** cars between linked classes, congestion on busy links, and no Traffic toggle. Associations and references only, unless the owner adds base-class links.
 2. **Search shows the building first (#55):** small and independent of the art work, so it fits anywhere.
 3. **Close #58 and #62:** each asks for renders of a schema-only `root\wmi` city, which needs an export of that namespace.
-4. **The rest of the pack (#64):** file an issue for the rail line (Train Kit) and one for the port (Watercraft Pack), and rule the optional kits in or out on the issue.
-5. **Polish in the gaps:** the app icon (#56), methods as buttons (#51), themed host dialogs (#50).
-6. **Then the performance phase:** #8, #9, #10, and the performance boxes left on #7, #13, #14 and #19. It includes the cost of drawing the new ground props: about 10,900 on the sample city, and 40,000 to 65,000 on a large region.
+4. **What is still drawn in code (#74):** the owner agreed it stays for now. The issue lists every item (roads, water, bridges, lamps, hills, the site crane and frames, the far view) for replacing with Kenney pieces later.
+5. **The rest of the pack (#64):** rule the optional kits in or out on the issue.
+6. **Polish in the gaps:** the app icon (#56), methods as buttons (#51), themed host dialogs (#50).
+7. **Then the performance phase:** #8, #9, #10, and the performance boxes left on #7, #13, #14 and #19. It includes the cost of drawing the new ground props (about 10,900 on the sample city, and 40,000 to 65,000 on a large region) and the size of the rail, port and edge sheets (4.9 MB of PNG for both themes), and the 800 or so trees of the tree lines on the sample city.
 
 **Waiting on the owner:**
 - **#16 and #5:** the REMOTEUI visit in the week of November 30, to fix the client (inactive since July) and tick the client-side box.
 - **#53:** a way into DevTools; the remote-debugging port on the issue needs no keys.
 - **#6:** the signing choice (Azure Trusted Signing or a Key Vault signer) and its secrets.
 - **#61:** whether base-class links count as traffic.
-- **#64:** the rail line (Train Kit) and the port (Watercraft Pack) have no issues of their own yet.
+- **#64:** which of the optional kits are in.
 
 ## Open issues
 
@@ -68,7 +83,9 @@ The pack bake, the trees, the ground and the water are in. What's left of the ma
 | #58 | P2 | Map: river and coast from water tiles | Drawn in code in #69. Renders of `root\wmi`, then close. |
 | #61 | P2 | Map: always-on traffic and congestion | All of it; the largest. The owner's call on base-class links. |
 | #62 | P2 | Map: the whole Industrial kit | Done in #69. A schema-only `root\wmi` render, then close. |
-| #64 | P2 | Art: the Kenney All-in-1 pack across the map | Rail and port (not filed yet), and the optional kits ruled in or out. |
+| #64 | P2 | Art: the Kenney All-in-1 pack across the map | The optional kits ruled in or out. |
+| #74 | P3 | Map: replace what is still drawn in code with Kenney pieces | All of it; stays drawn for now by the owner's call. |
+| #75 | P3 | Rail: proper level crossings, signals and buffer stops | Stand-ins from other kits are on the map; real pieces, and gates that close, later. |
 | #6 | P3 | Desktop: packaging and signing | The signing choice and secrets. |
 | #8 | P3 | Map: rendering slow with hundreds of buildings | Performance phase. |
 | #9 | P3 | WMI provider host grows to 1 GiB (bug) | Performance phase: read the watcher's CSV. |
@@ -87,4 +104,4 @@ The pack bake, the trees, the ground and the water are in. What's left of the ma
 | #24 | P4 | Housekeeping after the test rounds | The second test machine and the Mac. |
 | #53 | P4 | Services desk: hand-made request checks | A way into DevTools. |
 
-22 open. Closed since the move: #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).
+24 open. Closed since the move: #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).
