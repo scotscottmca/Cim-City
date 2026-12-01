@@ -22,10 +22,10 @@ RINGS = '''M.districts.flatMap(d => { const { w: a, e: b, n: c, s: e } = aveC(d)
   .filter(([, , i, j]) => !M.net.cells.has(ckey(Math.floor(i / 2) * 2, Math.floor(j / 2) * 2)))
   .map(([name, side]) => name + ' ' + side)'''
 LAYOUT = "JSON.stringify([M.towns.map(t => [t.ns.name, t.num, t.i0, t.j0, t.i1, t.j1]), M.districts.map(d => [d.name, d.i0, d.j0, d.i1, d.j1]), M.roads.map(r => r.pts), M.blds.map(b => [b.c.n, b.i0, b.j0]), M.river && M.river.pts, M.rails.map(r => r.pts), M.bridges, M.hills])"
-# terrain: no road (and not the rail) crosses a third town; the bridges are exactly the cells where the river meets a road or the
+# terrain: no road (and not the rail, but a branch line through the square of its via town) crosses a third town; the bridges are exactly the cells where the river meets a road or the
 # rail, and each is a straight piece; a river and, with two towns or more, a rail line.
 TERRAIN = """(() => { const T = M.towns, hits = (s, t) => s[0] < t.i1 - .5 && s[2] > t.i0 + .5 && s[1] < t.j1 - .5 && s[3] > t.j0 + .5;
-  const third = [...M.roads, ...M.rails].filter(r => r.strips.some(s => T.some(t => t !== r.a && t !== r.b && hits(s, t)))).map(r => r.a.ns.name + ' - ' + r.b.ns.name);
+  const third = [...M.roads, ...M.rails].filter(r => r.strips.some(s => T.some(t => t !== r.a && t !== r.b && !(r.via && r.via.town === t) && hits(s, t)))).map(r => r.a.ns.name + ' - ' + r.b.ns.name);
   const rail = M.railC, want = (M.river ? M.river.cells : []).filter(k => M.net.cells.has(k) || rail.has(k)).sort();
   const got = M.bridges.map(b => ckey(b.i, b.j)).sort(), bent = M.bridges.filter(b => { const c = M.net.cells.get(ckey(b.i, b.j)); return c && c.piece !== 'straight'; }).length;
   return { third, river: !!M.river, rail: M.rails.length > 0, towns: T.length, bridges: got.length, match: JSON.stringify(want) === JSON.stringify(got), bent }; })()"""

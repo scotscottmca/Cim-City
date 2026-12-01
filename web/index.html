@@ -1585,6 +1585,8 @@ function fillDistrict(m, d) {
 //     town). It ends in a quarter's square at each town: along the square's lower half, out across the town's edge avenue
 //     and three cells on. A town with no square it can use has a stub three cells straight out of a side instead.
 //   freight: from the port town to the nearest industrial town, between such stubs outside them; no stations.
+//   branch: a second pass line, from another square of the centre straight through the square of a town with no line yet
+//     (its via) and on to another such town: three stations.
 //   loop: a ring round a town that no other line ends at, as close to it as it fits (1 to 3 cells out); a passenger line with
 //     one station, on the town's side of the track.
 // But for a passenger line's ends, a line keeps a cell clear of the towns, the depots and the other lines, and off the beach. It may cross a straight piece of
@@ -1617,8 +1619,9 @@ function railLines(m) {
       if (cs.every(([i, j], k) => !shut(i, j, k < n + 3 ? own : -1) && road(i, j) === (k === n ? 1 : undefined))) out.push({ d, cs, o: 0, sq: q }); }
     return out; };
   // The cheapest way from a stub of a to a stub of b: a cell costs 1, a turn 3 more, a road to cross 6 more.
-  const link = (kind, a, b, A = stubs(a), B = stubs(b)) => {
-    if (!A.length || !B.length) return;
+  const link = (kind, a, b, A = stubs(a), B = stubs(b)) => { const r = route(a, b, A, B); return r ? (done(kind, r.cells, a, b, false, r.sq), true) : false; };
+  const route = (a, b, A, B) => {
+    if (!A.length || !B.length) return null;
     const bb = [Math.min(a.i0, b.i0) - 30, Math.min(a.j0, b.j0) - 30, Math.max(a.i1, b.i1) + 30, Math.max(a.j1, b.j1) + 30], key = (i, j, d) => i + ',' + j + ',' + d;
     const dist = new Map(), prev = new Map(), from = new Map(), goals = new Map(B.map(g => [key(...g.cs.at(-1), (g.d + 2) % 4), g])), heap = [];
     const push = (c, v) => { heap.push([c, v]); for (let q = heap.length - 1, u; q && heap[u = (q - 1) >> 1][0] > c; q = u) [heap[u], heap[q]] = [heap[q], heap[u]]; };
@@ -1631,7 +1634,7 @@ function railLines(m) {
       const [, [i, j, d, c]] = pop(), k = key(i, j, d); if (c > dist.get(k)) continue;
       if (goals.has(k)) { const mid = []; let q = k; for (; prev.has(q); q = prev.get(q)) mid.unshift(q.split(',').slice(0, 2).map(Number)); mid.unshift(q.split(',').slice(0, 2).map(Number));
         const g0 = from.get(q), g1 = goals.get(k), cells = [...g0.cs.slice(0, -1), ...mid, ...g1.cs.slice(0, -1).reverse()];
-        return new Set(cells.map(x => ckey(...x))).size === cells.length ? (done(kind, cells, a, b, false, [g0.sq || null, g1.sq || null]), true) : false; }
+        return new Set(cells.map(x => ckey(...x))).size === cells.length ? { cells, sq: [g0.sq || null, g1.sq || null] } : null; }
       const on = road(i, j) !== undefined;
       for (let e = 0; e < 4; e++) { if (e === (d + 2) % 4 || on && e !== d) continue;
         const ni = i + 2 * U[e][0], nj = j + 2 * U[e][1]; if (ni < bb[0] || nj < bb[1] || ni > bb[2] || nj > bb[3] || shut(ni, nj)) continue;
@@ -1639,7 +1642,16 @@ function railLines(m) {
         const nc = c + 1 + (e !== d ? 3 : 0) + (r !== undefined ? 6 : 0), nk = key(ni, nj, e);
         if (nc < (dist.has(nk) ? dist.get(nk) : Infinity)) { dist.set(nk, nc); prev.set(nk, k); push(nc + far(ni, nj), [ni, nj, e, nc]); } }
     }
+    return null;
   };
+  // The two halves of a way straight through town t: along the lower half of a square that spans the town from its west edge
+  // avenue to its east one (no radio mast in it, three cells or more), each half out across its avenue and three cells on.
+  const across = t => { const out = [], own = T.indexOf(t);
+    for (const q of t.estates) { if (q.radio || q.i0 - RING !== t.i0 || q.i1 + RING !== t.i1) continue; const n = (q.i1 - q.i0) / 2, j = q.j0 + 2, h = Math.floor(n / 2); if (n < 3) continue;
+      const W = Array.from({ length: h + 4 }, (_, k) => [q.i0 + 2 * (h - 1 - k), j]), E = Array.from({ length: n - h + 4 }, (_, k) => [q.i0 + 2 * (h + k), j]);
+      const ok = (cs, sqn) => cs.every(([i, j], k) => !shut(i, j, k < sqn + 3 ? own : -1) && road(i, j) === (k === sqn ? 1 : undefined));
+      if (ok(W, h) && ok(E, n - h)) out.push([{ d: 2, cs: W, o: 0, sq: q }, { d: 0, cs: E, o: 0, sq: q }]); }
+    return out; };
   // A ring round t, D cells out: along each side it may cross a road straight across; its corners stand on open ground.
   const ring = t => { for (const D of [1, 2, 3]) {
     const a = ev(t.i0 - 2) - 2 * D, b = 2 * Math.ceil((t.i1 + 2) / 2) + 2 * (D - 1), c = ev(t.j0 - 2) - 2 * D, e = 2 * Math.ceil((t.j1 + 2) / 2) + 2 * (D - 1), cells = [];
@@ -1653,8 +1665,20 @@ function railLines(m) {
       for (const [x, y] of [[0, 0], [0, 1], [1, 0], [1, 1]]) if (link('pass', c, t, C[x], S[y])) break pass; } }
   const pairs = T.filter(t => t.kind === 'port').flatMap(a => T.filter(t => t.kind === 'industrial').map(b => [a, b, Math.hypot(a.i0 + a.i1 - b.i0 - b.i1, a.j0 + a.j1 - b.j0 - b.j1)])).sort((x, y) => x[2] - y[2]);
   if (pairs.length) link('freight', pairs[0][0], pairs[0][1]);
+  // The branch: a second passenger line, from another square of the centre, straight through the square of a town no line
+  // serves yet (via: a station there too), and on to a square of another such town, or a stub outside it. The through town is
+  // one of the three nearest the centre, the far end one of the two nearest that.
+  const served = t => lines.some(l => l.a === t || l.b === t || l.via && l.via.town === t), centre = T.find(t => t.kind === 'city') || T[0];
+  if (lines.some(l => l.kind === 'pass')) { const by = x => (p, q) => Math.hypot(p.i0 + p.i1 - x.i0 - x.i1, p.j0 + p.j1 - x.j0 - x.j1) - Math.hypot(q.i0 + q.i1 - x.i0 - x.i1, q.j0 + q.j1 - x.j0 - x.j1), free = T.filter(t => t !== centre && !served(t));
+    branch: for (const v of [...free].sort(by(centre)).slice(0, 3)) for (const [W, E] of across(v)) for (const e of free.filter(t => t !== v).sort(by(v)).slice(0, 2)) for (const [g0, g1] of [[W, E], [E, W]]) {
+      const r1 = route(centre, v, inSquare(centre), [g0]) || route(centre, v, stubs(centre), [g0]); if (!r1) continue;
+      for (const x of r1.cells) taken.add(ckey(...x));
+      const r2 = route(v, e, [g1], inSquare(e)) || route(v, e, [g1], stubs(e));
+      for (const x of r1.cells) taken.delete(ckey(...x));
+      if (!r2) continue;
+      done('pass', [...r1.cells, ...r2.cells], centre, e, false, [r1.sq[0], r2.sq[1]]); lines[lines.length - 1].via = { town: v, sq: g0.sq, k: r1.cells.length }; break branch; } }
   let loops = Math.max(1, Math.min(4, Math.round(T.length / 5)));
-  for (const t of T) if (loops && !lines.some(l => l.a === t || l.b === t)) { const n = lines.length; ring(t); if (lines.length > n) loops--; }
+  for (const t of T) if (loops && !served(t)) { const n = lines.length; ring(t); if (lines.length > n) loops--; }
   return lines;
 }
 // The rail lines (railLines), a river from the north edge to the sea, a bridge wherever a road or a line crosses
@@ -1779,7 +1803,8 @@ function railPort(m, h) {
     // Stations: a passenger line has one at each end, beside its first two cells; a loop has one, at the middle of a side (the
     // sides nearest the eye first). A freight line has a goods yard at each end instead. An end or a loop with no room has none.
     L.stop = null;
-    if (L.kind === 'pass') { platform(L, [cs[0][0] + U[din(0)][0], cs[0][1] + U[din(0)][1]], din(0), L.sq[0]); platform(L, [cs[n - 1][0] - U[din(n - 1)][0], cs[n - 1][1] - U[din(n - 1)][1]], din(n - 1), L.sq[1]); }
+    if (L.kind === 'pass') { platform(L, [cs[0][0] + U[din(0)][0], cs[0][1] + U[din(0)][1]], din(0), L.sq[0]); platform(L, [cs[n - 1][0] - U[din(n - 1)][0], cs[n - 1][1] - U[din(n - 1)][1]], din(n - 1), L.sq[1]);
+      if (L.via) { const k = L.via.k; platform(L, [cs[k][0] - U[din(k)][0], cs[k][1] - U[din(k)][1]], din(k), L.via.sq); } }   // and one in the square it runs through
     else if (L.kind === 'freight') { platform(L, [cs[0][0] + U[din(0)][0], cs[0][1] + U[din(0)][1]], din(0), null, true); platform(L, [cs[n - 1][0] - U[din(n - 1)][0], cs[n - 1][1] - U[din(n - 1)][1]], din(n - 1), null, true); }
     else if (L.loop) { const runs = []; let k0 = 0; for (let k = 1; k <= n; k++) if (k === n || din(k) !== dout(k)) { if (k - k0 >= 3) runs.push(k0 + Math.floor((k - k0) / 2)); k0 = k + 1; }   // the middle cell of each side
       const T = L.a, mid = [(T.i0 + T.i1) / 2, (T.j0 + T.j1) / 2];
