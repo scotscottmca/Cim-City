@@ -4,11 +4,14 @@
 <style>html,body{margin:0;background:#fff}canvas{display:block}</style>
 <!-- Mock-ups of pieces Kenney's kits do not have, built from three.js primitives in the kits' style and shown beside the real
      models. Nothing here goes on the map: it is a sheet of ideas to send to Kenney. Run by render.mjs, which serves tools/art
-     so /kits/ resolves. ?sheet=rail|other|ref picks the sheet, ?only=a,b the cells. -->
+     so /kits/ resolves. ?sheet=rail|other|ref picks the sheet, ?only=a,b the cells. This page is the source of ideas.png, the
+     one file with every idea on it. Opened straight from disk it cannot load the kits, so it shows ideas.png. -->
+<script>if (location.protocol === 'file:') document.write('<p style="font:14px Segoe UI,sans-serif;margin:8px">This page draws <b>ideas.png</b> (shown below) when <code>node tools/art/ideas/render.mjs</code> runs it. The sheet to send is ideas.png.</p><img src="ideas.png" style="max-width:100%">');</script>
 <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+if (location.protocol === 'file:') throw new Error('ideas.html draws only when render.mjs serves it');
 
 const q = new URLSearchParams(location.search), SHEET = q.get('sheet') || 'rail', ONLY = q.get('only') ? q.get('only').split(',') : null;
 const LH = 30, GAP = 8, SS = 2, HEAD = 46;
