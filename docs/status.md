@@ -70,7 +70,7 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 
 1. **Run the engine smoke test (#79)** in `docs/intent/engine-choice.md` on the test devices, including an RDP session to a server with no GPU. It decides between Godot and MonoGame.
 2. **Start the rewrite** with the P1 issues everything else depends on: the app skeleton (#80), the renderer switch (#81), reading every namespace (#82) and the city layout (#83). The order and the five open decisions are in `docs/intent/STATUS.md`.
-3. **Re-scope the older issues:** #55, #61, #10, #7, #74 and #75 are replaced in the rewrite by #86, #88, #90 and #96. #58, #62, #64 and #8 describe today's renderer. Decide which to close.
+3. **Re-scope the rest of the older issues:** #58, #62, #64 and #8 describe today's renderer. Decide which to close.
 
 **Waiting on the owner:**
 - **The smoke test results** on the test devices.
@@ -102,22 +102,16 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 | #95 | P3 | Rewrite: carry over what's kept | When the sample city appears. |
 | #96 | P3 | Rewrite: everything from Kenney | Replaces #74 and #75 for the rewrite. |
 | #97 | P4 | Retire the browser viewer, export script and site | Blocked until the rewrite catches up. |
-| #55 | P2 | Search: building first, then directions | All of it; small. |
 | #58 | P2 | Map: river and coast from water tiles | Drawn in code in #69. Renders of `root\wmi`, then close. |
-| #61 | P2 | Map: always-on traffic and congestion | All of it; the largest. The owner's call on base-class links. |
 | #62 | P2 | Map: the whole Industrial kit | Done in #69. A schema-only `root\wmi` render, then close. |
 | #64 | P2 | Art: the Kenney All-in-1 pack across the map | The optional kits ruled in or out. |
-| #74 | P3 | Map: replace what is still drawn in code with Kenney pieces | All of it; stays drawn for now by the owner's call. |
-| #75 | P3 | Rail: proper level crossings, signals and buffer stops | Stand-ins from other kits are on the map; real pieces, and gates that close, later. |
 | #6 | P3 | Desktop: packaging and signing | The signing choice and secrets. |
 | #8 | P3 | Map: rendering slow with hundreds of buildings | Performance phase. |
 | #9 | P3 | WMI provider host grows to 1 GiB (bug) | Performance phase: read the watcher's CSV. |
-| #10 | P3 | Live city from WMI events | Performance phase: the `WmiPrvSE` budget. |
 | #50 | P3 | Desktop: themed confirmation dialogs | All of it; the dialogs stay host-owned. |
 | #51 | P3 | Services desk: methods as buttons | All of it. |
 | #56 | P3 | Desktop: the app icon | All of it; the `.ico` already exists. |
 | #5 | P4 | Services desk | The owner's call on a test instance, at the REMOTEUI visit. |
-| #7 | P4 | City services | Performance only. |
 | #11 | P4 | ConfigMgr grouping reviewed by an expert | Needs an expert. |
 | #12 | P4 | ConfigMgr live on a large site | Needs a larger lab. |
 | #13 | P4 | Region terrain | Performance only. |
@@ -127,4 +121,4 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 | #24 | P4 | Housekeeping after the test rounds | The second test machine and the Mac. |
 | #53 | P4 | Services desk: hand-made request checks | A way into DevTools. |
 
-43 open. Closed since the move: #78 (relabel as 0.9.0), #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).
+37 open. Closed since the move: #78 (relabel as 0.9.0), #55, #61, #10, #7, #74 and #75 (replaced by rewrite issues #86, #88, #90 and #96), #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).
