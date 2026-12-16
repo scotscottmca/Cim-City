@@ -15,9 +15,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # A PR that changes only Markdown runs no tests: the test jobs are skipped, and GitHub counts a skipped job as a
-  # passed required check. The four docs build.py renders into the site (and the app's web\) still run everything,
-  # as does any .md under web/, tests/ or desktop/. If the file list can't be read, everything runs.
+  # A PR that changes only Markdown or Claude config (.claude/, .mcp.json, .gitignore: nothing the build or tests read)
+  # runs no tests: the test jobs are skipped, and GitHub counts a skipped job as a passed required check. The four docs
+  # build.py renders into the site (and the app's web\) still run everything, as does any .md under web/, tests/ or
+  # desktop/. If the file list can't be read, everything runs.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -35,9 +36,10 @@ jobs:
           if [ -z "$PR" ]; then echo test=true >> "$GITHUB_OUTPUT"; exit 0; fi
           files=$(gh pr diff "$PR" --name-only --repo "$GITHUB_REPOSITORY") || { echo "::warning::could not list the PR's files, so every test runs"; echo test=true >> "$GITHUB_OUTPUT"; exit 0; }
           echo "$files"
-          if echo "$files" | grep -qvE '\.md$' || echo "$files" | grep -qE '^(web|tests|desktop)/|^docs/(guide|privacy|terms|live-contract)\.md$'
+          files=$(echo "$files" | grep -vE '^\.claude/|^\.mcp\.json$|^\.gitignore$' || true)
+          if [ -n "$files" ] && { echo "$files" | grep -qvE '\.md$' || echo "$files" | grep -qE '^(web|tests|desktop)/|^docs/(guide|privacy|terms|live-contract)\.md$'; }
           then echo test=true >> "$GITHUB_OUTPUT"
-          else echo test=false >> "$GITHUB_OUTPUT"; echo 'Markdown only: no tests'
+          else echo test=false >> "$GITHUB_OUTPUT"; echo 'Markdown or Claude config only: no tests'
           fi
 
   windows:
