@@ -15,6 +15,7 @@ December 16:
 - **Drift report** (`2026-12-16_DRIFT_REPORT.md`): 45 findings comparing the code with the intent. Every finding is settled. Some were settled by amending the intent: the Services desk is allowed behind its safeguards, the browser viewer stays until the rewrite can do everything it does, the renderer is chosen from the graphics adapter the app actually gets, and the app writes only to `%LOCALAPPDATA%\CimCity`. Four were accepted as they are. The rest go to the rewrite.
 - **Where the code stands** (`docs/intent/STATUS.md`): each of the 66 statements rated done (18), partial (21), missing (12) or contradicted (15), with file references, the code no statement covers, and the five decisions the owner needs to make.
 - **Rewrite issues #78 to #97:** one issue per gap, drafted in `docs/intent/TICKETS-DRAFT.md`.
+- **Version 0.9.0** (#78): today's app is relabelled pre-1.0, because the engine rewrite will be v1 (statement 60). The csproj says `0.9.0`, and `v0.9.0` is released from the same commit as the old `v1.0.0`.
 - **The rewrite:** the owner decided to rebuild CimCity on a C# game engine, with 3D on a hardware graphics adapter and 2D without one. Today's app gets fixes only, and the drift report is the rewrite's checklist. `docs/intent/engine-choice.md` recommends Godot 4 with C#, with MonoGame as the runner-up, pending a smoke test on Windows.
 
 November 27 to 30:
@@ -68,9 +69,8 @@ The machine this is developed on is a ConfigMgr site server with the client inst
 The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`, statement 42). Today's app gets fixes only. New features go into the rewrite, using the drift report as its checklist.
 
 1. **Run the engine smoke test (#79)** in `docs/intent/engine-choice.md` on the test devices, including an RDP session to a server with no GPU. It decides between Godot and MonoGame.
-2. **Relabel the current app as pre-1.0 (#78):** the csproj's `1.0.0`, the `v1.0.0` tag and its GitHub release become `0.9.0`, because the rewrite will be v1 (statement 60).
-3. **Start the rewrite** with the P1 issues everything else depends on: the app skeleton (#80), the renderer switch (#81), reading every namespace (#82) and the city layout (#83). The order and the five open decisions are in `docs/intent/STATUS.md`.
-4. **Re-scope the older issues:** #55, #61, #10, #7, #74 and #75 are replaced in the rewrite by #86, #88, #90 and #96. #58, #62, #64 and #8 describe today's renderer. Decide which to close.
+2. **Start the rewrite** with the P1 issues everything else depends on: the app skeleton (#80), the renderer switch (#81), reading every namespace (#82) and the city layout (#83). The order and the five open decisions are in `docs/intent/STATUS.md`.
+3. **Re-scope the older issues:** #55, #61, #10, #7, #74 and #75 are replaced in the rewrite by #86, #88, #90 and #96. #58, #62, #64 and #8 describe today's renderer. Decide which to close.
 
 **Waiting on the owner:**
 - **The smoke test results** on the test devices.

@@ -46,7 +46,7 @@ The token goes in the `X-CimCity-Key` header, never in the URL. Namespace names 
   "format": "cimcity/1",
   "contract": 1,
   "capabilities": ["counts", "count-route", "events", "activity", "instance", "paging", "filter", "invoke", "traffic"],
-  "hostVersion": "1.0.0+abc1234",
+  "hostVersion": "0.9.0+abc1234",
   "psVersion": "5.1.26100.1",
   "machine": "MYPC",
   "timeoutSec": 5,
