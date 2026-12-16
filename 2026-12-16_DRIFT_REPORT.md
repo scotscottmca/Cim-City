@@ -11,7 +11,7 @@ Line numbers for `web/index.html` and `desktop/CimCity.Desktop/Program.cs` were 
 ## INTENT.md
 
 *   **[High] Unexplained deviation**: The Services desk calls CIM methods on the device, including ConfigMgr client and collection actions.
-    *   Design: docs/intent/INTENT.md:87 (48): it never changes the device. No WMI method calls, no exceptions.
+    *   Design: docs/intent/INTENT.md:87-94 (48): it never changes the device. No WMI method calls, no exceptions.
     *   Code: `POST /api/invoke` reaches `session.InvokeMethod` (desktop/CimCity.Desktop/Program.cs:1277-1370, call at 1356). The unlock and confirm dialogs are at Program.cs:714-719, and the allowed ConfigMgr actions at Program.cs:288-296. The desk UI is web/index.html:4367-4430, with "Send a client notification" at index.html:4405. Older records, overruled: issues #5 and #16 (both open) and commit d762926.
     *   Priority: The one "never, no exceptions" rule in the intent is broken by a shipped feature that can stop services.
     *   Proposed action: Code change
@@ -221,35 +221,35 @@ Line numbers for `web/index.html` and `desktop/CimCity.Desktop/Program.cs` were 
     *   Settled: 16 December 2026. The owner sent this to the engine rewrite (statement 42). It stays open until the rewrite lands.
 
 *   **[Medium] Unexplained deviation**: Large amounts of art are drawn in code beyond what issue #74 lists: a full building facade kit, the construction yard, and every building in the Zoning view and before sprites load.
-    *   Design: docs/intent/INTENT.md:88 (49): everything on the map comes from Kenney; code-drawn art only when no Kenney model exists.
+    *   Design: docs/intent/INTENT.md:95 (49): everything on the map comes from Kenney; code-drawn art only when no Kenney model exists.
     *   Code: `kit()` and `FACADE` (web/index.html:2577-2632) are drawn through index.html:2959-2975. `yardFence` is at index.html:2636, and the yard's cabins, containers and trucks at 2862-2879. The page fetches sheets only over http(s) (index.html:2491).
     *   Priority: A large body of drawn art has no owner go-ahead on record, which CLAUDE.md requires.
     *   Proposed action: Code change
     *   Settled: 16 December 2026. The owner sent this to the engine rewrite (statement 42). It stays open until the rewrite lands.
 
 *   **[Medium] Missing implementation**: The resource budget isn't measured.
-    *   Design: docs/intent/INTENT.md:90-97 (51): CPU targets and ceilings for collection, in view and in the background, and memory of 1 GB target and 2 GB ceiling.
+    *   Design: docs/intent/INTENT.md:97-104 (51): CPU targets and ceilings for collection, in view and in the background, and memory of 1 GB target and 2 GB ceiling.
     *   Code: tests/perf.py measures frame cost and renderer memory against its own targets (300 MB, 31 ms; docs/map-context.md:115-118). Nothing measures CPU percentages or the warn/fail split. docs/status.md:9 defers device testing. Issue #9 (open) reports `WmiPrvSE` growing to 1 GiB.
     *   Priority: There's no gate, and #9 shows a real risk.
     *   Proposed action: Code change
     *   Settled: 16 December 2026. The owner sent this to the engine rewrite (statement 42). It stays open until the rewrite lands.
 
 *   **[Medium] Unexplained deviation**: The host never tells WebView2 it is minimised, so whether drawing stops depends on the page seeing `document.hidden`.
-    *   Design: docs/intent/INTENT.md:99 (52): when minimised or in the background, it stops drawing.
+    *   Design: docs/intent/INTENT.md:106 (52): when minimised or in the background, it stops drawing.
     *   Code: the page pauses work on `document.hidden` (web/index.html:4198, 4248, 4564, 4642, 5343). Searching `IsVisible|TrySuspendAsync|Minimized|Resize` in Program.cs found no handling.
     *   Priority: The background CPU budget depends on it, and it's unverified on Windows.
     *   Proposed action: Code change
     *   Settled: 16 December 2026. The owner sent this to the engine rewrite (statement 42). It stays open until the rewrite lands.
 
 *   **[Medium] Missing implementation**: There's no usage ping, first-run notice or setting to turn it off.
-    *   Design: docs/intent/INTENT.md:107-109 (57-59): an opt-out anonymous ping with exactly app version, Windows version, renderer and install ID, which fails silently.
+    *   Design: docs/intent/INTENT.md:114-116 (57-59): an opt-out anonymous ping with exactly app version, Windows version, renderer and install ID, which fails silently.
     *   Code: searching `telemetry|install ?id|analytics|beacon|HttpClient|WebRequest` across .cs, .html, .js, .ps1 and .py found nothing. The Settings dialog has no switch (web/index.html:3705-3745). docs/privacy.md says it "uses no analytics".
     *   Priority: It's a v1 requirement, and the privacy and terms pages must change with it.
     *   Proposed action: Code change
     *   Settled: 16 December 2026. The owner sent this to the engine rewrite (statement 42). It stays open until the rewrite lands.
 
 *   **[Medium] Unexplained deviation**: Version 1.0.0 is released while many statements are unmet.
-    *   Design: docs/intent/INTENT.md:113 (60): v1 is done when every statement is true.
+    *   Design: docs/intent/INTENT.md:120 (60): v1 is done when every statement is true.
     *   Code: `<Version>1.0.0</Version>` in desktop/CimCity.Desktop/CimCity.Desktop.csproj. Tag `v1.0.0` is the latest GitHub release, built by .github/workflows/desktop.yml:8, 85.
     *   Priority: The version number claims a completeness the intent doesn't grant.
     *   Proposed action: Code change
@@ -285,7 +285,7 @@ Line numbers for `web/index.html` and `desktop/CimCity.Desktop/Program.cs` were 
     *   Settled: 16 December 2026. The owner sent this to the engine rewrite (statement 42). It stays open until the rewrite lands.
 
 *   **[Low] Intentional deviation**: Roads, river, sea and shore, bridges, lamps, hills, squares, the crane, masts and flags, and far-zoom stand-ins are drawn in code.
-    *   Design: docs/intent/INTENT.md:88 (49): code-drawn art only when no Kenney model exists.
+    *   Design: docs/intent/INTENT.md:95 (49): code-drawn art only when no Kenney model exists.
     *   Code: for example, `crown` draws masts and flags (web/index.html:2566-2573); lamps (DESIGN.md:369).
     *   Record: issue #74 (open): "the owner has agreed they stay for now". Also #58, #64, #75.
     *   Priority: A tracked backlog with the owner's agreement.
@@ -301,14 +301,14 @@ Line numbers for `web/index.html` and `desktop/CimCity.Desktop/Program.cs` were 
     *   Settled: 16 December 2026. The owner accepted this deviation as recorded.
 
 *   **[Low] Missing implementation**: Traffic is still a polled performance snapshot rather than driven by events.
-    *   Design: docs/intent/INTENT.md:100 (53): use WMI event subscriptions where possible.
+    *   Design: docs/intent/INTENT.md:107 (53): use WMI event subscriptions where possible.
     *   Code: traffic polls every 2 s (web/index.html:4561). The poll rates are within the limits in statement 53. Issue #10 (open) tracks the move to events.
     *   Priority: Within budget; tracked.
     *   Proposed action: Code change
     *   Settled: 16 December 2026. The owner sent this to the engine rewrite (statement 42). It stays open until the rewrite lands.
 
 *   **[Low] Intentional deviation**: The app writes to `%LOCALAPPDATA%\CimCity` and needs the WebView2 Runtime installed.
-    *   Design: docs/intent/INTENT.md:101 (54): no installer, service, driver or registry changes; runs portably from a folder.
+    *   Design: docs/intent/INTENT.md:108 (54): no installer, service, driver or registry changes; runs portably from a folder.
     *   Code: the WebView2 profile goes to `%LOCALAPPDATA%\CimCity\WebView2` (Program.cs:690). `invoke.log` is written at Program.cs:888. The runtime check is at Program.cs:773-778.
     *   Record: the comment at Program.cs:689; issue #6.
     *   Priority: Servers without the runtime need an install first, which matters for the RDP case.
@@ -316,7 +316,7 @@ Line numbers for `web/index.html` and `desktop/CimCity.Desktop/Program.cs` were 
     *   Settled: 16 December 2026. Statement 54 was amended to allow a per-user data folder, `%LOCALAPPDATA%\CimCity`, as the only place the app writes. The WebView2 Runtime dependency goes away with the engine rewrite (statement 42).
 
 *   **[Low] Intentional deviation**: Connecting to remote machines (City Gate, WinRM then DCOM) is built.
-    *   Design: docs/intent/INTENT.md:103 (56): remote connections are out of scope for now, planned for later.
+    *   Design: docs/intent/INTENT.md:110 (56): remote connections are out of scope for now, planned for later.
     *   Code: `Connect` (Program.cs:937-967, dialogs at 722-756), with UI at web/index.html:3798-3820.
     *   Record: issue #4 (closed, done); commit 9db595d.
     *   Priority: It's extra scope, read-only, and doesn't rule out the later plan.
