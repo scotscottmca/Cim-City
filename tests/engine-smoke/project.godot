@@ -8,9 +8,10 @@ run/main_scene="res://Main.tscn"
 config/features=PackedStringArray("4.8", "C#", "Forward Plus")
 run/max_fps=30
 run/low_processor_mode=true
+; user:// can only be %APPDATA%\<name> (Godot turns ".." into "-"). The app writes its own files to
+; %LOCALAPPDATA%\CimCity with .NET; this checks whether Godot still creates %APPDATA%\CimCity with the shader cache off.
 config/use_custom_user_dir=true
-; user:// is %APPDATA%\<name>; this puts it in %LOCALAPPDATA%\CimCity (statement 54).
-config/custom_user_dir_name="../Local/CimCity/godot"
+config/custom_user_dir_name="CimCity"
 
 [debug]
 
@@ -30,3 +31,4 @@ project/assembly_name="CimCitySmoke"
 renderer/rendering_method="forward_plus"
 rendering_device/fallback_to_opengl3=true
 gl_compatibility/fallback_to_angle=true
+shader_compiler/shader_cache/enabled=false

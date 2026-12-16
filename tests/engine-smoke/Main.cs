@@ -6,6 +6,8 @@
 //
 // User arguments come after "--":  CimCitySmoke.exe -- --view 60 --min 60 [--force-2d | --force-3d] [--kits <dir>]
 //   --fps N      frame cap (default 30)     --still     nothing moves, to measure the idle floor
+//   --cache      draw the buildings once into a texture; per frame only that and the cars (2D)
+//   --half       render the 2D scene at half resolution and scale it up
 //   --no-pause   keep Godot's default when minimised instead of stopping the render loop (statement 52)
 using Godot;
 using Microsoft.Management.Infrastructure;
@@ -131,17 +133,36 @@ public partial class Main : Node
         var (vtex, vframes) = Sheet("veh-day");
         _art = $"sheets city-core-day ({bframes.Count} frames), veh-day ({vframes.Count} frames)";
         var rng = new Random(79);
-        // 20 x 10 buildings, 50 cars on the streets between the rows.
+        bool cache = Has("--cache"), half = Has("--half");
+        if (half)
+        {
+            GetWindow().ContentScaleMode = Window.ContentScaleModeEnum.Viewport;
+            GetWindow().ContentScaleSize = new Vector2I(640, 360);
+        }
+        // 20 x 10 buildings, 50 cars on the streets between the rows. With --cache the buildings are drawn once into a
+        // SubViewport and shown as one texture, so a frame is one big quad plus the cars.
+        Node2D layer = root;
+        var offset = new Vector2(80, 100);
+        if (cache)
+        {
+            var vp = new SubViewport { Size = new Vector2I(2100, 1250), TransparentBg = true, RenderTargetUpdateMode = SubViewport.UpdateMode.Once };
+            root.AddChild(vp);
+            layer = new Node2D { Position = offset };
+            vp.AddChild(layer);
+            root.AddChild(new Sprite2D { Texture = vp.GetTexture(), Centered = false, Position = -offset });
+        }
         for (int y = 0; y < 10; y++)
             for (int x = 0; x < 20; x++)
-                root.AddChild(new Sprite2D { Texture = new AtlasTexture { Atlas = btex, Region = bframes[rng.Next(bframes.Count)] }, Position = new Vector2(x * 96, y * 110) });
+                layer.AddChild(new Sprite2D { Texture = new AtlasTexture { Atlas = btex, Region = bframes[rng.Next(bframes.Count)] }, Position = new Vector2(x * 96, y * 110) });
         for (int i = 0; i < 50; i++)
         {
             var s = new Sprite2D { Texture = new AtlasTexture { Atlas = vtex, Region = vframes[rng.Next(vframes.Count)] }, Position = new Vector2(rng.Next(0, 1900), (i % 10) * 110 + 55) };
             root.AddChild(s);
             _cars2d.Add((s, 40 + rng.Next(80), -60, 1960));
         }
-        root.AddChild(new Camera2D { Position = new Vector2(912, 495), Zoom = new Vector2(0.62f, 0.62f) });
+        float z = half ? 0.31f : 0.62f;
+        root.AddChild(new Camera2D { Position = new Vector2(912, 495), Zoom = new Vector2(z, z) });
+        _art += $" cache={cache} half={half}";
     }
 
     void Build3D()
@@ -282,9 +303,9 @@ public partial class Main : Node
             DisplayServer.WindowSetMode(DisplayServer.WindowMode.Minimized);
             if (!Has("--no-pause"))
             {
-                // What the real app would do for statement 52: stop drawing, and wake the loop ten times a second at most.
+                // What the real app would do for statement 52: stop drawing, and wake the loop four times a second at most.
                 RenderingServer.RenderLoopEnabled = false;
-                OS.LowProcessorUsageModeSleepUsec = 100000;
+                OS.LowProcessorUsageModeSleepUsec = 250000;
             }
             Log($"minimised at t={_t:F1}s mode={DisplayServer.WindowGetMode()}");
         }

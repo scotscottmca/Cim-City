@@ -78,13 +78,15 @@ jobs:
         continue-on-error: true
         run: |
           # The editor wrote its own data during export; clear it so what's left afterwards is the app's.
-          Remove-Item (Join-Path $env:APPDATA 'Godot'), (Join-Path $env:LOCALAPPDATA 'Godot') -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item (Join-Path $env:APPDATA 'Godot'), (Join-Path $env:LOCALAPPDATA 'Godot'), (Join-Path $env:APPDATA 'CimCity') -Recurse -Force -ErrorAction SilentlyContinue
           $runs = @(
-            @('--view', '20', '--min', '15'),
-            @('--view', '20', '--min', '5', '--fps', '15'),
-            @('--view', '20', '--min', '5', '--still'),
-            @('--view', '20', '--min', '15', '--no-pause'),
-            @('--view', '20', '--min', '5', '--force-3d')
+            @('--view', '25', '--min', '20'),
+            @('--view', '25', '--min', '5', '--cache'),
+            @('--view', '25', '--min', '5', '--half'),
+            @('--view', '25', '--min', '5', '--cache', '--half'),
+            @('--view', '25', '--min', '5', '--cache', '--fps', '15'),
+            @('--view', '25', '--min', '5', '--still'),
+            @('--view', '25', '--min', '5', '--force-3d')
           )
           foreach ($r in $runs) {
             "=== run: $($r -join ' ')"
@@ -99,6 +101,7 @@ jobs:
           New-Item -ItemType Directory -Force runner-logs | Out-Null
           Copy-Item "$d/smoke/*" runner-logs
           Get-Content "$d/smoke/*.log" | Select-String 'SUMMARY|method=|relaunch|minimised at|error|failed'
+          "=== APPDATA\\CimCity exists: $(Test-Path (Join-Path $env:APPDATA 'CimCity'))  APPDATA\\Godot exists: $(Test-Path (Join-Path $env:APPDATA 'Godot'))"
           "=== written under the profile by the app:"
           foreach ($root in $env:APPDATA, $env:LOCALAPPDATA) {
             Get-ChildItem $root -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt (Get-Date).AddMinutes(-8) -and $_.FullName -notmatch '\\(Temp|NuGet|Microsoft|Packages)\\' } | ForEach-Object FullName | Select-Object -First 60
