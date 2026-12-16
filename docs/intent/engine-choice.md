@@ -152,6 +152,36 @@ Measure CPU with `typeperf "\Process(CimCitySmoke)\% Processor Time" -si 1 -sc 1
 - Run B's CPU is over the ceiling: try 20 fps and a lower window resolution first. If it's still over, the 2D path is too heavy on WARP in any engine, and statement 51 needs revisiting for the server case rather than the engine.
 - The MMI export fails in Godot: check `data_*` for the `Runtime.Win` assets, then copy them in with an MSBuild target. This doesn't change the engine choice.
 
+## Smoke test results so far
+
+The test app is in `tests/engine-smoke` (Godot 4.8 stable, .NET 10, `Microsoft.Management.Infrastructure` 3.0.0), on branch `Scott/engine-smoke-79`. The Engine smoke workflow exports it on a GitHub Windows runner and also runs it there. The runner has no GPU, so it's a first look at the WARP path. It isn't run B: there's no RDP, the runner has 2 cores, and its CPU is a cloud VM's, so the CPU figures are indicative only. The device runs A to E are still to do. The steps are in `docs/intent/smoke-rounds.md`.
+
+Evidence: [Engine smoke run 49915050577](https://github.com/scotscottmca/Cim-City/actions/runs/49915050577) (first working export), [49915935610](https://github.com/scotscottmca/Cim-City/actions/runs/49915935610) and [49917316099](https://github.com/scotscottmca/Cim-City/actions/runs/49917316099) (option comparison). Logs and screenshots are in each run's `runner-logs` artifact.
+
+What the runner showed (Windows Server, Microsoft Basic Render Driver):
+
+- The fallback works, but not the way the docs suggest. Forward+ didn't fall back by itself: it came up on Direct3D 12 on WARP (`driver=d3d12 adapter="Microsoft Basic Render Driver"`). The app saw the software adapter and relaunched itself with `--rendering-method gl_compatibility --rendering-driver opengl3_angle`, and Compatibility then ran over ANGLE on Direct3D 11 on WARP. The 2D city drew correctly, as checked from the in-app screenshot. So the self-relaunch in the recommendation is needed, not optional.
+- Forced 3D (Forward+ on D3D12 WARP) also works on the runner, at about 22 fps for 200 billboards and 50 cars. It's usable as an override, not as a default.
+- WMI works from the exported app. The `Win32_Process` query took 0.2 to 1 s, and the `__InstanceCreationEvent` subscription caught the test `ping.exe`. The .NET runtime and the MMI runtime assets are bundled in the `data_CimCitySmoke_windows_x86_64` folder. There's no installer, and nothing had to be installed on the runner.
+- Godot's C# export needs a `.sln` next to the project, or it quietly exports the exe without the C# part. The workflow now fails if `data_*` is missing.
+- CPU, 2D on WARP at 30 fps, as a 4-core share (statement 51 target 10%, ceiling 20%):
+
+  | Option | In view | Minimised |
+  |---|---|---|
+  | Every sprite drawn every frame | 28 to 39% | 37% without the pause below |
+  | Buildings drawn once into a cached texture (`--cache`) | 13.5% | |
+  | Half resolution only (`--half`) | 11.9% | |
+  | Cached and half resolution | 6.8% | 1.0% |
+  | Cached at 15 fps | 6.9% | |
+  | Forced 3D | 47% | |
+
+- Godot keeps drawing when minimised by default. Setting `RenderingServer.RenderLoopEnabled = false` and a long low-processor sleep on minimise brings it to about 1%. Statement 52 is app code, not an engine default.
+- Low-processor mode didn't skip frames even with nothing moving (`--still`: same CPU as moving). The idle floor in view isn't free. Not chased further, since traffic always moves.
+- Memory: 2D about 250 MB working set, forced 3D about 430 MB. Both are well inside 1 GB.
+- Files: Godot always creates its `user://` folder under `%APPDATA%`, and the project setting can't move it to `%LOCALAPPDATA%` (it turns `..` into `-`). With the shader cache off, `%APPDATA%\CimCity` is the only thing it leaves, and it's empty. That conflicts with amended statement 54, which allows writes only under `%LOCALAPPDATA%\CimCity`, so either the statement or the app has to give. The devices' step 6 will confirm.
+
+Early reading: nothing on the runner triggers the switch to MonoGame. The 2D path fits statement 51 only with a cached static layer and a lower render resolution on WARP. That's a design constraint for the rewrite whichever engine it uses.
+
 ## What this decision doesn't settle
 
 - Whether the 2D city is drawn from Kenney 2D kits or from 3D models baked top-down (statement 46 allows both). `tools/art/bake.mjs` already does the second.
