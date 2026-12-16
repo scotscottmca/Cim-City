@@ -13,6 +13,8 @@ description: "Where CimCity stands as of December 16, 2026: what's shipped, what
 December 16:
 - **What CimCity was meant to be** (`docs/intent/INTENT.md`): 66 numbered statements from an interview with the owner, each one checkable against the code.
 - **Drift report** (`2026-12-16_DRIFT_REPORT.md`): 45 findings comparing the code with the intent. Every finding is settled. Some were settled by amending the intent: the Services desk is allowed behind its safeguards, the browser viewer stays until the rewrite can do everything it does, the renderer is chosen from the graphics adapter the app actually gets, and the app writes only to `%LOCALAPPDATA%\CimCity`. Four were accepted as they are. The rest go to the rewrite.
+- **Where the code stands** (`docs/intent/STATUS.md`): each of the 66 statements rated done (18), partial (21), missing (12) or contradicted (15), with file references, the code no statement covers, and the five decisions the owner needs to make.
+- **Rewrite issues #78 to #97:** one issue per gap, drafted in `docs/intent/TICKETS-DRAFT.md`.
 - **The rewrite:** the owner decided to rebuild CimCity on a C# game engine, with 3D on a hardware graphics adapter and 2D without one. Today's app gets fixes only, and the drift report is the rewrite's checklist. `docs/intent/engine-choice.md` recommends Godot 4 with C#, with MonoGame as the runner-up, pending a smoke test on Windows.
 
 November 27 to 30:
@@ -65,10 +67,10 @@ The machine this is developed on is a ConfigMgr site server with the client inst
 
 The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`, statement 42). Today's app gets fixes only. New features go into the rewrite, using the drift report as its checklist.
 
-1. **Run the engine smoke test** in `docs/intent/engine-choice.md` on the test devices, including an RDP session to a server with no GPU. It decides between Godot and MonoGame.
-2. **Relabel the current app as pre-1.0:** the csproj's `1.0.0`, the `v1.0.0` tag and its GitHub release become `0.9.0`, because the rewrite will be v1 (statement 60).
-3. **Plan the rewrite** from the drift report's findings marked for the rewrite, starting with what everything else depends on: reading every namespace (statements 7 and 17), districts by subject (9), and the renderer switch (45 to 47).
-4. **Re-scope the open issues:** most map and navigation issues (#55, #58, #61, #62, #64, #74, #75, #8) describe today's renderer. Decide which are carried into the rewrite and which are closed.
+1. **Run the engine smoke test (#79)** in `docs/intent/engine-choice.md` on the test devices, including an RDP session to a server with no GPU. It decides between Godot and MonoGame.
+2. **Relabel the current app as pre-1.0 (#78):** the csproj's `1.0.0`, the `v1.0.0` tag and its GitHub release become `0.9.0`, because the rewrite will be v1 (statement 60).
+3. **Start the rewrite** with the P1 issues everything else depends on: the app skeleton (#80), the renderer switch (#81), reading every namespace (#82) and the city layout (#83). The order and the five open decisions are in `docs/intent/STATUS.md`.
+4. **Re-scope the older issues:** #55, #61, #10, #7, #74 and #75 are replaced in the rewrite by #86, #88, #90 and #96. #58, #62, #64 and #8 describe today's renderer. Decide which to close.
 
 **Waiting on the owner:**
 - **The smoke test results** on the test devices.
@@ -81,6 +83,26 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 
 | # | Priority | Issue | Left |
 |---|---|---|---|
+| #79 | P1 | Engine smoke test on the test devices | All of it; blocks the rewrite. |
+| #80 | P1 | Rewrite: app skeleton, portable and unelevated | Waits on #79. |
+| #81 | P1 | Rewrite: choose 3D or 2D from the graphics adapter | Waits on #79. |
+| #82 | P1 | Rewrite: read every namespace, fence what can't be read | Waits on #79. |
+| #83 | P1 | Rewrite: city layout | Waits on #79 and the seed-key decision. |
+| #78 | P2 | Relabel the current app as 0.9.0 | All of it; small. |
+| #84 | P2 | Rewrite: buildings, size and names | Waits on #83 and the size-band decision. |
+| #85 | P2 | Rewrite: building interiors and read-only queries | Waits on #80. |
+| #86 | P2 | Rewrite: search, go direct, and the taxi tour | Replaces #55. |
+| #87 | P2 | Rewrite: transit layers | What counts as connected namespaces. |
+| #88 | P2 | Rewrite: real traffic | Replaces #61 and #10. |
+| #90 | P2 | Rewrite: emergency services and garbage | Replaces #7. |
+| #92 | P2 | Rewrite: resource budget and background pause | Related to #8 and #9. |
+| #89 | P3 | Rewrite: construction for everything new | Waits on #83. |
+| #91 | P3 | Rewrite: save and load a city | Waits on #83. |
+| #93 | P3 | Rewrite: relaunch as admin | Waits on #82. |
+| #94 | P3 | Rewrite: usage ping | Where it goes and who runs it. |
+| #95 | P3 | Rewrite: carry over what's kept | When the sample city appears. |
+| #96 | P3 | Rewrite: everything from Kenney | Replaces #74 and #75 for the rewrite. |
+| #97 | P4 | Retire the browser viewer, export script and site | Blocked until the rewrite catches up. |
 | #55 | P2 | Search: building first, then directions | All of it; small. |
 | #58 | P2 | Map: river and coast from water tiles | Drawn in code in #69. Renders of `root\wmi`, then close. |
 | #61 | P2 | Map: always-on traffic and congestion | All of it; the largest. The owner's call on base-class links. |
@@ -106,4 +128,4 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 | #24 | P4 | Housekeeping after the test rounds | The second test machine and the Mac. |
 | #53 | P4 | Services desk: hand-made request checks | A way into DevTools. |
 
-24 open. Closed since the move: #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).
+44 open. Closed since the move: #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).
