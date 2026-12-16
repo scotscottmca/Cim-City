@@ -15,7 +15,7 @@ December 16:
 - **Drift report** (`2026-12-16_DRIFT_REPORT.md`): 45 findings comparing the code with the intent. Every finding is settled. Some were settled by amending the intent: the Services desk is allowed behind its safeguards, the browser viewer stays until the rewrite can do everything it does, the renderer is chosen from the graphics adapter the app actually gets, and the app writes only to `%LOCALAPPDATA%\CimCity`. Four were accepted as they are. The rest go to the rewrite.
 - **Where the code stands** (`docs/intent/STATUS.md`): each of the 66 statements rated done (18), partial (21), missing (12) or contradicted (15), with file references, the code no statement covers, and the five decisions the owner needs to make.
 - **Rewrite issues #78 to #97:** one issue per gap, drafted in `docs/intent/TICKETS-DRAFT.md`.
-- **Version 0.9.0** (#78): today's app is relabelled pre-1.0, because the engine rewrite will be v1 (statement 60). The csproj says `0.9.0`, and `v0.9.0` is released from the same commit as the old `v1.0.0`.
+- **Version 0.9.0** (#78): today's app is relabelled pre-1.0, because the engine rewrite will be v1 (statement 60). The csproj says `0.9.0`, `v0.9.0` is released from the same commit as the old `v1.0.0`, and the `v1.0.0` tag and release are deleted.
 - **The rewrite:** the owner decided to rebuild CimCity on a C# game engine, with 3D on a hardware graphics adapter and 2D without one. Today's app gets fixes only, and the drift report is the rewrite's checklist. `docs/intent/engine-choice.md` recommends Godot 4 with C#, with MonoGame as the runner-up, pending a smoke test on Windows.
 
 November 27 to 30:
@@ -88,7 +88,6 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 | #81 | P1 | Rewrite: choose 3D or 2D from the graphics adapter | Waits on #79. |
 | #82 | P1 | Rewrite: read every namespace, fence what can't be read | Waits on #79. |
 | #83 | P1 | Rewrite: city layout | Waits on #79 and the seed-key decision. |
-| #78 | P2 | Relabel the current app as 0.9.0 | All of it; small. |
 | #84 | P2 | Rewrite: buildings, size and names | Waits on #83 and the size-band decision. |
 | #85 | P2 | Rewrite: building interiors and read-only queries | Waits on #80. |
 | #86 | P2 | Rewrite: search, go direct, and the taxi tour | Replaces #55. |
@@ -128,4 +127,4 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 | #24 | P4 | Housekeeping after the test rounds | The second test machine and the Mac. |
 | #53 | P4 | Services desk: hand-made request checks | A way into DevTools. |
 
-44 open. Closed since the move: #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).
+43 open. Closed since the move: #78 (relabel as 0.9.0), #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).
