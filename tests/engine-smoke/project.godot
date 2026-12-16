@@ -1,0 +1,29 @@
+; Throwaway engine smoke test for issue #79. Not the rewrite: see README.md.
+config_version=5
+
+[application]
+
+config/name="CimCitySmoke"
+run/main_scene="res://Main.tscn"
+config/features=PackedStringArray("4.8", "C#", "Forward Plus")
+run/max_fps=30
+run/low_processor_mode=true
+
+[debug]
+
+file_logging/enable_file_logging.pc=false
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+
+[dotnet]
+
+project/assembly_name="CimCitySmoke"
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
+rendering_device/fallback_to_opengl3=true
+gl_compatibility/fallback_to_angle=true

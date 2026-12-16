@@ -1,0 +1,26 @@
+# CIM City engine smoke test (issue #79)
+
+A throwaway Godot 4.8 C# app that checks the claims in `docs/intent/engine-choice.md` on real Windows machines. It is not the rewrite and nothing here ships.
+
+What it does:
+
+1. Logs which renderer, rendering driver and graphics adapter Godot came up on.
+2. Picks the scene from the adapter alone. A software adapter (Microsoft Basic Render Driver, WARP) gets the 2D scene in the Compatibility renderer, relaunching itself into it if Forward+ came up first. Anything else gets the 3D scene.
+3. Reads WMI with `Microsoft.Management.Infrastructure`: one `Win32_Process` query and a process-creation event subscription (it starts a hidden `ping.exe` for the subscription to see).
+4. Draws about 200 Kenney buildings and 50 moving Kenney vehicles. The 2D scene uses the baked sheets from `web/brand/art`. The 3D scene loads the kits' GLB files at runtime if a `kits` folder sits beside the exe (or `--kits <dir>`), otherwise it shows the same baked sheets as billboards.
+5. Measures its own CPU and memory, in view for `--view` seconds, then minimises itself for `--min` seconds, writes a `SUMMARY` and quits.
+
+Everything is written to `%LOCALAPPDATA%\CimCity\smoke\` (a log per process and a screenshot taken at 10 seconds).
+
+## Running it
+
+Get the build from the Engine smoke workflow, then run it from any folder as a standard user:
+
+```
+gh run download <run-id> -R scotscottmca/Cim-City -n CimCitySmoke -D C:\CimCitySmoke
+C:\CimCitySmoke\CimCitySmoke.exe -- --view 60 --min 60
+C:\CimCitySmoke\CimCitySmoke.exe -- --view 60 --min 60 --force-2d
+C:\CimCitySmoke\CimCitySmoke.exe -- --view 60 --min 60 --force-3d
+```
+
+Arguments for the app go after `--`.

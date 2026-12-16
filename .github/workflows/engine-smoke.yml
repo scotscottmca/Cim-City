@@ -1,0 +1,93 @@
+name: Engine smoke
+
+# Issue #79: exports the throwaway Godot smoke test (tests/engine-smoke) for Windows x64 and uploads it as the
+# CimCitySmoke artifact for the test devices. The runner has no GPU, so it also runs the export once on WARP and
+# uploads that log as a first data point (not a substitute for the RDP run).
+on:
+  push:
+    paths: ['tests/engine-smoke/**', '.github/workflows/engine-smoke.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      GODOT: '4.8-stable'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+
+      - name: Get Godot .NET and its export templates (checked against SHA512-SUMS.txt)
+        run: |
+          $base = "https://github.com/godotengine/godot/releases/download/$env:GODOT"
+          $ed = "Godot_v$($env:GODOT)_mono_win64.zip"; $tp = "Godot_v$($env:GODOT)_mono_export_templates.tpz"
+          New-Item -ItemType Directory -Force godot | Out-Null
+          foreach ($f in 'SHA512-SUMS.txt', $ed, $tp) { Invoke-WebRequest "$base/$f" -OutFile "godot/$f" }
+          $sums = Get-Content godot/SHA512-SUMS.txt
+          foreach ($f in $ed, $tp) {
+            $want = ($sums | Where-Object { $_ -match [regex]::Escape($f) + '$' }) -split '\s+' | Select-Object -First 1
+            $got = (Get-FileHash "godot/$f" -Algorithm SHA512).Hash.ToLower()
+            if (-not $want -or $want -ne $got) { throw "checksum mismatch for $f" }
+          }
+          Expand-Archive "godot/$ed" godot -Force
+          $tdir = Join-Path $env:APPDATA "Godot/export_templates/$($env:GODOT -replace '-','.').mono"
+          Copy-Item "godot/$tp" godot/templates.zip
+          Expand-Archive godot/templates.zip godot/tpl -Force
+          New-Item -ItemType Directory -Force $tdir | Out-Null
+          Copy-Item godot/tpl/templates/* $tdir -Recurse -Force
+          $exe = Get-ChildItem godot -Recurse -Filter "*_console.exe" | Select-Object -First 1
+          "GODOT_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
+          Get-ChildItem $tdir | Select-Object -First 20 | Format-Table Name, Length
+
+      - name: Build, import and export
+        run: |
+          dotnet build tests/engine-smoke/CimCitySmoke.csproj -c ExportRelease
+          if ($LASTEXITCODE) { throw "dotnet build failed" }
+          & $env:GODOT_EXE --headless --path tests/engine-smoke --import
+          $out = Join-Path $PWD 'build/smoke/CimCitySmoke.exe'
+          New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null
+          & $env:GODOT_EXE --headless --path tests/engine-smoke --export-release "Windows Desktop" $out
+          if (-not (Test-Path $out)) { throw "export produced no exe" }
+          New-Item -ItemType Directory -Force build/smoke/art | Out-Null
+          Copy-Item web/brand/art/art.json, web/brand/art/city-core-day.png, web/brand/art/veh-day.png build/smoke/art
+          Copy-Item tests/engine-smoke/README.md build/smoke
+          Get-ChildItem build/smoke -Recurse | Measure-Object Length -Sum | ForEach-Object { "files=$($_.Count) bytes=$($_.Sum)" }
+          Get-ChildItem build/smoke | Format-Table Name, Length
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: CimCitySmoke
+          path: build/smoke
+          if-no-files-found: error
+
+      - name: Run once on the runner (no GPU, WARP)
+        continue-on-error: true
+        run: |
+          Start-Process build/smoke/CimCitySmoke.exe -ArgumentList '--', '--view', '25', '--min', '15' | Out-Null
+          # A relaunch into Compatibility runs as a second process, so wait for every copy to end.
+          $end = (Get-Date).AddSeconds(150)
+          Start-Sleep 5
+          while ((Get-Process CimCitySmoke -ErrorAction SilentlyContinue) -and (Get-Date) -lt $end) { Start-Sleep 2 }
+          Get-Process CimCitySmoke -ErrorAction SilentlyContinue | ForEach-Object { "still running, killed: $($_.Id)"; $_ | Stop-Process -Force }
+          $d = Join-Path $env:LOCALAPPDATA 'CimCity/smoke'
+          New-Item -ItemType Directory -Force runner-logs | Out-Null
+          if (Test-Path $d) { Copy-Item "$d/*" runner-logs; Get-Content "$d/*.log" }
+          Get-ChildItem $env:APPDATA, $env:LOCALAPPDATA -Directory | Where-Object { $_.LastWriteTime -gt (Get-Date).AddMinutes(-5) } | Format-Table FullName, LastWriteTime
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        if: always()
+        with:
+          name: runner-logs
+          path: runner-logs
+          if-no-files-found: warn
