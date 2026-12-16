@@ -1,14 +1,19 @@
 ---
-description: "Where CimCity stands as of November 30, 2026: what's shipped, what's open, and the recommended next steps."
+description: "Where CimCity stands as of December 16, 2026: what's shipped, what's open, and the recommended next steps."
 ---
 
 # Project status
 
-**November 30, 2026.** This repository started fresh on November 24 from the archive repository's main. The archive keeps the full history, the old issue numbers (#1 to #184) and the long status notes with every measurement.
+**December 16, 2026.** This repository started fresh on November 24 from the archive repository's main. The archive keeps the full history, the old issue numbers (#1 to #184) and the long status notes with every measurement.
 
 **The owner's rule for now:** no performance or device testing until feature work is done. Functional suites (smoke, live, zoom, a11y, story) still run on every PR.
 
 ## Shipped
+
+December 16:
+- **What CimCity was meant to be** (`docs/intent/INTENT.md`): 66 numbered statements from an interview with the owner, each one checkable against the code.
+- **Drift report** (`2026-12-16_DRIFT_REPORT.md`): 45 findings comparing the code with the intent. Every finding is settled. Some were settled by amending the intent: the Services desk is allowed behind its safeguards, the browser viewer stays until the rewrite can do everything it does, the renderer is chosen from the graphics adapter the app actually gets, and the app writes only to `%LOCALAPPDATA%\CimCity`. Four were accepted as they are. The rest go to the rewrite.
+- **The rewrite:** the owner decided to rebuild CimCity on a C# game engine, with 3D on a hardware graphics adapter and 2D without one. Today's app gets fixes only, and the drift report is the rewrite's checklist. `docs/intent/engine-choice.md` recommends Godot 4 with C#, with MonoGame as the runner-up, pending a smoke test on Windows.
 
 November 27 to 30:
 - **Rail and port** (issues #70 and #71, closed; part of #64): three more kits from the pack.
@@ -58,22 +63,19 @@ The machine this is developed on is a ConfigMgr site server with the client inst
 
 ## Recommended next steps
 
-The pack bake, the trees, the ground, the water, the rail and the port are in. What's left of the map work is traffic, the last boxes on #58, #62 and #64, and what is still drawn in code.
+The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`, statement 42). Today's app gets fixes only. New features go into the rewrite, using the drift report as its checklist.
 
-1. **Always-on traffic (#61):** cars between linked classes, congestion on busy links, and no Traffic toggle. Associations and references only, unless the owner adds base-class links.
-2. **Search shows the building first (#55):** small and independent of the art work, so it fits anywhere.
-3. **Close #58 and #62:** each asks for renders of a schema-only `root\wmi` city, which needs an export of that namespace.
-4. **What is still drawn in code (#74):** the owner agreed it stays for now. The issue lists every item (roads, water, bridges, lamps, hills, the site crane and frames, the far view) for replacing with Kenney pieces later.
-5. **The rest of the pack (#64):** rule the optional kits in or out on the issue.
-6. **Polish in the gaps:** the app icon (#56), methods as buttons (#51), themed host dialogs (#50).
-7. **Then the performance phase:** #8, #9, #10, and the performance boxes left on #7, #13, #14 and #19. It includes the cost of drawing the new ground props (about 10,900 on the sample city, and 40,000 to 65,000 on a large region) and the size of the rail, port and edge sheets (4.9 MB of PNG for both themes), and the 800 or so trees of the tree lines on the sample city.
+1. **Run the engine smoke test** in `docs/intent/engine-choice.md` on the test devices, including an RDP session to a server with no GPU. It decides between Godot and MonoGame.
+2. **Relabel the current app as pre-1.0:** the csproj's `1.0.0`, the `v1.0.0` tag and its GitHub release become `0.9.0`, because the rewrite will be v1 (statement 60).
+3. **Plan the rewrite** from the drift report's findings marked for the rewrite, starting with what everything else depends on: reading every namespace (statements 7 and 17), districts by subject (9), and the renderer switch (45 to 47).
+4. **Re-scope the open issues:** most map and navigation issues (#55, #58, #61, #62, #64, #74, #75, #8) describe today's renderer. Decide which are carried into the rewrite and which are closed.
 
 **Waiting on the owner:**
-- **#16 and #5:** the REMOTEUI visit in the week of November 30, to fix the client (inactive since July) and tick the client-side box.
-- **#53:** a way into DevTools; the remote-debugging port on the issue needs no keys.
-- **#6:** the signing choice (Azure Trusted Signing or a Key Vault signer) and its secrets.
-- **#61:** whether base-class links count as traffic.
-- **#64:** which of the optional kits are in.
+- **The smoke test results** on the test devices.
+- **Re-scoping the open issues** for the rewrite.
+- **#16 and #5:** the REMOTEUI visit, to fix the client and tick the client-side box.
+- **#53:** a way into DevTools.
+- **#6:** the signing choice and its secrets.
 
 ## Open issues
 
