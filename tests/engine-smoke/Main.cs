@@ -5,6 +5,8 @@
 // in view and then minimised. Everything goes to %LOCALAPPDATA%\CimCity\smoke\smoke-<time>-<pid>.log.
 //
 // User arguments come after "--":  CimCitySmoke.exe -- --view 60 --min 60 [--force-2d | --force-3d] [--kits <dir>]
+//   --fps N      frame cap (default 30)     --still     nothing moves, to measure the idle floor
+//   --no-pause   keep Godot's default when minimised instead of stopping the render loop (statement 52)
 using Godot;
 using Microsoft.Management.Infrastructure;
 using System;
@@ -45,6 +47,7 @@ public partial class Main : Node
         _args.AddRange(OS.GetCmdlineUserArgs());
         _viewSecs = Num("--view", 60);
         _minSecs = Num("--min", 60);
+        Engine.MaxFps = (int)Num("--fps", 30);
 
         _logDir = Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "CimCity", "smoke");
         Directory.CreateDirectory(_logDir);
@@ -72,8 +75,9 @@ public partial class Main : Node
         if (!relaunched && force3d && _method == "gl_compatibility") { Relaunch("forward_plus"); return; }
 
         if (want2d) Build2D(); else Build3D();
+        if (Has("--still")) { _cars2d.Clear(); _cars3d.Clear(); }
         _scene = want2d ? "2D" : "3D";
-        Log($"scene={_scene} art={_art}");
+        Log($"scene={_scene} art={_art} max_fps={Engine.MaxFps} still={Has("--still")} pause_when_minimised={!Has("--no-pause")}");
 
         _lastCpu = _me.TotalProcessorTime;
         Task.Run(Wmi);
@@ -276,6 +280,12 @@ public partial class Main : Node
         {
             _minimised = true;
             DisplayServer.WindowSetMode(DisplayServer.WindowMode.Minimized);
+            if (!Has("--no-pause"))
+            {
+                // What the real app would do for statement 52: stop drawing, and wake the loop ten times a second at most.
+                RenderingServer.RenderLoopEnabled = false;
+                OS.LowProcessorUsageModeSleepUsec = 100000;
+            }
             Log($"minimised at t={_t:F1}s mode={DisplayServer.WindowGetMode()}");
         }
         if (_t >= _viewSecs + _minSecs) Finish();
@@ -307,6 +317,7 @@ public partial class Main : Node
         Log($"SUMMARY scene={_scene} method={_method} driver={_driver} adapter=\"{_adapter}\" art=\"{_art}\"");
         Log($"SUMMARY cpu_in_view_avg={Avg(_cpuView)}% max={Max(_cpuView)}% (as 4-core share: {(_cpuView.Count == 0 ? 0 : _cpuView.Average() * four):F1}%) fps_avg={Avg(_fpsView)}");
         Log($"SUMMARY cpu_minimised_avg={Avg(_cpuMin)}% max={Max(_cpuMin)}% (as 4-core share: {(_cpuMin.Count == 0 ? 0 : _cpuMin.Average() * four):F1}%)");
+        Log($"SUMMARY user_data_dir={OS.GetUserDataDir()} exists={Directory.Exists(OS.GetUserDataDir())} roaming_godot={Directory.Exists(Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.ApplicationData), "Godot"))} local_godot={Directory.Exists(Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "Godot"))}");
         Log($"SUMMARY ws_peak={_wsPeak:F0}MB private_peak={_privPeak:F0}MB cores={System.Environment.ProcessorCount}");
         Log($"SUMMARY wmi_query=\"{_wmiQuery}\" wmi_subscription=\"{_wmiSub}\" wmi_events={_wmiEvents}");
         try { _subscription?.Dispose(); _session?.Dispose(); } catch { }
