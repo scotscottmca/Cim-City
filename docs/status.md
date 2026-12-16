@@ -1,14 +1,22 @@
 ---
-description: "Where CimCity stands as of November 30, 2026: what's shipped, what's open, and the recommended next steps."
+description: "Where CimCity stands as of December 16, 2026: what's shipped, what's open, and the recommended next steps."
 ---
 
 # Project status
 
-**November 30, 2026.** This repository started fresh on November 24 from the archive repository's main. The archive keeps the full history, the old issue numbers (#1 to #184) and the long status notes with every measurement.
+**December 16, 2026.** This repository started fresh on November 24 from the archive repository's main. The archive keeps the full history, the old issue numbers (#1 to #184) and the long status notes with every measurement.
 
 **The owner's rule for now:** no performance or device testing until feature work is done. Functional suites (smoke, live, zoom, a11y, story) still run on every PR.
 
 ## Shipped
+
+December 16:
+- **What CimCity was meant to be** (`docs/intent/INTENT.md`): 66 numbered statements from an interview with the owner, each one checkable against the code.
+- **Drift report** (`2026-12-16_DRIFT_REPORT.md`): 45 findings comparing the code with the intent. Every finding is settled. Some were settled by amending the intent: the Services desk is allowed behind its safeguards, the browser viewer stays until the rewrite can do everything it does, the renderer is chosen from the graphics adapter the app actually gets, and the app writes only to `%LOCALAPPDATA%\CimCity`. Four were accepted as they are. The rest go to the rewrite.
+- **Where the code stands** (`docs/intent/STATUS.md`): each of the 66 statements rated done (18), partial (21), missing (12) or contradicted (15), with file references, the code no statement covers, and the five decisions the owner needs to make.
+- **Rewrite issues #78 to #97:** one issue per gap, drafted in `docs/intent/TICKETS-DRAFT.md`.
+- **Version 0.9.0** (#78): today's app is relabelled pre-1.0, because the engine rewrite will be v1 (statement 60). The csproj says `0.9.0`, `v0.9.0` is released from the same commit as the old `v1.0.0`, and the `v1.0.0` tag and release are deleted.
+- **The rewrite:** the owner decided to rebuild CimCity on a C# game engine, with 3D on a hardware graphics adapter and 2D without one. Today's app gets fixes only, and the drift report is the rewrite's checklist. `docs/intent/engine-choice.md` recommends Godot 4 with C#, with MonoGame as the runner-up, pending a smoke test on Windows.
 
 November 27 to 30:
 - **Rail and port** (issues #70 and #71, closed; part of #64): three more kits from the pack.
@@ -58,43 +66,47 @@ The machine this is developed on is a ConfigMgr site server with the client inst
 
 ## Recommended next steps
 
-The pack bake, the trees, the ground, the water, the rail and the port are in. What's left of the map work is traffic, the last boxes on #58, #62 and #64, and what is still drawn in code.
+The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`, statement 42). Today's app gets fixes only. New features go into the rewrite, using the drift report as its checklist.
 
-1. **Always-on traffic (#61):** cars between linked classes, congestion on busy links, and no Traffic toggle. Associations and references only, unless the owner adds base-class links.
-2. **Search shows the building first (#55):** small and independent of the art work, so it fits anywhere.
-3. **Close #58 and #62:** each asks for renders of a schema-only `root\wmi` city, which needs an export of that namespace.
-4. **What is still drawn in code (#74):** the owner agreed it stays for now. The issue lists every item (roads, water, bridges, lamps, hills, the site crane and frames, the far view) for replacing with Kenney pieces later.
-5. **The rest of the pack (#64):** rule the optional kits in or out on the issue.
-6. **Polish in the gaps:** the app icon (#56), methods as buttons (#51), themed host dialogs (#50).
-7. **Then the performance phase:** #8, #9, #10, and the performance boxes left on #7, #13, #14 and #19. It includes the cost of drawing the new ground props (about 10,900 on the sample city, and 40,000 to 65,000 on a large region) and the size of the rail, port and edge sheets (4.9 MB of PNG for both themes), and the 800 or so trees of the tree lines on the sample city.
+1. **Run the engine smoke test (#79)** in `docs/intent/engine-choice.md` on the test devices, including an RDP session to a server with no GPU. It decides between Godot and MonoGame.
+2. **Start the rewrite** with the P1 issues everything else depends on: the app skeleton (#80), the renderer switch (#81), reading every namespace (#82) and the city layout (#83). The order and the five open decisions are in `docs/intent/STATUS.md`.
 
 **Waiting on the owner:**
-- **#16 and #5:** the REMOTEUI visit in the week of November 30, to fix the client (inactive since July) and tick the client-side box.
-- **#53:** a way into DevTools; the remote-debugging port on the issue needs no keys.
-- **#6:** the signing choice (Azure Trusted Signing or a Key Vault signer) and its secrets.
-- **#61:** whether base-class links count as traffic.
-- **#64:** which of the optional kits are in.
+- **The smoke test results** on the test devices.
+- **Re-scoping the open issues** for the rewrite.
+- **#16 and #5:** the REMOTEUI visit, to fix the client and tick the client-side box.
+- **#53:** a way into DevTools.
+- **#6:** the signing choice and its secrets.
 
 ## Open issues
 
 | # | Priority | Issue | Left |
 |---|---|---|---|
-| #55 | P2 | Search: building first, then directions | All of it; small. |
-| #58 | P2 | Map: river and coast from water tiles | Drawn in code in #69. Renders of `root\wmi`, then close. |
-| #61 | P2 | Map: always-on traffic and congestion | All of it; the largest. The owner's call on base-class links. |
-| #62 | P2 | Map: the whole Industrial kit | Done in #69. A schema-only `root\wmi` render, then close. |
-| #64 | P2 | Art: the Kenney All-in-1 pack across the map | The optional kits ruled in or out. |
-| #74 | P3 | Map: replace what is still drawn in code with Kenney pieces | All of it; stays drawn for now by the owner's call. |
-| #75 | P3 | Rail: proper level crossings, signals and buffer stops | Stand-ins from other kits are on the map; real pieces, and gates that close, later. |
+| #79 | P1 | Engine smoke test on the test devices | All of it; blocks the rewrite. |
+| #80 | P1 | Rewrite: app skeleton, portable and unelevated | Waits on #79. |
+| #81 | P1 | Rewrite: choose 3D or 2D from the graphics adapter | Waits on #79. |
+| #82 | P1 | Rewrite: read every namespace, fence what can't be read | Waits on #79. |
+| #83 | P1 | Rewrite: city layout | Waits on #79 and the seed-key decision. |
+| #84 | P2 | Rewrite: buildings, size and names | Waits on #83 and the size-band decision. |
+| #85 | P2 | Rewrite: building interiors and read-only queries | Waits on #80. |
+| #86 | P2 | Rewrite: search, go direct, and the taxi tour | Replaces #55. |
+| #87 | P2 | Rewrite: transit layers | What counts as connected namespaces. |
+| #88 | P2 | Rewrite: real traffic | Replaces #61 and #10. |
+| #90 | P2 | Rewrite: emergency services and garbage | Replaces #7. |
+| #92 | P2 | Rewrite: resource budget and background pause | Related to #9. |
+| #89 | P3 | Rewrite: construction for everything new | Waits on #83. |
+| #91 | P3 | Rewrite: save and load a city | Waits on #83. |
+| #93 | P3 | Rewrite: relaunch as admin | Waits on #82. |
+| #94 | P3 | Rewrite: usage ping | Where it goes and who runs it. |
+| #95 | P3 | Rewrite: carry over what's kept | When the sample city appears. |
+| #96 | P3 | Rewrite: everything from Kenney | Replaces #74 and #75 for the rewrite. |
+| #97 | P4 | Retire the browser viewer, export script and site | Blocked until the rewrite catches up. |
 | #6 | P3 | Desktop: packaging and signing | The signing choice and secrets. |
-| #8 | P3 | Map: rendering slow with hundreds of buildings | Performance phase. |
 | #9 | P3 | WMI provider host grows to 1 GiB (bug) | Performance phase: read the watcher's CSV. |
-| #10 | P3 | Live city from WMI events | Performance phase: the `WmiPrvSE` budget. |
 | #50 | P3 | Desktop: themed confirmation dialogs | All of it; the dialogs stay host-owned. |
 | #51 | P3 | Services desk: methods as buttons | All of it. |
 | #56 | P3 | Desktop: the app icon | All of it; the `.ico` already exists. |
 | #5 | P4 | Services desk | The owner's call on a test instance, at the REMOTEUI visit. |
-| #7 | P4 | City services | Performance only. |
 | #11 | P4 | ConfigMgr grouping reviewed by an expert | Needs an expert. |
 | #12 | P4 | ConfigMgr live on a large site | Needs a larger lab. |
 | #13 | P4 | Region terrain | Performance only. |
@@ -104,4 +116,4 @@ The pack bake, the trees, the ground, the water, the rail and the port are in. W
 | #24 | P4 | Housekeeping after the test rounds | The second test machine and the Mac. |
 | #53 | P4 | Services desk: hand-made request checks | A way into DevTools. |
 
-24 open. Closed since the move: #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).
+33 open. Closed since the move: #78 (relabel as 0.9.0), #55, #61, #10, #7, #74, #75, #58, #62, #64 and #8 (replaced by rewrite issues #86, #88, #90, #92 and #96), #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).

@@ -55,7 +55,7 @@ def inline_shared(name, script, shared):
 def version(env=os.environ):
     """The version the desktop build reports: <Version> in the desktop csproj (the one place it is written), or
     the tag on a release build (v1.1.0 gives 1.1.0; a tag that is not v and a digit changes nothing), then + and the short commit when GitHub Actions says which
-    (1.0.0+abc1234), so a bug report can be matched to a commit. desktop.yml gives the exe the same."""
+    (0.9.0+abc1234), so a bug report can be matched to a commit. desktop.yml gives the exe the same."""
     m = re.search(r'<Version>(\d+\.\d+\.\d+)</Version>', (here.parent / 'desktop' / 'CimCity.Desktop' / 'CimCity.Desktop.csproj').read_text(encoding='utf-8'))
     if not m: sys.exit('no <Version>x.y.z</Version> in desktop/CimCity.Desktop/CimCity.Desktop.csproj')
     tag = re.fullmatch(r'v(\d.*)', env.get('GITHUB_REF_NAME', '')) if env.get('GITHUB_REF_TYPE') == 'tag' else None   # one v, then a digit, as in desktop.yml
