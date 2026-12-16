@@ -8,7 +8,9 @@ desktop/**/obj/
 # Kenney kits downloaded by tools/art/bake.mjs
 tools/art/kits/
 
-# Local tool state
-.claude/
+# Local tool state (project Claude settings and skills are shared)
+.claude/*
+!.claude/settings.json
+!.claude/skills/
 .impeccable/
 .superpowers/
