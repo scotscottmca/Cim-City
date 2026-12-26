@@ -24,3 +24,5 @@ C:\CimCitySmoke\CimCitySmoke.exe -- --view 60 --min 60 --force-3d
 ```
 
 Arguments for the app go after `--`.
+
+No build to download? Artifacts expire, and runs can be deleted. Until the workflow is on `main`, GitHub refuses to start it by hand ("workflow not found on the default branch"), so push a change to a file in this folder: that starts it. Then use the new run ID.
