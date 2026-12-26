@@ -1,6 +1,6 @@
 # CIM City: where the code stands against the intent
 
-Written 16 December 2026 from `docs/intent/INTENT.md` (66 statements, as amended that day), `2026-12-16_DRIFT_REPORT.md` and the code at 51917d1. No code has changed since. Paths are from the repository root. `index.html` means `web/index.html`, and `Program.cs` means `desktop/CimCity.Desktop/Program.cs`.
+Written 16 December 2026 from `docs/intent/INTENT.md`, `2026-12-16_DRIFT_REPORT.md` and the code at 51917d1. Updated 26 December 2026 for the statements amended or added that day (68 in all). The app hasn't changed since, apart from its version number, now 0.9.0. Paths are from the repository root. `index.html` means `web/index.html`, and `Program.cs` means `desktop/CimCity.Desktop/Program.cs`.
 
 **Done** means the code does what the statement says. **Partial** means some of it is there. **Missing** means nothing in the code does it. **Contradicted** means the code does something the statement rules out, or something different in its place.
 
@@ -10,10 +10,10 @@ Most of what is missing or contradicted goes to the engine rewrite (statement 42
 
 | Status | Count | Statements |
 |---|---|---|
-| Done | 18 | 1, 2, 3, 5, 11, 19, 28, 29, 39, 41, 43, 46, 48, 50, 55, 61, 63, 64 |
-| Partial | 21 | 4, 7, 8, 10, 12, 13, 14, 15, 18, 20, 21, 23, 38, 40, 44, 47, 49, 52, 53, 54, 66 |
-| Missing | 12 | 6, 16, 22, 27, 30, 31, 34, 37, 45, 51, 57, 58 |
-| Contradicted | 15 | 9, 17, 24, 25, 26, 32, 33, 35, 36, 42, 56, 59, 60, 62, 65 |
+| Done | 18 | 1, 2, 3, 5, 11, 19, 28, 29, 39, 41, 43, 46, 48, 50, 55, 60, 61, 63 |
+| Partial | 22 | 4, 7, 8, 10, 12, 13, 14, 15, 18, 20, 21, 23, 38, 40, 44, 47, 49, 52, 53, 54, 64, 66 |
+| Missing | 14 | 6, 16, 22, 27, 30, 31, 34, 37, 45, 51, 57, 58, 67, 68 |
+| Contradicted | 14 | 9, 17, 24, 25, 26, 32, 33, 35, 36, 42, 56, 59, 62, 65 |
 
 Statement 59 (the ping fails silently) is counted as contradicted only because the ping it describes doesn't exist yet. Strictly, it has nothing to check. See statement 57.
 
@@ -26,7 +26,7 @@ Statement 59 (the ping fails silently) is counted as contradicted only because t
 | 1 | A live, explorable model of the device's WMI, played like a city builder | Done | `Program.cs:838` (`LiveHost`) reads CIM; `index.html:1020` onwards builds the city |
 | 2 | Replaces WMI Explorer, and is enjoyable | Done | `README.md:3` |
 | 3 | 70% explorer, 30% tool | Done | The tool side is thin (see 40), but exploring clearly leads |
-| 4 | Free and open source | Partial | `LICENSE` is MIT, but the GitHub repository is private |
+| 4 | Free and open source | Partial | `LICENSE` is MIT, but the GitHub repository is private until version 1 (#106) |
 | 5 | Serves WMI experts and newcomers equally | Done | `README.md:3`, intro and zoning text. Newcomers still miss friendly names (6) |
 | 6 | Friendly name first, raw name underneath | Missing | Raw names only: `index.html:3643`, `4754`, `1068-1070` |
 
@@ -73,7 +73,7 @@ Statement 59 (the ping fails silently) is counted as contradicted only because t
 | 33 | Taxi stops along the namespace path | Contradicted | Stops follow the inheritance chain: `index.html:3370`, `3413` |
 | 34 | "Go direct" skips the taxi and animation | Missing | No such option: `index.html:3398`, `3441-3452` |
 | 35 | Underground metro shows WMI providers | Contradicted | Shows association classes: `index.html:2036-2042` |
-| 36 | Overground rail links namespaces | Contradicted | Lines chosen by geography: `index.html:1583-1594` |
+| 36 | Overground rail links parent and child namespaces, and those sharing a provider | Contradicted | Lines chosen by geography: `index.html:1583-1594` |
 | 37 | Tram network shows inheritance | Missing | Trams only as decorative engines: `index.html:1755`, `1829` |
 
 ### Inside a building
@@ -106,12 +106,12 @@ Statement 59 (the ping fails silently) is counted as contradicted only because t
 | # | Statement | Status | Evidence |
 |---|---|---|---|
 | 48 | Changes the device only through the guarded Services desk | Done | As amended. `Program.cs:714-719`, `1049`, `1057`, `1277-1370`, `1391` |
-| 49 | Everything on the map from Kenney | Partial | Code-drawn items in issue #74 (accepted), plus a facade kit, the yard and the Zoning view not in #74: `index.html:2577-2636`, `2862-2879`, `2959-2975` |
+| 49 | Real models for everything: Kenney's in the beta, CIM City's own in version 1 | Partial | Kenney's only, none of its own yet. Code-drawn items in issue #74 (accepted), plus a facade kit, the yard and the Zoning view not in #74: `index.html:2577-2636`, `2862-2879`, `2959-2975` |
 | 50 | No WMI data leaves the device | Done | Navigation locked to the app's origin: `Program.cs:790-805`. No outbound calls of its own |
 | 51 | CPU and memory targets and ceilings | Missing | Not measured. `tests/perf.py` checks frame cost and renderer memory only |
 | 52 | Stops drawing when minimised | Partial | The page pauses on `document.hidden` (`index.html:4198`, `4564`); the host never tells WebView2 it's hidden |
 | 53 | Events where possible; poll no faster than 1 s | Partial | Within limits (`index.html:4561`, `Program.cs:1746`), but traffic is a polled snapshot (issue #10) |
-| 54 | No installer; writes only to `%LOCALAPPDATA%\CimCity` | Partial | Writes there only (`Program.cs:690`, `888`), but needs the WebView2 Runtime installed (`Program.cs:773-778`) |
+| 54 | No installer; writes only its log and saved cities to `%LOCALAPPDATA%\CimCity`, and settings to `%APPDATA%\CimCity` | Partial | Writes everything, settings included, to `%LOCALAPPDATA%\CimCity` (`Program.cs:690`, `888`), and needs the WebView2 Runtime installed (`Program.cs:773-778`) |
 | 55 | Doesn't require admin | Done | No manifest asks for elevation |
 | 56 | Remote connections out of scope for now | Contradicted | City Gate is built: `Program.cs:937-967`, `index.html:3798-3820`. Accepted in the drift report |
 
@@ -127,7 +127,7 @@ Statement 59 (the ping fails silently) is counted as contradicted only because t
 
 | # | Statement | Status | Evidence |
 |---|---|---|---|
-| 60 | v1 is done when statements 1 to 65 are true | Contradicted | The csproj says `1.0.0` and there's a `v1.0.0` tag and release; the relabel to pre-1.0 is still to do |
+| 60 | v1 is done when statements 1 to 65, 67 and 68 are true; earlier releases are betas | Done | Nothing claims to be v1 any more: the csproj says `0.9.0`, and the `v1.0.0` tag and release are deleted (#78) |
 
 ### Also in version 1
 
@@ -136,7 +136,7 @@ Statement 59 (the ping fails silently) is counted as contradicted only because t
 | 61 | CPU as the sky, memory as a water tower | Done | `index.html:99-106`, `329`; issue #19 |
 | 62 | Day and night follow the clock by default | Contradicted | Night is the default; following the clock is a Settings option: `index.html:3526`, `3743` |
 | 63 | Deleted classes boarded up and taken away by a garbage truck | Done | `index.html:5084`, `5121` |
-| 64 | Sample city as a labelled demo | Done | `index.html:344`, `3862`, `4063` |
+| 64 | Sample city as a labelled demo, only when chosen | Partial | Labelled (`index.html:344`, `3862`, `4063`), but a tab whose namespaces all fail shows its sample without being asked (`index.html:4009`) |
 | 65 | Busy buildings shown by real traffic, not a heat tint | Contradicted | The heat tint is the traffic display: `index.html:5304-5316` |
 
 ### After version 1
@@ -144,6 +144,13 @@ Statement 59 (the ping fails silently) is counted as contradicted only because t
 | # | Statement | Status | Evidence |
 |---|---|---|---|
 | 66 | ConfigMgr city in version 1.5 | Partial | Already in today's app as its own tab (`index.html:348`, `819-960`, `1023-1060`; `Program.cs:845`, `1001`). The rewrite plans it for v1.5 |
+
+### How the rewrite is made
+
+| # | Statement | Status | Evidence |
+|---|---|---|---|
+| 67 | Test driven, with the real app run in CI | Missing | The rewrite hasn't started. Today's real-app test never drives the app in CI (#98) |
+| 68 | Every Kenney model used is documented in detail | Missing | Nothing in the docs records models one by one (#103) |
 
 ## Significant code that serves no statement
 
@@ -154,14 +161,20 @@ Statement 59 (the ping fails silently) is counted as contradicted only because t
 - **ConfigMgr Site Traffic overlay and the client's `root\ccm` towns:** `README.md:27`, `Program.cs:845`. Covered only by 66, which plans it for after v1.
 - **Code served only by a statement that's being retired or that rules it out:** the export script and import path (`web/Export-CimCity.ps1`, `web/CimShared.ps1`, `index.html:963-1017`) and the landing site (`web/site/`) are kept only until the rewrite (43). City Gate (56) and the Traffic advisor tint (65) are kept only because the drift report accepted them or the rewrite replaces them.
 
-## The five decisions you need to make
+## Decisions
 
-1. **The engine.** Run the smoke test in `docs/intent/engine-choice.md` on the test devices, including an RDP session to a server with no GPU, then confirm Godot or switch to MonoGame. Every rewrite item waits on this.
-2. **What the first rewrite milestone is.** Version 1 is 65 statements. Pick the first playable slice. A sensible one: every namespace read (7, 17), districts by subject (9), the 2D and 3D renderers with the adapter switch (45-47), buildings with residents and queries (38-40), and search with go direct (29-34). Everything else layers on top.
-3. **What happens to the 24 open issues.** Most map and navigation issues (#8, #55, #58, #61, #62, #64, #74, #75) describe today's renderer. Decide which carry into the rewrite and which close, now that today's app gets fixes only.
-4. **Going public, and where the usage ping goes.** Statement 4 says open source, but the repository is private. Statements 57-58 need an endpoint, someone to run it, and a new privacy page before any code is written. Decide both together, since the ping only makes sense once people outside can get the app.
-5. **The small gaps the intent leaves open.** These should be settled before the rewrite designs them:
-   - when the sample city appears (64)
-   - where the size bands fall (13)
-   - what machine-stable key seeds the layout without identifying the device (15)
-   - whether day and night should really follow the clock by default, since today's default is night (62)
+Settled on 26 December 2026, and written into `docs/intent/INTENT.md` and the issues:
+
+- **First milestone:** "Explore the city". Every namespace, districts, 2D and 3D, buildings with residents and queries, search, go direct and the taxi tour (#79 to #86), with the real-app tests (#100) and the record of Kenney models (#103).
+- **Older issues:** nine closed. #6, #9, #11, #12 and #56 stay open.
+- **Going public:** with the version 1 release, after a check of the history (4, #106).
+- **Usage ping:** the owner's own Cloudflare Worker (57, #94). A hosted service is an idea for later (#102).
+- **Art:** Kenney for the beta, CIM City's own Blender models for version 1 (49, 68, #96, #103, #104).
+- **Testing:** the rewrite is test driven (67, #100).
+- **Smaller gaps:** the size bands (13), the layout seed (15), the railway (36), the two data folders (54), when the sample city appears (64), and day and night following the clock (62, unchanged).
+
+Still open, most important first:
+
+1. **The engine.** Run the smoke test on the test devices (#79), then confirm Godot or switch to MonoGame. Every rewrite issue waits on this.
+2. **How a test drives the real app** (#100). Decide it before the skeleton (#80) is built. The smoke test app is a chance to try it.
+3. **Unattended device rounds** (#101). Whether a test device gets a GitHub runner with auto-logon, and whether its machine name may show in the logs. It can wait until device testing starts again.

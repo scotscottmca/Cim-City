@@ -2,7 +2,7 @@
 
 These were drafted from every gap in `docs/intent/STATUS.md` and created on 16 December 2026 as #78 to #97. The issue number is after each title. GitHub is now the record, so edit the issues there, not here.
 
-- **Labels:** only labels the repository already has (`Feature`, `Improvement`, `bug`, `P1` to `P4`). A `rewrite` label would make the board far easier to read, but it doesn't exist yet. Say if you want it created.
+- **Labels:** `Feature`, `Improvement`, `bug` and `P1` to `P4`. The issues got a `rewrite` label and milestones on 26 December 2026, and several have changed since these drafts.
 - **Statement numbers:** they refer to `docs/intent/INTENT.md`.
 - **"Done when":** each one is the check against the intent.
 
