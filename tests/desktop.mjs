@@ -1,18 +1,26 @@
 // Drives the real desktop app over CDP. No dependencies: Node 22+ (fetch, WebSocket).
-//   node tests/desktop.mjs [--exe C:\CimCity\CimCity.Desktop.exe] [--port 9333] [--no-configmgr]
-// Runs its own copy of the app beside any CimCity already open: WebView2 reads WEBVIEW2_USER_DATA_FOLDER over the app's
-// fixed profile folder, so the copy gets a fresh profile in a temporary folder and only that copy is stopped at the end.
+//   node tests/desktop.mjs [--exe C:\CimCity\CimCity.Desktop.exe] [--port 9333] [--no-configmgr] [--input]
+// Not elevated, it runs its own copy of the app beside any CimCity already open: WebView2 reads WEBVIEW2_USER_DATA_FOLDER
+// over the app's fixed profile folder, so the copy gets a fresh profile in a temporary folder.
+// Elevated (as on a hosted runner), the app drops every WEBVIEW2_* variable and WebView2 honors overrides from HKLM only.
+// So the test sets one policy value there, named after the exe, and removes it as soon as the port answers and again on
+// any way out. The app then uses its own profile folder, so an elevated run refuses to start beside an open CimCity.
+// --input adds the checks that need real input (F12, right-click, an external link, Save). They take over the mouse and
+// the keyboard for about half a minute and need an unlocked desktop. The external link opens the default browser.
 // Writes tests/out/desktop.json and screenshots; exits 1 if any check fails. Timings are reported, never gated.
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { createHash } from 'node:crypto';
 
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const EXE = path.resolve(arg('--exe', 'C:\\CimCity\\CimCity.Desktop.exe')), PORT = +arg('--port', 9333);
 const OUT = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/(\w:)/, '$1')), 'out');
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Nothing may hang the run: a wait for an answer that never comes fails by name instead.
+const within = (p, ms, what) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error(`no answer in ${ms / 1000} s: ${what}`)), ms); })]).finally(() => clearTimeout(t)); };
 const ps = c => execFileSync('powershell', ['-NoProfile', '-Command', c], { encoding: 'utf8' }).trim();
 const result = { started: new Date().toISOString(), machine: process.env.COMPUTERNAME, checks: [], timings: {} };
 const check = (name, ok, detail) => { result.checks.push({ name, ok: !!ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`); };
@@ -27,7 +35,119 @@ const crashes = () => smsLogs ? fs.readdirSync(smsLogs).filter(f => f.startsWith
 const crashBefore = crashes();
 const site = !!ps(`Get-CimInstance -Namespace root -ClassName __Namespace -Filter "Name='SMS'" -ErrorAction SilentlyContinue | % Name`) && !process.argv.includes('--no-configmgr');
 
-const PROFILE = fs.mkdtempSync(path.join(os.tmpdir(), 'cimcity-desktop-test-'));
+const INPUT = process.argv.includes('--input');
+const elevated = ps(`([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)`) === 'True';
+result.elevated = elevated;
+const TEMP_PROFILE = fs.mkdtempSync(path.join(os.tmpdir(), 'cimcity-desktop-test-'));
+const PROFILE = elevated ? path.join(process.env.LOCALAPPDATA, 'CimCity', 'WebView2') : TEMP_PROFILE;
+
+// The one machine-wide value of an elevated run. A value that isn't this test's own is left alone and stops the run.
+const POLICY = 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments', POLICY_NAME = path.basename(EXE);
+const reg = (...a) => { const r = spawnSync('reg', a, { encoding: 'utf8' }); return { ok: r.status === 0, out: `${r.stdout}${r.stderr}`.trim() }; };
+const policyValue = () => { const q = reg('query', POLICY, '/v', POLICY_NAME); return q.ok ? q.out.match(/REG_\w+\s+(.*)$/m)?.[1].trim() ?? '' : null; };
+let policySet = false;
+const setPolicy = () => {
+  const old = policyValue();
+  if (old !== null && !/^--remote-debugging-port=\d+$/.test(old)) throw new Error(`${POLICY} already has ${POLICY_NAME} = ${old}, not set by this test`);
+  policySet = true;
+  const w = reg('add', POLICY, '/v', POLICY_NAME, '/t', 'REG_SZ', '/d', `--remote-debugging-port=${PORT}`, '/f');
+  if (!w.ok) throw new Error(`could not set the policy value: ${w.out}`);
+};
+const clearPolicy = () => { if (!policySet) return; if (policyValue() !== null) reg('delete', POLICY, '/v', POLICY_NAME, '/f'); if (policyValue() === null) policySet = false; };
+process.on('exit', clearPolicy);
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) process.on(sig, () => { try { app && process.kill(app.pid); } catch {} process.exit(1); });
+
+// Real input, and what only Windows can see. Node has neither, so one PowerShell runs for the whole test: a JSON line in,
+// a JSON line out. It never sends a click or a key that would land in another program's window.
+const HELPER = String.raw`
+$ProgressPreference = 'SilentlyContinue'
+Add-Type @'
+using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
+public static class W {
+  public struct Pt { public int X, Y; }
+  public struct Rc { public int L, T, R, B; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rc r);
+  [StructLayout(LayoutKind.Sequential)] public struct Mi { public int dx, dy; public uint data, flags, time; public IntPtr extra; }
+  [StructLayout(LayoutKind.Sequential)] public struct Ki { public ushort vk, scan; public uint flags, time; public IntPtr extra; }
+  [StructLayout(LayoutKind.Explicit)] public struct U { [FieldOffset(0)] public Mi m; [FieldOffset(0)] public Ki k; }
+  [StructLayout(LayoutKind.Sequential)] public struct In { public uint type; public U u; }
+  public delegate bool Cb(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] static extern bool EnumWindows(Cb c, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref Pt p);
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Pt p);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint f);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int t, uint f);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern bool GetCursorPos(out Pt p);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint n, In[] i, int size);
+  public static string[] Windows() { var r = new List<string>(); EnumWindows((h, l) => { if (IsWindowVisible(h)) { uint p; GetWindowThreadProcessId(h, out p); var c = new StringBuilder(200); GetClassName(h, c, 200); var t = new StringBuilder(200); GetWindowText(h, t, 200); r.Add(h.ToInt64() + "|" + p + "|" + c + "|" + t); } return true; }, IntPtr.Zero); return r.ToArray(); }
+  public static void Top(IntPtr h, bool on) { SetWindowPos(h, new IntPtr(on ? -1 : -2), 0, 0, 0, 0, 0x13); }
+  public static string Click(IntPtr h, int x, int y, bool right) {
+    var p = new Pt { X = x, Y = y }; ClientToScreen(h, ref p);
+    IntPtr at = IntPtr.Zero;
+    for (int i = 0; i < 30 && at != h; i++) { if (i > 0) System.Threading.Thread.Sleep(100); at = GetAncestor(WindowFromPoint(p), 2); }
+    if (at != h) { uint o; GetWindowThreadProcessId(at, out o); var c = new StringBuilder(200); GetClassName(at, c, 200); return "another window is at " + p.X + "," + p.Y + ": " + c + " of process " + o; }
+    return Press(p, right); }
+  public static string ClickOn(int x, int y, int[] pids) {
+    var p = new Pt { X = x, Y = y }; uint o; GetWindowThreadProcessId(GetAncestor(WindowFromPoint(p), 2), out o);
+    return Array.IndexOf(pids, (int)o) < 0 ? "a window of process " + o + " is at that point" : Press(p, false); }
+  static string Press(Pt p, bool right) {
+    if (!SetCursorPos(p.X, p.Y)) return "the pointer could not be moved (locked or disconnected desktop?)";
+    System.Threading.Thread.Sleep(60);
+    var a = new In[2]; a[0].u.m.flags = right ? 8u : 2u; a[1].u.m.flags = right ? 16u : 4u;
+    return SendInput(2, a, Marshal.SizeOf(typeof(In))) == 2 ? "" : "SendInput failed: " + Marshal.GetLastWin32Error(); }
+  public static string Key(IntPtr h, ushort vk) {
+    if (GetForegroundWindow() != h) return "the app is not in the foreground";
+    var a = new In[2]; a[0].type = a[1].type = 1; a[0].u.k.vk = a[1].u.k.vk = vk; a[1].u.k.flags = 2;
+    return SendInput(2, a, Marshal.SizeOf(typeof(In))) == 2 ? "" : "SendInput failed: " + Marshal.GetLastWin32Error(); }
+}
+'@
+[void][W]::SetProcessDPIAware()
+$was = New-Object W+Pt; [void][W]::GetCursorPos([ref]$was)
+while ($null -ne ($line = [Console]::In.ReadLine())) {
+  $c = $line | ConvertFrom-Json; $r = $null
+  try {
+    switch ($c.do) {
+      'windows' { $r = @([W]::Windows()) }
+      'top'     { [W]::Top([IntPtr][long]$c.h, [bool]$c.on); $r = '' }
+      'click'   { $r = [W]::Click([IntPtr][long]$c.h, $c.x, $c.y, [bool]$c.right) }
+      'key'     { $r = [W]::Key([IntPtr][long]$c.h, $c.vk) }
+      'close'   { $r = [W]::PostMessage([IntPtr][long]$c.h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
+      'tree'    { $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name); $ids = @([int]$c.pid); do { $n = $ids.Count; $ids = @($ids + @($all | ? { $_.ParentProcessId -in $ids -and $_.Name -eq 'msedgewebview2.exe' } | % { [int]$_.ProcessId }) | Select-Object -Unique) } while ($ids.Count -gt $n); $r = $ids }
+      'names'   { $r = @(Get-Process | % { "$($_.Id)|$($_.ProcessName)" }) }
+      'opened'  { $end = (Get-Date).AddSeconds($c.sec); do { $p = @(Get-CimInstance Win32_Process | ? { $_.CommandLine -and $_.CommandLine.Contains($c.url) -and $_.ProcessId -notin $c.not }) } while (-not $p.Count -and (Get-Date) -lt $end); $r = @($p | % { "$($_.ProcessId)|$($_.Name)" }) }
+      'stop'    { foreach ($i in $c.pids) { $q = Get-Process -Id $i -ErrorAction SilentlyContinue; try { if ($q -and $q.MainWindowHandle -ne 0) { [void]$q.CloseMainWindow() } } catch { } }; Start-Sleep 2; foreach ($i in $c.pids) { Stop-Process -Id $i -Force -ErrorAction SilentlyContinue }; $r = '' }
+      'button'  { Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase; $A = [Windows.Automation.AutomationElement]; $r = 'not found'
+                  $is = New-Object Windows.Automation.AndCondition (New-Object Windows.Automation.PropertyCondition $A::NameProperty, $c.name), (New-Object Windows.Automation.PropertyCondition $A::ControlTypeProperty, ([Windows.Automation.ControlType]::Button))
+                  foreach ($w in [W]::Windows()) { $f = $w.Split('|'); if ([int]$f[1] -notin $c.pids) { continue }
+                    $b = $A::FromHandle([IntPtr][long]$f[0]).FindFirst([Windows.Automation.TreeScope]::Descendants, $is)
+                    if ($b) { $q = $b.Current.BoundingRectangle; $r = [W]::ClickOn([int]($q.X + $q.Width / 2), [int]($q.Y + $q.Height / 2), [int[]]$c.pids); break } } }
+      'shot'    { $q = New-Object W+Rc; [void][W]::GetWindowRect([IntPtr][long]$c.h, [ref]$q); Add-Type -AssemblyName System.Drawing; $b = New-Object Drawing.Bitmap ($q.R - $q.L), ($q.B - $q.T); $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($q.L, $q.T, 0, 0, $b.Size); $g.Dispose(); $b.Save($c.file); $b.Dispose(); $r = '' }
+      'downloads' { $r = (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path }
+      'end'     { [void][W]::SetCursorPos($was.X, $was.Y); $r = '' }
+    }
+    $o = @{ r = $r }
+  } catch { $o = @{ e = $_.Exception.Message } }
+  [Console]::Out.WriteLine((ConvertTo-Json $o -Compress -Depth 4))
+}`;
+let helper;
+const win = async (what, args = {}) => {
+  if (!helper) {
+    helper = spawn('powershell', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(HELPER, 'utf16le').toString('base64')], { stdio: ['pipe', 'pipe', 'inherit'] });
+    helper.waiting = []; let buf = '';
+    helper.stdout.setEncoding('utf8').on('data', d => { buf += d; for (let n; (n = buf.indexOf('\n')) >= 0; buf = buf.slice(n + 1)) helper.waiting.shift()?.(buf.slice(0, n)); });
+    helper.on('exit', () => { for (const w of helper.waiting) w('{"e":"the PowerShell helper stopped"}'); });
+  }
+  const line = await within(new Promise(ok => { helper.waiting.push(ok); helper.stdin.write(JSON.stringify({ do: what, ...args }) + '\n'); }), 60000, `helper ${what}`);
+  const o = JSON.parse(line); if (o.e) throw new Error(`${what}: ${o.e}`); return o.r;
+};
 
 // Counts in flight, seen on the app's bridge: when the first was asked, the last answered, how many are out.
 const HEIGHTS = `(() => { const wv = window.chrome && window.chrome.webview; if (!wv) return;
@@ -40,16 +160,23 @@ const HEIGHTS_DONE = '__heights.n > 0 && __heights.out === 0 && performance.now(
 let app, ws;
 try {
   const t0 = Date.now();
+  if (elevated) {
+    const open = ps(`(Get-Process '${POLICY_NAME.replace(/\.exe$/i, '')}' -ErrorAction SilentlyContinue).Id -join ', '; exit 0`);
+    if (open) throw new Error(`CimCity is already open (pid ${open}); an elevated run shares its profile, so close it first`);
+    setPolicy();
+  }
   app = spawn(EXE, [], { cwd: path.dirname(EXE), detached: true, stdio: 'ignore',
-    env: { ...process.env, WEBVIEW2_USER_DATA_FOLDER: PROFILE, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` } });
+    env: elevated ? process.env : { ...process.env, WEBVIEW2_USER_DATA_FOLDER: PROFILE, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` } });
   app.unref();
   let spawnErr = null; app.on('error', e => spawnErr = e.message);
   let ver;
   // The port Chromium opened is in DevToolsActivePort in the profile; ask that one, or PORT until it is written.
-  const active = () => { try { return +fs.readFileSync(path.join(PROFILE, 'EBWebView', 'DevToolsActivePort'), 'utf8').split(/\r?\n/)[0] || PORT; } catch { return PORT; } };
+  // A file older than this run is another run's: an elevated run shares the app's own profile.
+  const active = () => { try { const f = path.join(PROFILE, 'EBWebView', 'DevToolsActivePort'); return fs.statSync(f).mtimeMs >= t0 && +fs.readFileSync(f, 'utf8').split(/\r?\n/)[0] || PORT; } catch { return PORT; } };
   let port = PORT;
   for (let i = 0; i < 180 && !ver && app.exitCode === null && !spawnErr; i++) { await sleep(500); port = active(); ver = await fetch(`http://127.0.0.1:${port}/json/version`).then(r => r.json(), () => null); }
-  check('the app starts and its debugging port answers (DevTools off in Release)', ver, ver && ver.Browser);
+  clearPolicy();   // read once, when WebView2 starts
+  check('the app starts and its debugging port answers (DevTools off in Release)', ver, ver && `${ver.Browser}${elevated ? ', elevated' : ''}`);
   if (!ver) {   // say why: did the app exit, did WebView2 start, which session (0 has no desktop to show a window on)
     const files = (() => { try { return fs.readdirSync(path.join(PROFILE, 'EBWebView')).join(', '); } catch (e) { return e.code; } })();
     const policy = ps(String.raw`'HKLM:\SOFTWARE\Policies\Microsoft\Edge', 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2', 'HKCU:\SOFTWARE\Policies\Microsoft\Edge' | ? { Test-Path $_ } | % { "$_ " + (((Get-ItemProperty $_).PSObject.Properties | ? Name -notlike 'PS*' | % { "$($_.Name)=$($_.Value)" }) -join ' ') }; exit 0`);
@@ -65,22 +192,27 @@ ${seen || 'no CimCity or WebView2 process'}`);
     throw new Error('no debugging port');
   }
 
-  ws = new WebSocket(ver.webSocketDebuggerUrl);
-  let id = 0; const wait = new Map();
-  ws.onmessage = e => { const m = JSON.parse(e.data); if (wait.has(m.id)) { wait.get(m.id)(m); wait.delete(m.id); } };
-  await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; });
-  const send = (method, params = {}, sessionId) => new Promise(r => { const i = ++id; wait.set(i, r); ws.send(JSON.stringify({ id: i, method, params, sessionId })); });
-  let target;
-  for (let i = 0; i < 40 && !target; i++) { target = (await send('Target.getTargets')).result.targetInfos.find(t => t.type === 'page' && t.url.startsWith('https://cimcity.example/')); if (!target) await sleep(250); }
+  let id = 0, s, target; const wait = new Map();
+  const send = (method, params = {}, sessionId) => within(new Promise(r => { const i = ++id; wait.set(i, r); ws.send(JSON.stringify({ id: i, method, params, sessionId })); }), 60000, `${method} ${params.expression?.slice(0, 80) ?? ''}`);
+  const attach = async () => {
+    ws = new WebSocket((await fetch(`http://127.0.0.1:${port}/json/version`).then(r => r.json())).webSocketDebuggerUrl);
+    ws.onmessage = e => { const m = JSON.parse(e.data); if (wait.has(m.id)) { wait.get(m.id)(m); wait.delete(m.id); } };
+    await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; });
+    target = null;
+    for (let i = 0; i < 40 && !target; i++) { target = (await send('Target.getTargets')).result.targetInfos.find(t => t.type === 'page' && t.url.startsWith('https://cimcity.example/')); if (!target) await sleep(250); }
+    if (target) s = (await send('Target.attachToTarget', { targetId: target.targetId, flatten: true })).result.sessionId;
+  };
+  await attach();
   check('the window holds the city page', target && target.url.startsWith('https://cimcity.example/'), target && target.url);
-  const s = (await send('Target.attachToTarget', { targetId: target.targetId, flatten: true })).result.sessionId;
   const ev = async e => { const r = (await send('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }, s)).result; if (r.exceptionDetails) throw new Error(`${e}: ${r.exceptionDetails.exception?.description}`); return r.result.value; };
   const until = async (e, ms = 120000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await ev(e).catch(() => false)) return true; await sleep(250); } return false; };
   const shot = async name => fs.writeFileSync(path.join(OUT, `desktop-${name}.png`), Buffer.from((await send('Page.captureScreenshot', { format: 'png' }, s)).result.data, 'base64'));
   const click = async sel => { const p = await ev(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
     for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...p, button: 'left', clickCount: 1 }, s); };
 
-  // The page loaded before we attached: install the counter, then reload so the first count is seen.
+  // Install the counter, then reload so the first count is seen. Not before the first load is done: a reload that lands
+  // before it commits reloads the empty page instead, and the city never comes.
+  check('the page loads', await until(`location.href.startsWith('https://cimcity.example/') && document.readyState === 'complete' && !!document.querySelector('#sourceText')`, 60000));
   await send('Page.enable', {}, s);
   await send('Page.addScriptToEvaluateOnNewDocument', { source: HEIGHTS }, s);
   const tLoad = Date.now();
@@ -129,10 +261,14 @@ ${seen || 'no CimCity or WebView2 process'}`);
   await shot('interior');
   await ev(`document.querySelector('#interior') && closeInterior?.()`).catch(() => {});
 
-  // A script navigation is not a click or a key: the window cancels it and opens no browser (Program.cs, Ours).
-  await ev(`setTimeout(() => location.href = 'https://example.com/', 0), 1`);
-  await sleep(2000);
-  check('a navigation off cimcity.example is cancelled', (await ev('location.href')).startsWith('https://cimcity.example/'));
+  // A script navigation is not a click or a key: the window cancels it and opens no browser (Program.cs, Ours). Chromium
+  // counts one as the user's for about 5 s after a real click or key, and then the app does open the browser, so this waits.
+  const quiet = await until('!navigator.userActivation.isActive', 15000), offsite = 'https://example.com/?cimcity-desktop-test';
+  const already = (await win('names')).map(n => +n.split('|')[0]);
+  await ev(`setTimeout(() => location.href = '${offsite}', 0), 1`);
+  const browser = await win('opened', { url: offsite, sec: 3, not: already });
+  check('a script navigation off cimcity.example is cancelled', (await ev('location.href')).startsWith('https://cimcity.example/'));
+  check('a script navigation opens no browser', quiet && !browser.length, quiet ? `${browser.length} processes were given the address` : 'the last click still counted');
 
   // The City Gate (#4): a name the host refuses answers in the gate, before any dialog; This PC swaps in a new host for
   // this machine, with no dialog, and the city goes live again. Another machine asks in a native Yes/No: not driven here.
@@ -157,14 +293,119 @@ ${seen || 'no CimCity or WebView2 process'}`);
 
   await send('Performance.enable', {}, s);
   result.timings.jsHeapMB = Math.round((await send('Performance.getMetrics', {}, s)).result.metrics.find(m => m.name === 'JSHeapUsedSize').value / 2 ** 20);
+
+  // ---------- the host's own behavior: real input, then the window closing ----------
+  const mine = async () => { const ids = new Set((await win('tree', { pid: app.pid })).map(String)); return (await win('windows')).filter(w => ids.has(w.split('|')[1])); };
+  const main = (await mine()).find(w => w.split('|')[1] === String(app.pid) && w.endsWith('|CimCity'));
+  if (!main) throw new Error('the app has no visible window named CimCity');
+  const hwnd = main.split('|')[0];
+  if (INPUT) {
+    // Every event the page gets, and whether it came from real input. A dialog the page opens can't hide one from the window.
+    await ev(`(() => { window.__in = []; for (const t of ['keydown', 'contextmenu', 'click']) addEventListener(t, e => __in.push({ t, key: e.key, trusted: e.isTrusted, on: e.target.closest?.('a')?.href || e.target.closest?.('[id]')?.id || '' }), true); })()`);
+    const got = () => ev('__in.splice(0)');
+    const sent = async (what, args) => { const e = await win(what, { h: hwnd, ...args }); if (e) throw new Error(`real input was not sent: ${e}`); await sleep(400); };
+    const press = vk => sent('key', { vk });
+    const point = sel => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: Math.round((r.x + r.width / 2) * devicePixelRatio), y: Math.round((r.y + r.height / 2) * devicePixelRatio) }; })()`);
+    const onMap = await ev('({ x: Math.round(innerWidth * .35 * devicePixelRatio), y: Math.round(innerHeight * .55 * devicePixelRatio) })');
+    const fresh = async before => (await mine()).filter(w => !before.includes(w) && !w.includes('|tooltips_class32|')).map(w => w.split('|').slice(2).join(' '));
+    const PLUS = 0x6B, F12 = 0x7B;
+    console.log('INPUT the mouse and keyboard are in use from here');
+    try {
+      await win('top', { h: hwnd, on: true });
+      await sent('click', onMap);   // the page takes the keyboard
+      await got();
+
+      let before = await mine();
+      await press(PLUS); await press(F12); await sleep(1500); await press(PLUS);   // if DevTools opened, it takes the second +
+      const keys = (await got()).filter(e => e.t === 'keydown' && e.trusted).map(e => e.key).join(' ');
+      let extra = await fresh(before);
+      const dev = (await send('Target.getTargets')).result.targetInfos.filter(t => t.url.startsWith('devtools:')).length;
+      check('control: real keys reach the page before and after F12', keys === '+ F12 +', keys || 'no keys');
+      check('F12 opens no DevTools', keys === '+ F12 +' && !extra.length && !dev, `${extra.length} new windows${extra.length ? `: ${extra.join('; ')}` : ''}, ${dev} DevTools targets`);
+
+      before = await mine();
+      await sent('click', { ...onMap, right: true }); await sleep(1000);
+      extra = await fresh(before);
+      const menu = (await got()).filter(e => e.t === 'contextmenu' && e.trusted).length;
+      await sent('click', onMap);   // an open menu would take this one
+      const after = (await got()).filter(e => e.t === 'click' && e.trusted).length;
+      check('control: the right-click reaches the page, and so does the next click', menu === 1 && after === 1, `${menu} contextmenu, then ${after} click`);
+      check('a right-click shows no browser menu', menu === 1 && !extra.length, `${extra.length} new windows${extra.length ? `: ${extra.join('; ')}` : ''}`);
+
+      // The Guide link in the Data dialog. The browser is stopped by process id, and only if it wasn't running already.
+      const URL_ = 'https://cimcity.app/docs/', link = `#dataDlg a[href="${URL_}"]`;
+      if (!await ev(`document.querySelector('#dataDlg').open`)) await click('#tData');
+      const names = await win('names'), at = await ev('location.href');
+      const not = names.map(n => +n.split('|')[0]);
+      const to = await point(link);
+      await got();
+      await sent('click', to);
+      const opened = await win('opened', { url: URL_, sec: 20, not });
+      const hit = (await got()).filter(e => e.t === 'click' && e.trusted).map(e => e.on).join(' ');
+      check('control: the click lands on the external link', hit === URL_, hit || 'no click');
+      check('an external link opens in the default browser', hit === URL_ && opened.length > 0, opened.map(o => o.split('|')[1]).join(', ') || 'no new process was given the address');
+      await sleep(1500);
+      check('the app stays on its page after an external link', await ev('location.href') === at, at);
+      if (opened.length) {
+        const exe = opened[0].split('|')[1].replace(/\.exe$/i, '');
+        if (names.some(n => n.endsWith(`|${exe}`))) console.log(`${exe} was already running, so its new tab is left open`);
+        else await win('stop', { pids: (await win('names')).filter(n => n.endsWith(`|${exe}`)).map(n => +n.split('|')[0]) });
+      }
+
+      // Save is only offered outside live mode. A driver attached over CDP takes the download, so this lets go first.
+      await win('top', { h: hwnd, on: true });
+      if (!await ev(`document.querySelector('#dataDlg').open`)) await click('#tData');
+      const leaving = click('#resetSample'); leaving.catch(() => {});   // the page asks first, and the click waits for the answer
+      await sleep(1000);
+      await send('Page.handleJavaScriptDialog', { accept: true }, s);
+      await leaving;
+      await until(`!document.querySelector('#sourceText').textContent.startsWith('Live: ')`, 20000);
+      if (!await ev(`document.querySelector('#dataDlg').open`)) await click('#tData');
+      await sleep(500);
+      const want = await ev(`crypto.subtle.digest('SHA-256', new TextEncoder().encode(PS_SCRIPT)).then(b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''))`);
+      const dir = await win('downloads'), had = fs.readdirSync(dir), added = () => fs.readdirSync(dir).filter(f => !had.includes(f));
+      const save = await point('#savePs');
+      await got();
+      ws.close(); await sleep(500);
+      await sent('click', save);
+      // In a fresh profile the browser holds a .ps1 back: "could harm your device. Do you want to keep it anyway?"
+      const saved = async s => { for (let i = 0; i < s * 4; i++) { const f = added().find(f => /^Export-CimCity.*\.ps1$/i.test(f)); if (f) return f; await sleep(250); } };
+      let file = await saved(4), kept = '';
+      if (!file && added().some(f => f.endsWith('.crdownload'))) {
+        const pids = await win('tree', { pid: app.pid });
+        for (let i = 0; i < 5 && kept !== 'Keep pressed'; i++) { const e = await win('button', { name: 'Keep', pids }); kept = e ? `Keep not pressed: ${e}` : 'Keep pressed'; if (e) await sleep(500); }
+        file = await saved(10);
+      }
+      const others = added().filter(f => f !== file).join(', ');
+      await win('shot', { h: hwnd, file: path.join(OUT, 'desktop-save.png') });   // the whole window: a CDP screenshot leaves out the browser's own download flyout
+      await attach();
+      const pressed = (await got()).filter(e => e.t === 'click' && e.trusted).map(e => e.on);
+      check('control: the click lands on Save', pressed.includes('savePs'), pressed.join(' ') || 'no click');
+      const body = file && fs.readFileSync(path.join(dir, file));
+      check('Save Export-CimCity.ps1 saves the script', body && createHash('sha256').update(body).digest('hex') === want, file ? `${file}, ${body.length} bytes, the same as the page's script${kept ? `; the browser warned first, ${kept}` : ''}` : `no script in ${dir}; new there: ${others || 'nothing'}; ${kept || 'no warning'}; see desktop-save.png`);
+      if (file) fs.rmSync(path.join(dir, file));   // this run's own copy
+    } finally { await win('top', { h: hwnd, on: false }).catch(() => {}); await win('end').catch(() => {}); console.log('INPUT the mouse and keyboard are free again'); }
+  }
+
+  ws.close();
+  const family = await win('tree', { pid: app.pid }), tClose = Date.now(), alive = app.exitCode === null;
+  await win('close', { h: hwnd });
+  for (let i = 0; i < 100 && app.exitCode === null; i++) await sleep(100);
+  result.timings.closeS = (Date.now() - tClose) / 1000;
+  check('closing the window ends the app', alive && app.exitCode === 0, `exit code ${app.exitCode} after ${result.timings.closeS} s`);
+  let left = family;
+  for (let i = 0; i < 20 && left.length; i++) { await sleep(500); const now = await win('names'); left = family.filter(p => now.some(n => n === `${p}|msedgewebview2` || n.startsWith(`${p}|CimCity`))); }
+  check('closing leaves no process of the app behind', family.length > 1 && !left.length, `${family.length} before, ${left.length} after`);
   result.timings.totalS = (Date.now() - t0) / 1000;
 } catch (e) {
   check('the run finished', false, e.message);
 } finally {
   ws?.close();
-  try { process.kill(app.pid); } catch {}
+  helper?.stdin.end();
+  try { if (app?.exitCode === null) process.kill(app.pid); } catch {}
   await sleep(1500);   // its WebView2 processes let go of the profile
-  try { fs.rmSync(PROFILE, { recursive: true, force: true }); } catch {}
+  try { fs.rmSync(TEMP_PROFILE, { recursive: true, force: true }); } catch {}
+  if (elevated) { clearPolicy(); check('the policy value is gone', policyValue() === null, `${POLICY}, ${POLICY_NAME}`); }
   if (smsLogs) { const after = crashes(); check('no new SMS Provider crash logs', after === crashBefore, `${crashBefore} before, ${after} after, in ${smsLogs}`); }
   result.timings && console.log('timings', JSON.stringify(result.timings));
   fs.writeFileSync(path.join(OUT, 'desktop.json'), JSON.stringify(result, null, 1));
