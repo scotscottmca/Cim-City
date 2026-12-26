@@ -24,11 +24,11 @@ From `INTENT.md`:
 | 44, 55 | Runs as a standard user. No admin needed. |
 | 45, 46 | 3D on a hardware graphics adapter. 2D top-down on a software adapter or none, same layout and features. |
 | 47 | Renderer chosen automatically from the graphics adapter the app actually gets, user can override. If 3D starts on a software adapter, switch to 2D. Must run over Remote Desktop on a server with no GPU. |
-| 49 | Everything on the map is Kenney art (3D models in GLB/OBJ/FBX, 2D sprites). |
+| 49 | Everything on the map is a real model: Kenney's in the beta (GLB/OBJ/FBX, 2D sprites), CIM City's own from Blender in version 1. |
 | 51 | 4-core office machine: city in view 10% CPU target / 20% ceiling, minimised 1% / 2%, memory 1 GB / 2 GB, WMI collection 2% / 4%. |
 | 52 | Stops drawing when minimised or in the background. |
 | 53 | WMI event subscriptions where possible (the engine has to host `Microsoft.Management.Infrastructure`). |
-| 54 | No installer, service, driver or registry changes. Runs from any folder, including a read-only one, and writes only to `%LOCALAPPDATA%\CimCity`. |
+| 54 | No installer, service, driver or registry changes. Runs from any folder, including a read-only one, and writes only its log and saved cities to `%LOCALAPPDATA%\CimCity`, and settings to `%APPDATA%\CimCity`. |
 
 ## What "no GPU over RDP" actually means on Windows
 
