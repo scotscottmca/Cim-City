@@ -10,8 +10,9 @@ description: "Where CimCity stands as of December 26, 2026: what's shipped, what
 
 ## Shipped
 
-December 26 (decisions and docs, no code):
+December 26:
 - **The gaps in the intent are settled** (`docs/intent/INTENT.md`, now 68 statements). The rewrite's beta uses Kenney's models and version 1 uses CIM City's own, scripted and modelled in Blender. The rewrite is test driven. Settings go in `%APPDATA%\CimCity`, and the log and saved cities stay in `%LOCALAPPDATA%\CimCity`. The size bands, the layout seed, the railway, the sample city and the usage ping are settled too.
+- **The real desktop app is tested in CI** (#98, #99): `tests/desktop.mjs` now drives it on both hosted runners and counts as part of the required checks. It opens the debugging port with one policy value and removes it again. With `--input` it also checks F12, right-click, an external link and Save with real keys and clicks, and then that the window closes cleanly.
 - **Milestones:** the rewrite issues have a `rewrite` label and three GitHub milestones: "Explore the city", "v1" and "v1.5".
 - **Issues:** nine older ones closed, with their unfinished checks moved to #92, #95, #101 and #105. #98 to #101 opened for testing, and #102 to #106 for the new decisions.
 
@@ -76,7 +77,7 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 1. **Run the engine smoke test (#79)** on the test devices, including an RDP session to a server with no GPU. It decides between Godot and MonoGame. A GitHub runner with no GPU has already passed the 2D and WMI parts. The app, its results and the device steps are on the branch `Scott/engine-smoke-79`, which goes to main with the device results.
 2. **Decide how a test drives the real app (#100)**, ideally in the same smoke test app. The rewrite is test driven, so this comes before the skeleton.
 3. **Start the first milestone, "Explore the city":** the app skeleton (#80), the renderer switch (#81), every namespace (#82) and the city layout (#83), then buildings (#84), interiors and queries (#85) and search with the taxi tour (#86). Record each Kenney model as it's used (#103).
-4. **On today's app:** make the desktop test drive the real app in CI (#98), then cover the rest of the host (#99).
+4. **On today's app:** decide on the browser opening after a script navigation (#111). Fixes only.
 
 **Waiting on the owner:**
 - **#79:** the session that runs the device rounds, with Remote Control on.
@@ -96,6 +97,8 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 | #86 | P2 | Explore the city | Rewrite: search, go direct, and the taxi tour | Waits on #83. |
 | #100 | P2 | Explore the city | Rewrite: test the real app with no manual steps | Choose how a test drives the real app, before #80. |
 | #103 | P2 | Explore the city | Rewrite: document every Kenney model used | Starts with the first Kenney model used. |
+| #109 | P3 | Explore the city | Rewrite: Godot leaves renderer caches in %APPDATA%\CimCity | ANGLE's cache, or a change to statement 54. |
+| #110 | P3 | Explore the city | Rewrite: Godot's controller support adds DirectInput registry keys | Find a switch, or a change to statement 54. |
 | #87 | P2 | v1 | Rewrite: transit layers | Waits on #83. |
 | #88 | P2 | v1 | Rewrite: real traffic | Waits on #83. |
 | #90 | P2 | v1 | Rewrite: emergency services and garbage | Waits on #83. |
@@ -113,11 +116,14 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 | #105 | P3 | v1.5 | Rewrite: ConfigMgr city | After version 1. |
 | #11 | P4 | v1.5 | ConfigMgr: review of the neighborhood grouping by a product expert | Needs an expert. |
 | #12 | P4 | v1.5 | ConfigMgr live: test on a large site, more Site Traffic cases, non-ASCII site data and a remote SMS Provider | Needs a larger lab. |
-| #98 | P2 |  | CI: tests/desktop.mjs never drives the app on a hosted runner (the debugging port stays shut) | The registry fix, then make it a required check. |
+| #113 | P2 |  | CI: live.py's poll overlap check is flaky, and main's last site deploy was skipped | Publish the site again (the owner's call), then fix the check. |
+| #98 | P2 |  | CI: tests/desktop.mjs never drives the app on a hosted runner (the debugging port stays shut) | Closes with the pull request that makes it part of the required checks. |
 | #9 | P3 |  | WMI provider host grows to 1 GiB over days, perf classes vanish and the self-test fails | Watch the provider host over days and record the result. |
 | #56 | P3 |  | Desktop: give CimCity.exe its app icon (file, taskbar, window) | All of it; the `.ico` already exists. |
-| #99 | P4 |  | Desktop: host behavior with no automated test (F12, context menu, external links, Save, close) | Waits on #98. |
+| #111 | P3 |  | Desktop: a script navigation within 5 s of a click opens the browser | Decide: a fixed list of links, or correct the comment. |
+| #99 | P4 |  | Desktop: host behavior with no automated test (F12, context menu, external links, Save, close) | Closes with the same pull request as #98. |
+| #112 | P4 |  | Desktop: saving the export script asks whether to keep a harmful file | A line beside the button, or leave it to #97. |
 | #101 | P4 |  | Device testing: run rounds unattended when device testing starts again | Parked until device testing starts again. |
 | #102 | P4 |  | Usage ping: consider a hosted analytics service | An idea for later. |
 
-33 open. Closed since the move: #5, #13, #14, #16, #19, #24, #50, #51 and #53 (built, or carried into the rewrite by #92, #95, #101 and #105), #78 (relabel as 0.9.0), #55, #61, #10, #7, #74, #75, #58, #62, #64 and #8 (replaced by rewrite issues #86, #88, #90, #92 and #96), #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).
+38 open. Closed since the move: #5, #13, #14, #16, #19, #24, #50, #51 and #53 (built, or carried into the rewrite by #92, #95, #101 and #105), #78 (relabel as 0.9.0), #55, #61, #10, #7, #74, #75, #58, #62, #64 and #8 (replaced by rewrite issues #86, #88, #90, #92 and #96), #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).
