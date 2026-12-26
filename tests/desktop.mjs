@@ -93,11 +93,13 @@ public static class W {
     var p = new Pt { X = x, Y = y }; ClientToScreen(h, ref p);
     IntPtr at = IntPtr.Zero;
     for (int i = 0; i < 30 && at != h; i++) { if (i > 0) System.Threading.Thread.Sleep(100); at = GetAncestor(WindowFromPoint(p), 2); }
-    if (at != h) { uint o; GetWindowThreadProcessId(at, out o); var c = new StringBuilder(200); GetClassName(at, c, 200); return "another window is at " + p.X + "," + p.Y + ": " + c + " of process " + o; }
+    if (at != h) { uint o; GetWindowThreadProcessId(at, out o); var c = new StringBuilder(200); GetClassName(at, c, 200); return "another window is at " + p.X + "," + p.Y + ": " + c + " of " + System.Diagnostics.Process.GetProcessById((int)o).ProcessName; }
     return Press(p, right); }
   public static string ClickOn(int x, int y, int[] pids) {
     var p = new Pt { X = x, Y = y }; uint o; GetWindowThreadProcessId(GetAncestor(WindowFromPoint(p), 2), out o);
     return Array.IndexOf(pids, (int)o) < 0 ? "a window of process " + o + " is at that point" : Press(p, false); }
+  public static string Front() { uint o; GetWindowThreadProcessId(GetForegroundWindow(), out o); try { return System.Diagnostics.Process.GetProcessById((int)o).ProcessName; } catch { return ""; } }
+  public static void Escape() { var a = new In[2]; a[0].type = a[1].type = 1; a[0].u.k.vk = a[1].u.k.vk = 0x1B; a[1].u.k.flags = 2; SendInput(2, a, Marshal.SizeOf(typeof(In))); }
   static string Press(Pt p, bool right) {
     if (!SetCursorPos(p.X, p.Y)) return "the pointer could not be moved (locked or disconnected desktop?)";
     System.Threading.Thread.Sleep(60);
@@ -119,6 +121,8 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       'top'     { [W]::Top([IntPtr][long]$c.h, [bool]$c.on); $r = '' }
       'click'   { $r = [W]::Click([IntPtr][long]$c.h, $c.x, $c.y, [bool]$c.right) }
       'key'     { $r = [W]::Key([IntPtr][long]$c.h, $c.vk) }
+      # An open Start or Search panel covers every window, and on a fresh Windows 11 runner it can be open from the start.
+      'panel'   { $f = [W]::Front(); $r = $f; if ($f -match '^(StartMenuExperienceHost|SearchHost|ShellExperienceHost)$') { [W]::Escape(); Start-Sleep 1 } }
       'close'   { $r = [W]::PostMessage([IntPtr][long]$c.h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
       'tree'    { $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name); $ids = @([int]$c.pid); do { $n = $ids.Count; $ids = @($ids + @($all | ? { $_.ParentProcessId -in $ids -and $_.Name -eq 'msedgewebview2.exe' } | % { [int]$_.ProcessId }) | Select-Object -Unique) } while ($ids.Count -gt $n); $r = $ids }
       'names'   { $r = @(Get-Process | % { "$($_.Id)|$($_.ProcessName)" }) }
@@ -303,7 +307,10 @@ ${seen || 'no CimCity or WebView2 process'}`);
     // Every event the page gets, and whether it came from real input. A dialog the page opens can't hide one from the window.
     await ev(`(() => { window.__in = []; for (const t of ['keydown', 'contextmenu', 'click']) addEventListener(t, e => __in.push({ t, key: e.key, trusted: e.isTrusted, on: e.target.closest?.('a')?.href || e.target.closest?.('[id]')?.id || '' }), true); })()`);
     const got = () => ev('__in.splice(0)');
-    const sent = async (what, args) => { const e = await win(what, { h: hwnd, ...args }); if (e) throw new Error(`real input was not sent: ${e}`); await sleep(400); };
+    const sent = async (what, args) => { let e = await win(what, { h: hwnd, ...args });
+      if (e && what === 'click') { const front = await win('panel'); await win('top', { h: hwnd, on: true }); e = await win(what, { h: hwnd, ...args }); if (e) e += ` (in front: ${front})`; }
+      if (e) { await win('shot', { h: hwnd, file: path.join(OUT, 'desktop-blocked.png') }); throw new Error(`real input was not sent: ${e}`); }
+      await sleep(400); };
     const press = vk => sent('key', { vk });
     const point = sel => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: Math.round((r.x + r.width / 2) * devicePixelRatio), y: Math.round((r.y + r.height / 2) * devicePixelRatio) }; })()`);
     const onMap = await ev('({ x: Math.round(innerWidth * .35 * devicePixelRatio), y: Math.round(innerHeight * .55 * devicePixelRatio) })');
@@ -316,7 +323,8 @@ ${seen || 'no CimCity or WebView2 process'}`);
       await got();
 
       let before = await mine();
-      await press(PLUS); await press(F12); await sleep(1500); await press(PLUS);   // if DevTools opened, it takes the second +
+      await press(PLUS); await press(F12); await sleep(1500);
+      await press(PLUS).catch(() => {});   // if DevTools opened, it has the keyboard and the second + never reaches the page
       const keys = (await got()).filter(e => e.t === 'keydown' && e.trusted).map(e => e.key).join(' ');
       let extra = await fresh(before);
       const dev = (await send('Target.getTargets')).result.targetInfos.filter(t => t.url.startsWith('devtools:')).length;
