@@ -103,13 +103,30 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7
         with:
           node-version: '24'
-      # Not required yet: on the hosted runner the app starts with a window, but WebView2 ignores the WEBVIEW2_* variables
-      # that open the debugging port, unlike on a real machine. Its log says why when it fails.
-      - name: Drive the app over CDP (tests/desktop.mjs)
+      # The job runs elevated here, so the test opens the debugging port with a policy value under HKLM and removes it again
+      # (tests/desktop.mjs says why). --input also sends real keys and clicks: the hosted runner has an unlocked desktop.
+      - name: Drive the app over CDP and with real input (tests/desktop.mjs)
+        timeout-minutes: 6
+        run: |
+          node tests/desktop.mjs --input --exe out/$env:RID/CimCity.Desktop.exe
+          if ($LASTEXITCODE) { throw "tests/desktop.mjs exited $LASTEXITCODE" }
+      - name: No policy value is left behind
+        if: always()
+        run: |
+          $k = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          if ((Test-Path $k) -and (Get-Item $k).GetValueNames() -contains 'CimCity.Desktop.exe') { throw 'the test left its policy value behind' }
+      # TEMPORARY, removed before merge: a Debug build leaves DevTools and the browser menu on, so those checks must fail.
+      - name: TEMPORARY counter-check with a Debug build
+        if: always()
         continue-on-error: true
         run: |
-          node tests/desktop.mjs --exe out/$env:RID/CimCity.Desktop.exe
-          if ($LASTEXITCODE) { throw "tests/desktop.mjs exited $LASTEXITCODE" }
+          dotnet publish desktop/CimCity.Desktop -c Debug -r $env:RID -o out/debug
+          Copy-Item tests/out tests/out-release -Recurse
+          node tests/desktop.mjs --input --exe out/debug/CimCity.Desktop.exe
+          "exit $LASTEXITCODE, expected 1"
+          Copy-Item tests/out/desktop.json tests/out-release/desktop-debug.json
+          Remove-Item tests/out -Recurse; Rename-Item tests/out-release out
+          exit 0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         if: always()
         with:
