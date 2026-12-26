@@ -4,7 +4,7 @@ Design compared: `docs/intent/INTENT.md` (60 statements, approved 16 December 20
 
 How deviations are classified: INTENT.md is the newest design. An older issue, design doc or code comment that records a choice INTENT.md now overrules doesn't make that difference intentional any more. Those findings are marked `Unexplained deviation`, and the older record is named in the Code line so it can be retired. A finding is `Intentional deviation` only where its record still fits INTENT.md.
 
-Decisions on 16 December 2026: statements 43 and 48 were amended, so those findings are settled. Every other High finding was sent to the engine rewrite (statement 42); each carries a "Settled" line saying so. Medium and Low findings were triaged the same day; each carries a "Settled" line.
+Decisions on 16 December 2026: statements 43 and 48 were amended, so those findings are settled. Every other High finding was sent to the engine rewrite (statement 42); each carries a "Settled" line saying so. Medium and Low findings were triaged the same day; each carries a "Settled" line. INTENT.md was amended again on 26 December 2026 (among others, statements 49 on art and 54 on folders), so where a "Settled" line disagrees with it, go by INTENT.md.
 
 Line numbers for `web/index.html` and `desktop/CimCity.Desktop/Program.cs` were read at 51917d1.
 

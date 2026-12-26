@@ -1,6 +1,6 @@
 # CIM City: what it was meant to be
 
-This is the original intent for CIM City, captured in an interview on 16 December 2026, before anyone compared it with the code. It's written so each statement can be checked against what got built. Every item left open in the first draft was settled the same day.
+This is the original intent for CIM City, captured in an interview on 16 December 2026, before anyone compared it with the code. It's written so each statement can be checked against what got built. Every item left open in the first draft was settled the same day. The gaps found later were settled on 26 December 2026.
 
 Where this file and the code disagree, the disagreement is the finding. Don't quietly edit this file to match the code.
 
@@ -9,7 +9,7 @@ Where this file and the code disagree, the disagreement is the finding. Don't qu
 1. CIM City is a live, explorable model of the Windows CIM/WMI repository on the device it runs on. It looks and plays like a city-building game in the style of SimCity.
 2. It exists because WMI Explorer is widely used but unmaintained and no fun to use. CIM City should do its job and be enjoyable while doing it.
 3. It is roughly 70% explorer and 30% tool. When understanding and exploring the device conflicts with getting a task done fast, exploring wins, except for the "go direct" route in statement 34.
-4. It is a free, open-source community tool.
+4. It is a free, open-source community tool. The repository goes public with the version 1 release, once its history has been checked for secrets and machine names.
 
 ## Who it's for
 
@@ -23,12 +23,12 @@ Where this file and the code disagree, the disagreement is the finding. Don't qu
 9. Inside each settlement, classes are grouped into districts by subject, such as hardware, networking, processes, services, security and storage.
 10. The layout looks as much like a real city and suburbs as possible, not a grid of boxes.
 11. Every building is reachable by road. No building stands without a road to it. Associations may shape the road layout, but don't have to.
-12. Buildings are mostly decorative, but a building's size follows its class's instance count (residents): more instances get a bigger Kenney building model, fewer get a smaller one.
-13. Building size changes live. When a class's instance count crosses a size band, a construction crew upgrades or downsizes the building.
+12. Buildings are mostly decorative, but a building's size follows its class's instance count (residents): more instances get a bigger building model, fewer get a smaller one.
+13. Building size changes live. When a class's instance count crosses a size band, a construction crew upgrades or downsizes the building. The bands are 0, 1, 2 to 4, 5 to 19, 20 to 99, 100 to 499, 500 to 1,999, and 2,000 or more.
 14. Two devices with different WMI contents produce visibly different cities. No two cities should look alike.
-15. The same device produces the same city on every launch. The layout is worked out from the device itself (its namespaces and classes, plus something about the machine that doesn't change), not at random.
+15. The same device produces the same city on every launch. The layout is worked out from the device itself (its namespaces and classes, plus Windows' own machine ID, `MachineGuid`), not at random. The machine ID is hashed with a CimCity salt before it's used. Only the hash is ever saved, and neither leaves the device.
 16. The user can save their city and load it again later, to keep what has changed or grown since the city was first laid out.
-17. Namespaces and classes the current user can't read (for example when not running as admin) appear as locked or fenced-off areas. They are not silently left out. A class that can't be read for any other reason (a timeout, a failed provider, an error) is cordoned off as roadworks, with Kenney barriers and cones and a sign naming the reason, such as "Couldn't read: timed out". Hovering over it shows the full reason. The emergency services never respond to CimCity's own failed reads.
+17. Namespaces and classes the current user can't read (for example when not running as admin) appear as locked or fenced-off areas. They are not silently left out. A class that can't be read for any other reason (a timeout, a failed provider, an error) is cordoned off as roadworks, with barriers and cones and a sign naming the reason, such as "Couldn't read: timed out". Hovering over it shows the full reason. The emergency services never respond to CimCity's own failed reads.
 
 ## Making it feel alive
 
@@ -60,7 +60,7 @@ Where this file and the code disagree, the disagreement is the finding. Don't qu
 33. On the tour, the camera follows the taxi from the rank to the destination. It stops at each step of the namespace path: `root`, then the namespace, then the district, then the class.
 34. "Go direct" skips the taxi and the animation entirely.
 35. An underground metro shows WMI providers. Stations are provider DLLs or the `WmiPrvSE.exe` hosts, and each line shows which buildings that provider serves.
-36. An overground railway links settlements, showing connections between namespaces.
+36. An overground railway links settlements, showing connections between namespaces. A main line follows parent and child namespaces, so every settlement has a station. Extra lines join namespaces served by the same WMI provider.
 37. A tram network shows inheritance. Each tram route runs from a `CIM_*` ancestor through to the `Win32_*` (and other) classes that descend from it, and the tram lines stay visible on the streets even when no tram is running.
 
 ## Inside a building
@@ -79,7 +79,7 @@ Where this file and the code disagree, the disagreement is the finding. Don't qu
 
 44. It runs as a standard user and offers to relaunch as admin to unlock more of the city.
 45. When the app gets a hardware graphics adapter, the city is drawn in 3D.
-46. When the app gets only a software adapter (such as the Microsoft Basic Render Driver), or none, the city is drawn as a 2D top-down map, made from Kenney assets (2D kits, or the 3D models rendered top-down ahead of time). It has the same layout and features: vehicles, crews and the taxi still move, and the user can still enter buildings and query.
+46. When the app gets only a software adapter (such as the Microsoft Basic Render Driver), or none, the city is drawn as a 2D top-down map, made from the art in statement 49 (2D kits, or the 3D models rendered top-down ahead of time). It has the same layout and features: vehicles, crews and the taxi still move, and the user can still enter buildings and query.
 47. The renderer is chosen automatically from the graphics adapter the app actually gets at start-up, not from whether the machine has a GPU or whether the session is Remote Desktop. A Remote Desktop session can get a software adapter even on a server with a GPU. If the 3D renderer starts on a software adapter, the app switches to 2D. The user can override the choice. It must run over Remote Desktop on a server with no GPU.
 
 ## What it must never do
@@ -92,7 +92,7 @@ Where this file and the code disagree, the disagreement is the finding. Don't qu
     - In ConfigMgr namespaces, only methods on a fixed allow-list can be called.
 
     Nothing else ever changes the device: no property writes and no creating or deleting instances. Police, ambulances and fire crews never act on the device.
-49. Everything on the map comes from Kenney's models (https://kenney.nl/). Shapes or images drawn in code fill a gap only when no Kenney model exists for the thing, and only when absolutely necessary.
+49. Every building, vehicle, person and prop on the map is a real model. The beta (every release of the rewrite before version 1) uses Kenney's models (https://kenney.nl/). Version 1 uses CIM City's own, written as scripts and modelled and rendered in Blender through Blender MCP, and no Kenney model is left in it. Shapes or images drawn in code fill a gap only when there's no model for the thing, and only when absolutely necessary. The engine's own lighting, shaders, particles, water and terrain don't count as drawn in code.
 50. Nothing about the device's WMI contents ever leaves the device. The usage ping in statements 57 to 59 is the only network traffic it starts on its own.
 51. It is not resource intensive. Measured on an ordinary 4-core office machine, each figure has a target and a hard ceiling. Going over the target is a warning; going over the ceiling fails.
 
@@ -105,19 +105,19 @@ Where this file and the code disagree, the disagreement is the finding. Don't qu
 
 52. When the app is minimised or in the background, it stops drawing.
 53. It uses WMI event subscriptions where possible. Where it has to poll, it polls no class more often than once every 2 seconds as a target, and never more often than once a second.
-54. It needs no installer, service, driver or registry changes, and runs from any folder, including a read-only one. The only place it writes is a per-user data folder, `%LOCALAPPDATA%\CimCity`, which holds the Services desk log (statement 48), saved cities (statement 16) and settings.
+54. It needs no installer, service, driver or registry changes, and runs from any folder, including a read-only one. It writes to two per-user folders and nowhere else. `%LOCALAPPDATA%\CimCity` holds the Services desk log (statement 48) and saved cities (statement 16), and never roams. `%APPDATA%\CimCity` holds settings only, so they can follow the user to another PC. Settings never contain anything read from WMI (statement 50).
 55. It doesn't require admin rights.
 56. Connecting to remote devices is out of scope for now. It is planned for later, so the design shouldn't rule it out.
 
 ## Usage statistics
 
-57. It sends an anonymous usage ping. It is on by default, with a notice on first run and a setting to turn it off.
+57. It sends an anonymous usage ping to a small Cloudflare Worker that the owner runs on a cimcity.app subdomain. The Worker stores the fields in statement 58 and the date, and no IP addresses. It is on by default, with a notice on first run and a setting to turn it off.
 58. The ping contains only the app version, the Windows version, the renderer in use (3D or 2D) and a random install ID. It never contains anything about the city or the device's WMI contents.
 59. If the ping fails or there is no network, it does nothing. No error shown, no retry loop.
 
 ## What "done" means
 
-60. Version 1 is done when statements 1 to 65 are all true. Only two things are deferred: remote connections (statement 56) and the ConfigMgr city (statement 66), which is planned for version 1.5.
+60. Version 1 is done when statements 1 to 65, 67 and 68 are all true. Every release of the rewrite before that is a beta. Only two things are deferred: remote connections (statement 56) and the ConfigMgr city (statement 66), which is planned for version 1.5.
 
 ## Also in version 1
 
@@ -126,9 +126,16 @@ These were in the app before this file was written, and were kept when it was ch
 61. The device's CPU load shows as the sky over the city, and its memory use shows as the water level in a water tower.
 62. Day and night follow the device's clock by default. The user can fix it to day or to night instead.
 63. When a class is deleted, its building is boarded up and a garbage truck takes it away. Garbage collection is a city service of its own, apart from the three emergency services (statement 24), and like them it never changes the device.
-64. A hand-made sample city is available as a demo. It is always labelled as a sample and never presented as the device (statement 7).
+64. A hand-made sample city is available as a demo. It appears only when the user chooses it: from the menu, or from the error screen when WMI can't be read at all. The app always opens on the real device. The sample is always labelled as a sample and never presented as the device (statement 7).
 65. Busy buildings are shown by real traffic (statement 21), not by a heat tint on the buildings.
 
 ## After version 1
 
 66. Version 1.5 adds a ConfigMgr city: the SMS Provider's site namespace and the client's `root\ccm` namespaces, with neighbourhoods grouped by feature area. It is not part of version 1.
+
+## How the rewrite is made
+
+Added on 26 December 2026. Both are part of version 1 (statement 60).
+
+67. The rewrite is test driven. Work on each issue starts with failing tests for its "done when" list, and nothing merges until they pass in CI, including a run of the real app. The only manual checks are on a short written list with a reason for each, such as frame rate on a real GPU and how the city looks.
+68. Every Kenney model the beta uses is documented in detail: its kit and file, where it's used, its size and footprint, its colours, and any moving parts. The record is good enough to write CIM City's own replacement from.

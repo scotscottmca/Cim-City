@@ -1,14 +1,19 @@
 ---
-description: "Where CimCity stands as of December 16, 2026: what's shipped, what's open, and the recommended next steps."
+description: "Where CimCity stands as of December 26, 2026: what's shipped, what's open, and the recommended next steps."
 ---
 
 # Project status
 
-**December 16, 2026.** This repository started fresh on November 24 from the archive repository's main. The archive keeps the full history, the old issue numbers (#1 to #184) and the long status notes with every measurement.
+**December 26, 2026.** This repository started fresh on November 24 from the archive repository's main. The archive keeps the full history, the old issue numbers (#1 to #184) and the long status notes with every measurement.
 
 **The owner's rule for now:** no performance or device testing until feature work is done. Functional suites (smoke, live, zoom, a11y, story) still run on every PR.
 
 ## Shipped
+
+December 26 (decisions and docs, no code):
+- **The gaps in the intent are settled** (`docs/intent/INTENT.md`, now 68 statements). The rewrite's beta uses Kenney's models and version 1 uses CIM City's own, scripted and modelled in Blender. The rewrite is test driven. Settings go in `%APPDATA%\CimCity`, and the log and saved cities stay in `%LOCALAPPDATA%\CimCity`. The size bands, the layout seed, the railway, the sample city and the usage ping are settled too.
+- **Milestones:** the rewrite issues have a `rewrite` label and three GitHub milestones: "Explore the city", "v1" and "v1.5".
+- **Issues:** nine older ones closed, with their unfinished checks moved to #92, #95, #101 and #105. #98 to #101 opened for testing, and #102 to #106 for the new decisions.
 
 December 16:
 - **What CimCity was meant to be** (`docs/intent/INTENT.md`): 66 numbered statements from an interview with the owner, each one checkable against the code.
@@ -68,52 +73,51 @@ The machine this is developed on is a ConfigMgr site server with the client inst
 
 The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`, statement 42). Today's app gets fixes only. New features go into the rewrite, using the drift report as its checklist.
 
-1. **Run the engine smoke test (#79)** in `docs/intent/engine-choice.md` on the test devices, including an RDP session to a server with no GPU. It decides between Godot and MonoGame.
-2. **Start the rewrite** with the P1 issues everything else depends on: the app skeleton (#80), the renderer switch (#81), reading every namespace (#82) and the city layout (#83). The order and the five open decisions are in `docs/intent/STATUS.md`.
+1. **Run the engine smoke test (#79)** on the test devices, including an RDP session to a server with no GPU. It decides between Godot and MonoGame. A GitHub runner with no GPU has already passed the 2D and WMI parts. The app, its results and the device steps are on the branch `Scott/engine-smoke-79`, which goes to main with the device results.
+2. **Decide how a test drives the real app (#100)**, ideally in the same smoke test app. The rewrite is test driven, so this comes before the skeleton.
+3. **Start the first milestone, "Explore the city":** the app skeleton (#80), the renderer switch (#81), every namespace (#82) and the city layout (#83), then buildings (#84), interiors and queries (#85) and search with the taxi tour (#86). Record each Kenney model as it's used (#103).
+4. **On today's app:** make the desktop test drive the real app in CI (#98), then cover the rest of the host (#99).
 
 **Waiting on the owner:**
-- **The smoke test results** on the test devices.
-- **Re-scoping the open issues** for the rewrite.
-- **#16 and #5:** the REMOTEUI visit, to fix the client and tick the client-side box.
-- **#53:** a way into DevTools.
+- **#79:** the session that runs the device rounds, with Remote Control on.
 - **#6:** the signing choice and its secrets.
 
 ## Open issues
 
-| # | Priority | Issue | Left |
-|---|---|---|---|
-| #79 | P1 | Engine smoke test on the test devices | All of it; blocks the rewrite. |
-| #80 | P1 | Rewrite: app skeleton, portable and unelevated | Waits on #79. |
-| #81 | P1 | Rewrite: choose 3D or 2D from the graphics adapter | Waits on #79. |
-| #82 | P1 | Rewrite: read every namespace, fence what can't be read | Waits on #79. |
-| #83 | P1 | Rewrite: city layout | Waits on #79 and the seed-key decision. |
-| #84 | P2 | Rewrite: buildings, size and names | Waits on #83 and the size-band decision. |
-| #85 | P2 | Rewrite: building interiors and read-only queries | Waits on #80. |
-| #86 | P2 | Rewrite: search, go direct, and the taxi tour | Replaces #55. |
-| #87 | P2 | Rewrite: transit layers | What counts as connected namespaces. |
-| #88 | P2 | Rewrite: real traffic | Replaces #61 and #10. |
-| #90 | P2 | Rewrite: emergency services and garbage | Replaces #7. |
-| #92 | P2 | Rewrite: resource budget and background pause | Related to #9. |
-| #89 | P3 | Rewrite: construction for everything new | Waits on #83. |
-| #91 | P3 | Rewrite: save and load a city | Waits on #83. |
-| #93 | P3 | Rewrite: relaunch as admin | Waits on #82. |
-| #94 | P3 | Rewrite: usage ping | Where it goes and who runs it. |
-| #95 | P3 | Rewrite: carry over what's kept | When the sample city appears. |
-| #96 | P3 | Rewrite: everything from Kenney | Replaces #74 and #75 for the rewrite. |
-| #97 | P4 | Retire the browser viewer, export script and site | Blocked until the rewrite catches up. |
-| #6 | P3 | Desktop: packaging and signing | The signing choice and secrets. |
-| #9 | P3 | WMI provider host grows to 1 GiB (bug) | Performance phase: read the watcher's CSV. |
-| #50 | P3 | Desktop: themed confirmation dialogs | All of it; the dialogs stay host-owned. |
-| #51 | P3 | Services desk: methods as buttons | All of it. |
-| #56 | P3 | Desktop: the app icon | All of it; the `.ico` already exists. |
-| #5 | P4 | Services desk | The owner's call on a test instance, at the REMOTEUI visit. |
-| #11 | P4 | ConfigMgr grouping reviewed by an expert | Needs an expert. |
-| #12 | P4 | ConfigMgr live on a large site | Needs a larger lab. |
-| #13 | P4 | Region terrain | Performance only. |
-| #14 | P4 | Day/night cycle | Performance only. |
-| #16 | P4 | ConfigMgr phase 3: actions | The client-side box, at the REMOTEUI visit. |
-| #19 | P4 | CPU and memory in the city | Performance only. |
-| #24 | P4 | Housekeeping after the test rounds | The second test machine and the Mac. |
-| #53 | P4 | Services desk: hand-made request checks | A way into DevTools. |
+| # | Priority | Milestone | Issue | Left |
+|---|---|---|---|---|
+| #79 | P1 | Explore the city | Engine smoke test on the test devices | The device rounds. The runner results are in; blocks the rewrite. |
+| #80 | P1 | Explore the city | Rewrite: app skeleton, portable and unelevated | Waits on #79 and #100. |
+| #81 | P1 | Explore the city | Rewrite: choose 3D or 2D from the graphics adapter | Waits on #79. |
+| #82 | P1 | Explore the city | Rewrite: read every namespace, fence what can't be read | Waits on #79. |
+| #83 | P1 | Explore the city | Rewrite: city layout | Waits on #79. |
+| #84 | P2 | Explore the city | Rewrite: buildings, size and names | Waits on #83. |
+| #85 | P2 | Explore the city | Rewrite: building interiors and read-only queries | Waits on #80. |
+| #86 | P2 | Explore the city | Rewrite: search, go direct, and the taxi tour | Waits on #83. |
+| #100 | P2 | Explore the city | Rewrite: test the real app with no manual steps | Choose how a test drives the real app, before #80. |
+| #103 | P2 | Explore the city | Rewrite: document every Kenney model used | Starts with the first Kenney model used. |
+| #87 | P2 | v1 | Rewrite: transit layers | Waits on #83. |
+| #88 | P2 | v1 | Rewrite: real traffic | Waits on #83. |
+| #90 | P2 | v1 | Rewrite: emergency services and garbage | Waits on #83. |
+| #92 | P2 | v1 | Rewrite: resource budget and background pause | Waits on #80. |
+| #6 | P3 | v1 | Desktop: packaging and signing for Windows 11 | The signing choice and its secrets. No installer. |
+| #89 | P3 | v1 | Rewrite: construction for everything new | Waits on #83. |
+| #91 | P3 | v1 | Rewrite: save and load a city | Waits on #83. |
+| #93 | P3 | v1 | Rewrite: relaunch as admin | Waits on #82. |
+| #94 | P3 | v1 | Rewrite: usage ping | The Worker, the ping and the privacy page. |
+| #95 | P3 | v1 | Rewrite: carry over what's kept | Waits on #80. |
+| #96 | P3 | v1 | Rewrite: Kenney art for the beta | Runs through the whole beta. |
+| #104 | P3 | v1 | Rewrite: CIM City's own models, scripted in Blender | Waits on #103; gates version 1. |
+| #106 | P3 | v1 | Go public with v1: check the history first | All of it, before version 1 ships. |
+| #97 | P4 | v1 | Retire the browser viewer, export script and site | Blocked until the rewrite catches up. |
+| #105 | P3 | v1.5 | Rewrite: ConfigMgr city | After version 1. |
+| #11 | P4 | v1.5 | ConfigMgr: review of the neighborhood grouping by a product expert | Needs an expert. |
+| #12 | P4 | v1.5 | ConfigMgr live: test on a large site, more Site Traffic cases, non-ASCII site data and a remote SMS Provider | Needs a larger lab. |
+| #98 | P2 |  | CI: tests/desktop.mjs never drives the app on a hosted runner (the debugging port stays shut) | The registry fix, then make it a required check. |
+| #9 | P3 |  | WMI provider host grows to 1 GiB over days, perf classes vanish and the self-test fails | Watch the provider host over days and record the result. |
+| #56 | P3 |  | Desktop: give CimCity.exe its app icon (file, taskbar, window) | All of it; the `.ico` already exists. |
+| #99 | P4 |  | Desktop: host behavior with no automated test (F12, context menu, external links, Save, close) | Waits on #98. |
+| #101 | P4 |  | Device testing: run rounds unattended when device testing starts again | Parked until device testing starts again. |
+| #102 | P4 |  | Usage ping: consider a hosted analytics service | An idea for later. |
 
-33 open. Closed since the move: #78 (relabel as 0.9.0), #55, #61, #10, #7, #74, #75, #58, #62, #64 and #8 (replaced by rewrite issues #86, #88, #90, #92 and #96), #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).
+33 open. Closed since the move: #5, #13, #14, #16, #19, #24, #50, #51 and #53 (built, or carried into the rewrite by #92, #95, #101 and #105), #78 (relabel as 0.9.0), #55, #61, #10, #7, #74, #75, #58, #62, #64 and #8 (replaced by rewrite issues #86, #88, #90, #92 and #96), #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).
