@@ -34,3 +34,33 @@ Two workflows run on pull requests:
 ## Class and namespace events
 
 Creating a class or a namespace needs an elevated shell, so no runner or stubbed host can see the real event. `tests/elevated-events.ps1 -App <folder with the desktop build>` (run from an elevated PowerShell) starts the self-test with `CIMCITY_TEST_WATCH_SEC` and `CIMCITY_TEST_EXPECT=1`, waits for `WATCH READY`, then creates and deletes a scratch class and namespace three times. Pass: `ok   watch: class and namespace events seen ...`, the new namespace listed and `/api/classes` 200 for it, and both scratch objects gone at the end.
+
+## The rewrite: how a test drives the real app
+
+**Proposed, awaiting the owner's choice (#100).** Nothing here is built yet, apart from a trial in `tests/engine-smoke`.
+
+The rule is statement 67 of `docs/intent/INTENT.md`: tests come first, and nothing merges until they pass in CI, including a run of the real app.
+
+| Option | For | Against |
+|---|---|---|
+| **1. A test mode in the app, started and checked by an outside script (proposed)** | Tests the exported app that users get. Steps know the app's state, so they don't guess at pixels or timing. One JSON result file. Tried on 26 December 2026 and passed in 2D and 3D, on a GPU and on a hosted runner. | Test code ships in the app, so it must start only from the command line, change nothing on the device and send nothing. Clicks it feeds to the engine skip Windows. |
+| 2. The engine's own test runner (GdUnit4Net) | Good for parts: layout, size bands, class names. Runs with `dotnet test`. | Its scene tests start the Godot editor program (`GODOT_BIN`), not the exported app. It can't see a broken export, a missing window or a crash at exit. |
+| 3. Input from Windows only (`SendInput`, UI Automation) | Closest to a person. Needs no test code in the app. | The city is one drawn surface, so the test has to find buildings by position. Slow, breaks when the layout changes, and needs an unlocked desktop that nobody is using. |
+
+The proposal is option 1, with one real click from option 3 as its control, and option 2 or plain xUnit for logic that needs no window.
+
+The outside script isn't optional. In the trial, a build with a known crash at exit passed every check inside the app, and only the script's exit code check failed.
+
+- **Layers:** unit tests for logic on every pull request, then the exported app in test mode on `windows-latest` (no GPU, so the 2D path), then the same app once with 3D forced.
+- **What each run of the real app checks:** it starts, Windows shows its window, the scene fits the adapter, `root\cimv2` is listed, the city isn't blank, a fed click and one real click both select the right building, a click on empty ground selects nothing, and it closes with exit code 0. Each issue adds its own "done when" steps.
+- **Result:** one JSON file and the screenshots, kept as run artifacts.
+- **What CI can run:** a hosted runner has no GPU but does have an unlocked desktop. On 26 December 2026 the 2D scene (Compatibility on ANGLE) and the 3D scene (Forward+ on Direct3D 12, in software, about 19 fps) both started there, and a real mouse click arrived.
+
+Manual checks, and why each can't be automated:
+
+| Check | Why it stays manual |
+|---|---|
+| 3D on a real GPU: it looks right and runs at 30 fps | Hosted runners have no GPU. The driver script itself runs there unchanged. |
+| CPU and memory against statement 51 on an ordinary 4-core PC | A runner is a shared 2-core virtual machine, and its figures moved by a third or more between runs. CI can only catch a large jump. |
+| 2D over Remote Desktop to a server with no GPU | A runner has no RDP session. |
+| How the city looks and whether it's pleasant to explore | A judgement. CI keeps screenshots to help. |

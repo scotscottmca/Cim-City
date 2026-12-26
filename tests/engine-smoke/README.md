@@ -23,6 +23,17 @@ C:\CimCitySmoke\CimCitySmoke.exe -- --view 60 --min 60 --force-2d
 C:\CimCitySmoke\CimCitySmoke.exe -- --view 60 --min 60 --force-3d
 ```
 
-Arguments for the app go after `--`.
+Arguments for the app go after `--`. `Main.cs` lists them all.
+
+## Trial test mode (#100)
+
+`--test <dir>` makes the app run its own checks: the scene fits the adapter, the window is open, `root\cimv2` is listed, the city is drawn, and a click selects the building under it. It writes `result.json` and `screen.png`, and exits 0 or 1. `drive.ps1` starts it and adds what only an outside process can see: Windows shows the window, one real mouse click arrives (`-OsClick`), and the app closes with exit code 0.
+
+```
+pwsh tests/engine-smoke/drive.ps1 -Exe <CimCitySmoke.exe> -Out <dir> -OsClick
+pwsh tests/engine-smoke/drive.ps1 -Exe <CimCitySmoke.exe> -Out <dir> -AppArgs '--keep-templates'
+```
+
+The second one has to fail on a machine with a `kits` folder beside the exe: it brings back the crash at exit that the first build had.
 
 No build to download? Artifacts expire, and runs can be deleted. Until the workflow is on `main`, GitHub refuses to start it by hand ("workflow not found on the default branch"), so push a change to a file in this folder: that starts it. Then use the new run ID.

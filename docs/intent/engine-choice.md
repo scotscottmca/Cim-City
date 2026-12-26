@@ -154,7 +154,7 @@ Measure CPU with `typeperf "\Process(CimCitySmoke)\% Processor Time" -si 1 -sc 1
 
 ## Smoke test results so far
 
-The test app is in `tests/engine-smoke` (Godot 4.8 stable, .NET 10, `Microsoft.Management.Infrastructure` 3.0.0), on branch `Scott/engine-smoke-79`. The Engine smoke workflow exports it on a GitHub Windows runner and also runs it there. The runner has no GPU, so it's a first look at the WARP path. It isn't run B: there's no RDP, the runner has 2 cores, and its CPU is a cloud VM's, so the CPU figures are indicative only. The device runs A to E are still to do. The steps are in `docs/intent/smoke-rounds.md`.
+The test app is in `tests/engine-smoke` (Godot 4.8 stable, .NET 10, `Microsoft.Management.Infrastructure` 3.0.0), on branch `Scott/engine-smoke-79`. The Engine smoke workflow exports it on a GitHub Windows runner and also runs it there. The runner has no GPU, so it's a first look at the WARP path. It isn't run B: there's no RDP, the runner has 2 cores, and its CPU is a cloud VM's, so the CPU figures are indicative only. The device runs so far are in the next section.
 
 Evidence: [Engine smoke run 49915050577](https://github.com/scotscottmca/Cim-City/actions/runs/49915050577) (first working export), [49915935610](https://github.com/scotscottmca/Cim-City/actions/runs/49915935610) and [49917316099](https://github.com/scotscottmca/Cim-City/actions/runs/49917316099) (option comparison). Logs and screenshots are in each run's `runner-logs` artifact.
 
@@ -178,9 +178,33 @@ What the runner showed (Windows Server, Microsoft Basic Render Driver):
 - Godot keeps drawing when minimised by default. Setting `RenderingServer.RenderLoopEnabled = false` and a long low-processor sleep on minimise brings it to about 1%. Statement 52 is app code, not an engine default.
 - Low-processor mode didn't skip frames even with nothing moving (`--still`: same CPU as moving). The idle floor in view isn't free. Not chased further, since traffic always moves.
 - Memory: 2D about 250 MB working set, forced 3D about 430 MB. Both are well inside 1 GB.
-- Files: Godot always creates its `user://` folder under `%APPDATA%`, and the project setting can't move it to `%LOCALAPPDATA%` (it turns `..` into `-`). With the shader cache off, `%APPDATA%\CimCity` is the only thing it leaves, and it's empty. That conflicts with amended statement 54, which allows writes only under `%LOCALAPPDATA%\CimCity`, so either the statement or the app has to give. The devices' step 6 will confirm.
+- Files: Godot always creates its `user://` folder under `%APPDATA%`, and the project setting can't move it to `%LOCALAPPDATA%` (it turns `..` into `-`). Statement 54 now allows `%APPDATA%\CimCity`, for settings only. An earlier version of this file said the folder stays empty with the shader cache off. That was wrong: ANGLE leaves 20 or more small files in `shader_cache\EGL` (#109).
+
+The same options in two later runs on 26 December ([52018629288](https://github.com/scotscottmca/Cim-City/actions/runs/52018629288), [52022456918](https://github.com/scotscottmca/Cim-City/actions/runs/52022456918)) came out higher: 39 and 41% with every sprite drawn, 17.5 and 18.8% cached, 15.4 and 16.4% at half resolution, 9.0 and 9.4% with both. So cached and half resolution together stay under the 10% target, and either one alone is only under the ceiling.
 
 Early reading: nothing on the runner triggers the switch to MonoGame. The 2D path fits statement 51 only with a cached static layer and a lower render resolution on WARP. That's a design constraint for the rewrite whichever engine it uses.
+
+## Device results: WIN-48VHO3RF3R4, 26 December 2026
+
+The machine with a GPU: Windows Server 2025, NVIDIA GeForce RTX 2060 SUPER, i7-9700K (8 logical processors), 96 GB, in a Remote Desktop session, not elevated. It isn't the ordinary 4-core office PC that test A asks for, so the CPU figures are lower than such a PC would show.
+
+| Test | Result here | Figures |
+|---|---|---|
+| A (GPU, 3D) | **Pass**, after a fix to the test app | Forward+ on Vulkan on the RTX 2060 SUPER, over RDP. 200 Kenney GLB buildings and 50 GLB vehicles, loaded at runtime in about 0.1 s, at 30 fps. CPU in view 1.4% as a 4-core share, minimised 0.3%. Working set 603 MB (416 MB private). WMI query 64 ms, events arrive. |
+| B (no GPU over RDP, 2D) | **Not run** | Needs the device with no GPU. |
+| C (forced 3D, no GPU) | **Not run** | Needs the device with no GPU. |
+| D (forced 2D on a GPU) | **Pass** | Relaunched once into Compatibility on OpenGL 3.3. CPU in view 0.9%, minimised 0.3%, working set 217 MB (118 MB private), 30 fps. |
+| E (this device's half) | **Part pass** | No UAC prompt and nothing written beside the exe. Files: fixed on this renderer, open on ANGLE (#109). Registry: 12 DirectInput entries that today's app doesn't add (#110). |
+
+How it was measured: round 1 of `docs/intent/smoke-rounds.md` with build 52018629288, then tests A and D again for 60 s in view and 60 s minimised with the fixed build 52022456918. The figures above are from the second pass, and the first pass gave the same CPU and up to 685 MB. An outside reading of the process's CPU time over 40 s agreed with the app's own: 1.3% for A and 0.7% for D. For E, HKCU was exported before and after. Process Monitor wasn't used and HKLM wasn't compared.
+
+What it showed:
+
+- **A Remote Desktop session can get the real GPU.** This server has no Remote Desktop Session Host role, and Godot got the RTX 2060 SUPER. So the check on the adapter, not on the session, is right (statement 47).
+- **Every 3D run of the first build crashed at exit** with heap corruption (`0xC0000374`), after writing a complete summary. The cause was in the test app: the loaded GLB models were copied but never put in the scene or freed. On the same build, 0 of 6 short 3D runs crashed with them freed, and 4 of 4 with them left in. It happened on Vulkan and on Direct3D 12. The rewrite has to free every node it creates and doesn't add to the scene, and its tests have to check the exit code.
+- **Godot kept a 3 to 4 MB Vulkan pipeline cache in `%APPDATA%\CimCity`.** Setting `rendering_device/pipeline_cache/enable=false` stops it. ANGLE's cache on the software path is still written (#109).
+
+**Where the decision stands: Godot, provisionally.** Tests A and D pass and nothing seen so far triggers the switch to MonoGame. The rule below "All pass" isn't met yet, because the switch depends on test B: a visible 2D window under 20% CPU over RDP on a server with no GPU. The GitHub runner suggests B will pass, but it isn't a device and has no RDP. So this is a recommendation to keep planning on Godot, not to confirm it. B, C and the other half of E are left, all on the device with no GPU. The owner makes the final call.
 
 ## What this decision doesn't settle
 

@@ -4,6 +4,8 @@ For the session that runs #79 with Remote Control on. The app, its options and t
 
 How to send: turn Remote Control on, run `ListAgents`, and ask each "Remote control" row for `hostname` to tell DEVLAB (no GPU, WARP) from WIN-48VHO3RF3R4 (RTX 2060 SUPER, over RDP, no .NET, builds nothing). Send round 1 to both as it stands, in the message itself (WIN-48VHO3RF3R4 refuses to run scripts fetched from a branch). Replies arrive in the sending session. If a device goes quiet, it may be holding the message for approval on its side, so tell the owner.
 
+**26 December 2026:** the round is done on WIN-48VHO3RF3R4, run in a session on that device. Results are in `docs/intent/engine-choice.md`. Only the device with no GPU is left (tests B and C, and its half of E).
+
 Which tests each device covers:
 
 | Test | Device | Runs in round 1 |
@@ -21,12 +23,12 @@ If the build has to change first, push to `Scott/engine-smoke-79`, wait for the 
 Engine smoke test for issue #79: download a Godot test build, run it five times as this user (no elevation), and reply with the log lines. The owner said rounds on this device need no approval asks ("you dont need to ask for approval on the remote devices, they are mine"). Nothing here changes the machine beyond a folder in Downloads and %LOCALAPPDATA%\CimCity. Each run ends by itself; the whole round takes about 10 minutes. Use Windows PowerShell; do not elevate.
 
 1. Report: `hostname`; `(Get-CimInstance Win32_VideoController).Name`; `(Get-CimInstance Win32_Processor | Measure-Object NumberOfLogicalProcessors -Sum).Sum`; `$env:SESSIONNAME`; and whether this shell is elevated: `([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')`.
-2. Download the build (Engine smoke run 49917316099, commit effdc47, the same code as 44ea86e on branch Scott/engine-smoke-79 after its rebase onto main; run passed):
-   `gh run download 49917316099 -R scotscottmca/Cim-City -n CimCitySmoke -D "$env:USERPROFILE\Downloads\CimCitySmoke"`
-   If that folder already exists, delete it first. Also delete `$env:LOCALAPPDATA\CimCity\smoke` and `$env:APPDATA\CimCity` if they exist.
+2. Download the build (Engine smoke run 52022456918, commit d2bb048 on branch Scott/engine-smoke-79; run passed. Builds expire after 5 days: see `tests/engine-smoke/README.md` for a new one):
+   `gh run download 52022456918 -R scotscottmca/Cim-City -n CimCitySmoke -D "$env:USERPROFILE\Downloads\CimCitySmoke"`
+   If that folder already exists, delete it first. Also delete `$env:LOCALAPPDATA\CimCity\smoke` if it exists. If `$env:APPDATA\CimCity` exists, delete it only when it's empty; otherwise move it aside and say what was in it.
 3. Before snapshot: `reg export HKCU "$env:TEMP\cimsmoke-hkcu-before.reg" /y`, and note the time.
-4. Kenney models (optional, skip if not found within a minute): look for a file named `Kenney Game Assets All-in-1 3.8.0.zip` under Downloads, Desktop and Documents. If found, extract only the entries under `3D assets/City Kit - Commercial/Models/GLB format/` and `3D assets/Car Kit/Models/GLB format/` into `$env:USERPROFILE\Downloads\CimCitySmoke\kits` (flat is fine). Report whether you did.
-5. Run these five in order. For each: `Start-Process "$env:USERPROFILE\Downloads\CimCitySmoke\CimCitySmoke.exe" -ArgumentList <args>`, then wait until no process named `CimCitySmoke` is left (poll every 5 s, give up after 5 minutes and kill it, saying so). The app may relaunch itself once into another renderer; that counts as the same run. Don't touch the window while it runs; it minimises itself half-way.
+4. Kenney models (optional, skip if not found within a minute): look for a file named `Kenney Game Assets All-in-1 3.8.0.zip` under Downloads, Desktop and Documents. If found, extract only the entries under `3D assets/City Kit - Commercial/Models/GLB format/` and `3D assets/Car Kit/Models/GLB format/` into `$env:USERPROFILE\Downloads\CimCitySmoke\kits` (keep each `Textures` folder beside its GLB files: the models load their colours from it). Report whether you did.
+5. Run these five in order. For each: `Start-Process "$env:USERPROFILE\Downloads\CimCitySmoke\CimCitySmoke.exe" -ArgumentList <args>`, then wait until no process named `CimCitySmoke` is left (poll every 5 s, give up after 5 minutes and kill it, saying so). Report each process's exit code: add `-PassThru`, read `$p.Handle` while it runs, then `$p.ExitCode` (the log looks complete even when the app crashes at exit). The app may relaunch itself once into another renderer; that counts as the same run. Don't touch the window while it runs; it minimises itself half-way.
    a. `'--','--view','60','--min','60'`
    b. `'--','--view','60','--min','30','--cache'`
    c. `'--','--view','60','--min','30','--cache','--half'`
