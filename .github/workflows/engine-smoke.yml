@@ -90,12 +90,16 @@ jobs:
           )
           foreach ($r in $runs) {
             "=== run: $($r -join ' ')"
-            Start-Process build/smoke/CimCitySmoke.exe -ArgumentList (@('--') + $r) | Out-Null
+            $first = Start-Process build/smoke/CimCitySmoke.exe -ArgumentList (@('--') + $r) -PassThru
             # A relaunch into another renderer runs as a second process, so wait for every copy to end.
             $end = (Get-Date).AddSeconds(150)
             Start-Sleep 5
+            $seen = @($first) + @(Get-Process CimCitySmoke -ErrorAction SilentlyContinue | Where-Object Id -ne $first.Id)
+            $seen | ForEach-Object { try { $null = $_.Handle } catch {} }   # opened now, so the exit codes can be read later
             while ((Get-Process CimCitySmoke -ErrorAction SilentlyContinue) -and (Get-Date) -lt $end) { Start-Sleep 2 }
             Get-Process CimCitySmoke -ErrorAction SilentlyContinue | ForEach-Object { "still running, killed: $($_.Id)"; $_ | Stop-Process -Force }
+            # The log ends with a full SUMMARY even when the app then crashes on its way out.
+            $seen | ForEach-Object { 'exit code of {0}: 0x{1:X8}' -f $_.Id, $_.ExitCode }
           }
           $d = Join-Path $env:LOCALAPPDATA 'CimCity'
           New-Item -ItemType Directory -Force runner-logs | Out-Null
@@ -106,6 +110,19 @@ jobs:
           foreach ($root in $env:APPDATA, $env:LOCALAPPDATA) {
             Get-ChildItem $root -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt (Get-Date).AddMinutes(-8) -and $_.FullName -notmatch '\\(Temp|NuGet|Microsoft|Packages)\\' } | ForEach-Object FullName | Select-Object -First 60
           }
+
+      - name: Trial test driver for issue 100 (test mode in the app, plus one real click)
+        if: always()
+        continue-on-error: true
+        run: |
+          New-Item -ItemType Directory -Force runner-logs | Out-Null
+          $bad = 0
+          foreach ($r in @{ n = 'auto'; a = '' }, @{ n = '3d'; a = '--force-3d' }) {
+            "=== drive $($r.n)"
+            pwsh -NoProfile -File tests/engine-smoke/drive.ps1 -Exe build/smoke/CimCitySmoke.exe -Out "runner-logs/drive-$($r.n)" -OsClick -AppArgs $r.a
+            if ($LASTEXITCODE) { $bad++ }
+          }
+          if ($bad) { throw "$bad driver runs failed" }
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         if: always()

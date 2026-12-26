@@ -9,6 +9,10 @@
 //   --cache      draw the buildings once into a texture; per frame only that and the cars (2D)
 //   --half       render the 2D scene at half resolution and scale it up
 //   --no-pause   keep Godot's default when minimised instead of stopping the render loop (statement 52)
+//   --keep-templates / --keep-loader   don't free the loaded GLB nodes / don't dispose the GLTF loader objects: the
+//                first build did neither and died at exit with heap corruption (0xC0000374)
+//   --test <dir> [--os-click]   trial of a test mode for issue #100: run the steps in RunTest, write <dir>/result.json
+//                and a screenshot, and exit 0 or 1. drive.ps1 starts it and checks what only an outside process can see.
 using Godot;
 using Microsoft.Management.Infrastructure;
 using System;
@@ -82,6 +86,7 @@ public partial class Main : Node
         Log($"scene={_scene} art={_art} max_fps={Engine.MaxFps} still={Has("--still")} pause_when_minimised={!Has("--no-pause")}");
 
         _lastCpu = _me.TotalProcessorTime;
+        if (Has("--test")) { _viewSecs = 1e9; RunTest(Arg("--test"), software); return; }
         Task.Run(Wmi);
         Task.Run(() =>
         {
@@ -153,7 +158,11 @@ public partial class Main : Node
         }
         for (int y = 0; y < 10; y++)
             for (int x = 0; x < 20; x++)
-                layer.AddChild(new Sprite2D { Texture = new AtlasTexture { Atlas = btex, Region = bframes[rng.Next(bframes.Count)] }, Position = new Vector2(x * 96, y * 110) });
+            {
+                var b = new Sprite2D { Texture = new AtlasTexture { Atlas = btex, Region = bframes[rng.Next(bframes.Count)] }, Position = new Vector2(x * 96, y * 110) };
+                layer.AddChild(b);
+                _buildings.Add(($"building {x},{y}", () => b.GetGlobalTransformWithCanvas().Origin));
+            }
         for (int i = 0; i < 50; i++)
         {
             var s = new Sprite2D { Texture = new AtlasTexture { Atlas = vtex, Region = vframes[rng.Next(vframes.Count)] }, Position = new Vector2(rng.Next(0, 1900), (i % 10) * 110 + 55) };
@@ -192,6 +201,7 @@ public partial class Main : Node
                     var n = (Node3D)bnodes[rng.Next(bnodes.Count)].Duplicate();
                     n.Position = new Vector3(x * 2.2f, 0, y * 2.6f);
                     root.AddChild(n);
+                    _buildings.Add(($"building {x},{y}", () => cam.UnprojectPosition(n.GlobalPosition)));
                 }
             for (int i = 0; i < 50 && cnodes.Count > 0; i++)
             {
@@ -202,6 +212,8 @@ public partial class Main : Node
                 root.AddChild(n);
                 _cars3d.Add((n, 1 + (float)rng.NextDouble() * 2, -2, 46));
             }
+            // The templates were only copied, never put in the tree, so nothing else frees them.
+            if (!Has("--keep-templates")) foreach (var n in bnodes.Concat(cnodes)) n.Free();
             return;
         }
 
@@ -211,7 +223,11 @@ public partial class Main : Node
         _art = $"no GLBs in {kits}; baked sheets as Sprite3D billboards";
         for (int y = 0; y < 10; y++)
             for (int x = 0; x < 20; x++)
-                root.AddChild(new Sprite3D { Texture = new AtlasTexture { Atlas = btex, Region = bframes[rng.Next(bframes.Count)] }, PixelSize = 0.02f, Billboard = BaseMaterial3D.BillboardModeEnum.FixedY, Position = new Vector3(x * 2.2f, 1, y * 2.6f) });
+            {
+                var b = new Sprite3D { Texture = new AtlasTexture { Atlas = btex, Region = bframes[rng.Next(bframes.Count)] }, PixelSize = 0.02f, Billboard = BaseMaterial3D.BillboardModeEnum.FixedY, Position = new Vector3(x * 2.2f, 1, y * 2.6f) };
+                root.AddChild(b);
+                _buildings.Add(($"building {x},{y}", () => cam.UnprojectPosition(b.GlobalPosition)));
+            }
         for (int i = 0; i < 50; i++)
         {
             var s = new Sprite3D { Texture = new AtlasTexture { Atlas = vtex, Region = vframes[rng.Next(vframes.Count)] }, PixelSize = 0.015f, Billboard = BaseMaterial3D.BillboardModeEnum.FixedY, Position = new Vector3(rng.Next(0, 44), 0.4f, (i % 10) * 2.6f + 1.3f) };
@@ -225,8 +241,10 @@ public partial class Main : Node
         var doc = new GltfDocument();
         var st = new GltfState();
         var err = doc.AppendFromFile(path, st);
-        if (err != Error.Ok) { Log($"glb failed {path}: {err}"); return null; }
-        return doc.GenerateScene(st) as Node3D;
+        if (err != Error.Ok) Log($"glb failed {path}: {err}");
+        var node = err == Error.Ok ? doc.GenerateScene(st) as Node3D : null;
+        if (!Has("--keep-loader")) { st.Dispose(); doc.Dispose(); }   // else the finaliser may do it after the engine is gone
+        return node;
     }
 
     // ---------- WMI through Microsoft.Management.Infrastructure ----------
@@ -343,6 +361,73 @@ public partial class Main : Node
         Log($"SUMMARY wmi_query=\"{_wmiQuery}\" wmi_subscription=\"{_wmiSub}\" wmi_events={_wmiEvents}");
         try { _subscription?.Dispose(); _session?.Dispose(); } catch { }
         GetTree().Quit();
+    }
+
+    // ---------- trial test mode (issue #100) ----------
+
+    readonly List<(string name, Func<Vector2> at)> _buildings = new();
+    string _selected;
+    int _clicks;
+
+    // The app's own click handler: the building nearest the pointer, if one is within 40 px.
+    public override void _UnhandledInput(InputEvent e)
+    {
+        if (e is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } m || _buildings.Count == 0) return;
+        _clicks++;
+        var (name, at) = _buildings.MinBy(b => b.at().DistanceTo(m.Position));
+        _selected = at().DistanceTo(m.Position) <= 40 ? name : null;
+        Log($"click {m.Position} selects {_selected ?? "nothing"}");
+    }
+
+    async void RunTest(string dir, bool software)
+    {
+        var checks = new List<object>();
+        bool all = true;
+        void Check(string name, bool ok, string detail) { all &= ok; checks.Add(new { name, ok, detail }); Log($"{(ok ? "PASS" : "FAIL")} {name} ({detail})"); }
+        async Task Wait(double s) => await ToSignal(GetTree().CreateTimer(s), SceneTreeTimer.SignalName.Timeout);
+        try
+        {
+            Directory.CreateDirectory(dir);
+            await Wait(2);
+            var target = _buildings.MinBy(b => b.at().DistanceTo(GetViewport().GetVisibleRect().GetCenter()));
+            var p = target.at();
+            // For the driver: this process may be a relaunch of the one it started.
+            File.WriteAllText(Path.Combine(dir, "started.tmp"), JsonSerializer.Serialize(new { pid = System.Environment.ProcessId, x = (int)p.X, y = (int)p.Y, target = target.name }));
+            File.Move(Path.Combine(dir, "started.tmp"), Path.Combine(dir, "started.json"), true);
+
+            Check("scene fits the adapter", Has("--force-2d") || Has("--force-3d") || _scene == (software ? "2D" : "3D"), $"{_scene}, {_method}, {_driver}, {_adapter}");
+            var size = DisplayServer.WindowGetSize();
+            Check("window is open", DisplayServer.WindowGetMode() != DisplayServer.WindowMode.Minimized && size.X > 0, $"{size.X}x{size.Y}");
+
+            var names = await Task.Run(() => { using var s = CimSession.Create(null); return s.QueryInstances("root", "WQL", "SELECT Name FROM __NAMESPACE").Select(i => (string)i.CimInstanceProperties["Name"].Value).ToList(); });
+            Check(@"root\cimv2 is listed", names.Contains("cimv2", StringComparer.OrdinalIgnoreCase), $"{names.Count} namespaces under root");
+
+            var img = GetViewport().GetTexture().GetImage();
+            img.SavePng(Path.Combine(dir, "screen.png"));
+            var colours = new HashSet<Color>();
+            for (int y = 0; y < img.GetHeight(); y += 8) for (int x = 0; x < img.GetWidth(); x += 8) colours.Add(img.GetPixel(x, y));
+            Check("the city is drawn, not a blank window", colours.Count > 20, $"{colours.Count} colours sampled");
+
+            // Input fed to the engine: same path as a real click from Godot's input queue on, without the OS part.
+            async Task Click(Vector2 at) { foreach (var down in new[] { true, false }) Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = down, Position = at, GlobalPosition = at }); await Wait(0.3); }
+            await Click(p);
+            Check("a fed click selects the building under it", _selected == target.name, $"{_selected ?? "nothing"}, wanted {target.name}");
+            int before = _clicks;
+            await Click(new Vector2(3, 3));
+            Check("control: a click on empty ground arrives and selects nothing", _clicks == before + 1 && _selected == null, $"{_clicks - before} click, {_selected ?? "nothing"} selected");
+
+            if (Has("--os-click"))
+            {
+                before = _clicks;
+                File.WriteAllText(Path.Combine(dir, "ready-for-click"), "");
+                for (int i = 0; i < 60 && _clicks == before; i++) await Wait(0.25);
+                Check("a real mouse click selects the building", _clicks > before && _selected == target.name, $"{_clicks - before} click, {_selected ?? "nothing"} selected");
+            }
+        }
+        catch (Exception e) { Check("the run finished", false, e.ToString()); }
+        File.WriteAllText(Path.Combine(dir, "result.json"), JsonSerializer.Serialize(new { ok = all, scene = _scene, method = _method, driver = _driver, adapter = _adapter, checks }, new JsonSerializerOptions { WriteIndented = true }));
+        _quitting = true;
+        GetTree().Quit(all ? 0 : 1);
     }
 
     // ---------- helpers ----------

@@ -32,3 +32,4 @@ renderer/rendering_method="forward_plus"
 rendering_device/fallback_to_opengl3=true
 gl_compatibility/fallback_to_angle=true
 shader_compiler/shader_cache/enabled=false
+rendering_device/pipeline_cache/enable=false
