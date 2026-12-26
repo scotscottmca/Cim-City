@@ -117,11 +117,11 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 | #11 | P4 | v1.5 | ConfigMgr: review of the neighborhood grouping by a product expert | Needs an expert. |
 | #12 | P4 | v1.5 | ConfigMgr live: test on a large site, more Site Traffic cases, non-ASCII site data and a remote SMS Provider | Needs a larger lab. |
 | #113 | P2 |  | CI: live.py's poll overlap check is flaky, and main's last site deploy was skipped | Publish the site again (the owner's call), then fix the check. |
-| #98 | P2 |  | CI: tests/desktop.mjs never drives the app on a hosted runner (the debugging port stays shut) | Closes with the pull request that makes it part of the required checks. |
+| #98 | P2 |  | CI: tests/desktop.mjs never drives the app on a hosted runner (the debugging port stays shut) | In review in #108. |
 | #9 | P3 |  | WMI provider host grows to 1 GiB over days, perf classes vanish and the self-test fails | Watch the provider host over days and record the result. |
 | #56 | P3 |  | Desktop: give CimCity.exe its app icon (file, taskbar, window) | All of it; the `.ico` already exists. |
 | #111 | P3 |  | Desktop: a script navigation within 5 s of a click opens the browser | Decide: a fixed list of links, or correct the comment. |
-| #99 | P4 |  | Desktop: host behavior with no automated test (F12, context menu, external links, Save, close) | Closes with the same pull request as #98. |
+| #99 | P4 |  | Desktop: host behavior with no automated test (F12, context menu, external links, Save, close) | In review in #108. |
 | #112 | P4 |  | Desktop: saving the export script asks whether to keep a harmful file | A line beside the button, or leave it to #97. |
 | #101 | P4 |  | Device testing: run rounds unattended when device testing starts again | Parked until device testing starts again. |
 | #102 | P4 |  | Usage ping: consider a hosted analytics service | An idea for later. |
