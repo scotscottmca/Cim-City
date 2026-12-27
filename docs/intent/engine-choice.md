@@ -191,8 +191,8 @@ The machine with a GPU: Windows Server 2025, NVIDIA GeForce RTX 2060 SUPER, i7-9
 | Test | Result here | Figures |
 |---|---|---|
 | A (GPU, 3D) | **Pass**, after a fix to the test app | Forward+ on Vulkan on the RTX 2060 SUPER, over RDP. 200 Kenney GLB buildings and 50 GLB vehicles, loaded at runtime in about 0.1 s, at 30 fps. CPU in view 1.4% as a 4-core share, minimised 0.3%. Working set 603 MB (416 MB private). WMI query 64 ms, events arrive. |
-| B (no GPU over RDP, 2D) | **Not run** | Needs the device with no GPU. |
-| C (forced 3D, no GPU) | **Not run** | Needs the device with no GPU. |
+| B (no GPU over RDP, 2D) | **Open, not run** | No server without a GPU is available (27 December). |
+| C (forced 3D, no GPU) | **Open, not run** | The same. |
 | D (forced 2D on a GPU) | **Pass** | Relaunched once into Compatibility on OpenGL 3.3. CPU in view 0.9%, minimised 0.3%, working set 217 MB (118 MB private), 30 fps. |
 | E (this device's half) | **Part pass** | No UAC prompt and nothing written beside the exe. Files: fixed on this renderer, open on ANGLE (#109). Registry: 12 DirectInput entries that today's app doesn't add (#110). |
 
@@ -204,8 +204,41 @@ What it showed:
 - **Every 3D run of the first build crashed at exit** with heap corruption (`0xC0000374`), after writing a complete summary. The cause was in the test app: the loaded GLB models were copied but never put in the scene or freed. On the same build, 0 of 6 short 3D runs crashed with them freed, and 4 of 4 with them left in. It happened on Vulkan and on Direct3D 12. The rewrite has to free every node it creates and doesn't add to the scene, and its tests have to check the exit code.
 - **Godot kept a 3 to 4 MB Vulkan pipeline cache in `%APPDATA%\CimCity`.** Setting `rendering_device/pipeline_cache/enable=false` stops it. ANGLE's cache on the software path is still written (#109).
 - **The DirectInput keys aren't tied to one controller-like device** (#110). A hosted runner, with none of this machine's hardware, got 6 of them too ([run 52097174315](https://github.com/scotscottmca/Cim-City/actions/runs/52097174315), 27 December). That run had no comparison with today's app.
+- **A dropped Remote Desktop session doesn't stop it.** On 27 December the session disconnected in the middle of a run on this machine. The app kept its frame rate at about 30 and closed with exit code 0. Two more runs started while disconnected and did the same, without sound, because Godot found no audio device. All of that was on the GPU.
 
-**Where the decision stands: Godot, provisionally.** Tests A and D pass and nothing seen so far triggers the switch to MonoGame. The rule below "All pass" isn't met yet, because the switch depends on test B: a visible 2D window under 20% CPU over RDP on a server with no GPU. The GitHub runner suggests B will pass, but it isn't a device and has no RDP. So this is a recommendation to keep planning on Godot, not to confirm it. B, C and the other half of E are left, all on the device with no GPU. The owner makes the final call.
+## Choosing Godot without tests B and C
+
+On 27 December 2026 the owner said no server without a GPU is available now. **B, C and the other half of E stay open. They haven't passed, and nothing below replaces them.** This section says what choosing Godot before they run would risk.
+
+**What we do know without a GPU.** GitHub's hosted runners have none, and the app works there: it comes up on the Basic Render Driver, restarts itself into the 2D renderer, draws the city, reads WMI and closes with exit code 0. Forced 3D works too, at 17 to 22 fps. In the latest short runs ([run 52097174315](https://github.com/scotscottmca/Cim-City/actions/runs/52097174315)) the design the rewrite would use took 10.7% CPU as a 4-core share, against a ceiling of 20%. A runner has no Remote Desktop session, has 2 cores, and is only ever a recent Windows Server.
+
+**What could still go wrong**
+
+| Risk | How likely | If it happens |
+|---|---|---|
+| No window, or a black one, over Remote Desktop with no GPU | Low. The software renderer works on the runner, and Remote Desktop works on the GPU machine. The two together are untested. | The one result that can force the switch to MonoGame. Starting directly in the 2D renderer is tried first. |
+| The app doesn't recognise the adapter as software and draws 3D | Low. It looks for "Basic Render" in the name, and a session could report another. | Slow, not broken: forced 3D took about 46% CPU on the runner. Fixed in a line or two, and the user can override it. |
+| 2D goes over 20% CPU, because Remote Desktop also has to encode what the app draws | Unknown. The runner leaves about 9 points of room, and none of its figures include Remote Desktop. | 20 fps, or a lower resolution. MonoGame would draw on the same software renderer, so switching isn't the fix. |
+| It fails on an older Windows Server | Unknown. Only Server 2025 has been tried. | A minimum version, or a setting for that version. |
+| Something breaks when a session disconnects and reconnects with no GPU | Unknown. It's fine on the GPU machine. | A fix in the app, most likely. |
+| Forced 3D hangs or crashes (test C) | Low. It works on the runner. | Turn the override off on a software adapter. It doesn't affect the engine choice. |
+
+**What a late switch would cost.** It depends on how much is drawn by then.
+
+- **Carries over to MonoGame:** reading WMI, the city layout, search, settings, the log, the Kenney models and the baked 2D pictures, as long as they stay in plain C# with no Godot in it. The test plan already asks for that.
+- **Would be written again:** the 3D and 2D scenes, camera, picking, panels, interiors, traffic and the taxi tour, and the GdUnit4Net tests. MonoGame has no 3D scene, UI or picking of its own, so this is also where it costs most.
+
+So a switch is cheap after the app skeleton (#80), and gets dearer with each issue that draws something (#83 to #86).
+
+**Recommendation: start on Godot, with a limit.** The likely failures have fixes inside Godot, and the one that doesn't is unlikely on what the runner shows. To keep a surprise cheap:
+
+1. Do the skeleton (#80) and the renderer switch (#81) first, and keep everything that isn't drawing free of Godot.
+2. Run B before the drawing work starts (#83 onwards). #81 can't close without it anyway: its "done when" asks for a Remote Desktop session to a server with no GPU.
+3. If B is still open at that point, starting #83 is a decision for the owner, not a default.
+
+**How to close the gap without another server.** WIN-48VHO3RF3R4 already runs Hyper-V. A Windows Server virtual machine on it, with no GPU passed through and reached over Remote Desktop, is what test B asks for. It needs an administrator to create it, and a Windows Server evaluation image. Its CPU figures would come from a fast desktop processor, so give it 4 virtual processors and read them as a best case. A small cloud VM without a GPU would do as well. The round itself is one script (`docs/intent/smoke-rounds.md`).
+
+**Where the decision stands: Godot, provisionally.** A and D pass, half of E passes in part, and nothing seen so far triggers the switch. The rule "All pass" isn't met. The owner makes the final call.
 
 ## What this decision doesn't settle
 

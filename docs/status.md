@@ -1,10 +1,10 @@
 ---
-description: "Where CimCity stands as of December 26, 2026: what's shipped, what's open, and the recommended next steps."
+description: "Where CimCity stands as of December 27, 2026: what's shipped, what's open, and the recommended next steps."
 ---
 
 # Project status
 
-**December 26, 2026.** This repository started fresh on November 24 from the archive repository's main. The archive keeps the full history, the old issue numbers (#1 to #184) and the long status notes with every measurement.
+**December 27, 2026.** This repository started fresh on November 24 from the archive repository's main. The archive keeps the full history, the old issue numbers (#1 to #184) and the long status notes with every measurement.
 
 **The owner's rule for now:** no performance or device testing until feature work is done. Functional suites (smoke, live, zoom, a11y, story) still run on every PR.
 
@@ -75,20 +75,20 @@ The machine this is developed on is a ConfigMgr site server with the client inst
 
 The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`, statement 42). Today's app gets fixes only. New features go into the rewrite, using the drift report as its checklist.
 
-1. **Finish the engine smoke test (#79)** on the server with no GPU, over RDP: tests B and C, and its half of E. The GPU machine is done and points to Godot. B decides whether MonoGame has to be tried. One script now runs the whole round in about 10 minutes, and the steps are in `docs/intent/smoke-rounds.md`. The build in step 1 expires on 1 January 2027.
+1. **Choose the engine (#79).** Tests B and C, and half of E, are open: they need a server with no GPU, reached over RDP, and none is available. `docs/intent/engine-choice.md` sets out what choosing Godot without them risks. It recommends starting on Godot with #80 and #81, and running B before the drawing work (#83). A Hyper-V virtual machine without a GPU would do for B. The round is one script (`docs/intent/smoke-rounds.md`), and its build expires on 1 January 2027.
 2. **Carry the tests into the skeleton (#100, #80).** The choice is made and tried. What's left of #100 is the same tests against the real rewritten app, as a required check.
 3. **Start the first milestone, "Explore the city":** the app skeleton (#80), the renderer switch (#81), every namespace (#82) and the city layout (#83), then buildings (#84), interiors and queries (#85) and search with the taxi tour (#86). Record each Kenney model as it's used (#103).
 4. **On today's app:** make the desktop test drive the real app in CI (#98), then cover the rest of the host (#99).
 
 **Waiting on the owner:**
-- **#79:** the round on the server with no GPU (`docs/intent/smoke-rounds.md`), then the choice of engine.
+- **#79:** the choice of engine, now or after tests B and C.
 - **#6:** the signing choice and its secrets.
 
 ## Open issues
 
 | # | Priority | Milestone | Issue | Left |
 |---|---|---|---|---|
-| #79 | P1 | Explore the city | Engine smoke test on the test devices | Tests B and C, and half of E, on the server with no GPU. Then the owner's choice. Blocks the rewrite. |
+| #79 | P1 | Explore the city | Engine smoke test on the test devices | The owner's choice. Tests B and C, and half of E, are open: no server without a GPU. Blocks the rewrite. |
 | #80 | P1 | Explore the city | Rewrite: app skeleton, portable and unelevated | Waits on #79. Brings the tests from #100. |
 | #81 | P1 | Explore the city | Rewrite: choose 3D or 2D from the graphics adapter | Waits on #79. |
 | #82 | P1 | Explore the city | Rewrite: read every namespace, fence what can't be read | Waits on #79. |

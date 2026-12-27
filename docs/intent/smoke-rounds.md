@@ -3,10 +3,12 @@
 | Test | Device | State |
 |---|---|---|
 | A (GPU, 3D) and D (forced 2D on a GPU) | WIN-48VHO3RF3R4, RTX 2060 SUPER | Done on 26 December 2026 |
-| B (no GPU over RDP, 2D) and C (forced 3D, no GPU) | The server with no GPU (DEVLAB) | **To run, below** |
-| E (no UAC prompt, files, registry) | Both | Half done, the other half is below |
+| B (no GPU over RDP, 2D) and C (forced 3D, no GPU) | A server with no GPU | **Open.** None available on 27 December 2026 |
+| E (no UAC prompt, files, registry) | Both | Half done, the other half is open too |
 
-Results go in `docs/intent/engine-choice.md`.
+Results go in `docs/intent/engine-choice.md`, which also says what choosing Godot without B and C risks. A Hyper-V virtual machine without a GPU counts as the server, if you reach it over Remote Desktop.
+
+Running the script on WIN-48VHO3RF3R4 itself doesn't cover B or C: it has a GPU. That was tried in full on 27 December, and the script reported them as not run.
 
 ## The round for the server with no GPU
 
@@ -14,6 +16,7 @@ One script, `no-gpu-round.ps1`, comes with the build and does the whole round. I
 
 **Before you start**
 
+- Run `hostname` and check that you're on the server with no GPU, not on the machine you connect from.
 - Sign in over Remote Desktop. Keep the session connected, unlocked and not minimised until the script ends: a disconnected session has no screen to check.
 - Use a normal PowerShell window, not "Run as administrator". The script stops if it's elevated.
 - Close heavy programs, so the CPU figures aren't skewed. Leave the mouse and keyboard alone while it runs, because it takes pictures of the app's window.

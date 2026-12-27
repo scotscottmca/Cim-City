@@ -175,5 +175,5 @@ Settled on 26 December 2026, and written into `docs/intent/INTENT.md` and the is
 
 Still open, most important first:
 
-1. **The engine.** Run the smoke test on the test devices (#79), then confirm Godot or switch to MonoGame. Every rewrite issue waits on this.
+1. **The engine.** Confirm Godot now or wait for tests B and C (#79). They need a server with no GPU, and none is available. `docs/intent/engine-choice.md` has the risks and recommends starting on Godot, with B run before the drawing work (#83). Every rewrite issue waits on this.
 2. **Unattended device rounds** (#101). Whether a test device gets a GitHub runner with auto-logon, and whether its machine name may show in the logs. It can wait until device testing starts again.
