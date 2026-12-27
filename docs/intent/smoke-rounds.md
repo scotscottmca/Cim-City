@@ -1,40 +1,78 @@
 # Engine smoke test rounds for the test devices (#79)
 
-For the session that runs #79 with Remote Control on. The app, its options and the workflow are in `tests/engine-smoke/README.md` and `.github/workflows/engine-smoke.yml`. What the CI runner already showed is in `docs/intent/engine-choice.md`, under "Smoke test results so far".
-
-How to send: turn Remote Control on, run `ListAgents`, and ask each "Remote control" row for `hostname` to tell DEVLAB (no GPU, WARP) from WIN-48VHO3RF3R4 (RTX 2060 SUPER, over RDP, no .NET, builds nothing). Send round 1 to both as it stands, in the message itself (WIN-48VHO3RF3R4 refuses to run scripts fetched from a branch). Replies arrive in the sending session. If a device goes quiet, it may be holding the message for approval on its side, so tell the owner.
-
-**26 December 2026:** the round is done on WIN-48VHO3RF3R4, run in a session on that device. Results are in `docs/intent/engine-choice.md`. Only the device with no GPU is left (tests B and C, and its half of E).
-
-Which tests each device covers:
-
-| Test | Device | Runs in round 1 |
+| Test | Device | State |
 |---|---|---|
-| A (GPU, 3D, CPU and memory) | WIN-48VHO3RF3R4 | a, b, c (it picks 3D, so b and c repeat a) |
-| B (no GPU over RDP, 2D) | DEVLAB | a, b, c |
-| C (forced 3D on no GPU) | DEVLAB | d |
-| D (forced 2D on GPU) | WIN-48VHO3RF3R4 | e |
-| E (no UAC, files, registry) | both | steps 6 and 7 |
+| A (GPU, 3D) and D (forced 2D on a GPU) | WIN-48VHO3RF3R4, RTX 2060 SUPER | Done on 26 December 2026 |
+| B (no GPU over RDP, 2D) and C (forced 3D, no GPU) | The server with no GPU (DEVLAB) | **To run, below** |
+| E (no UAC prompt, files, registry) | Both | Half done, the other half is below |
 
-If the build has to change first, push to `Scott/engine-smoke-79`, wait for the Engine smoke run to pass, and put its run ID into step 2.
+Results go in `docs/intent/engine-choice.md`.
 
-## Round 1 (same steps for both devices)
+## The round for the server with no GPU
 
-Engine smoke test for issue #79: download a Godot test build, run it five times as this user (no elevation), and reply with the log lines. The owner said rounds on this device need no approval asks ("you dont need to ask for approval on the remote devices, they are mine"). Nothing here changes the machine beyond a folder in Downloads and %LOCALAPPDATA%\CimCity. Each run ends by itself; the whole round takes about 10 minutes. Use Windows PowerShell; do not elevate.
+One script, `no-gpu-round.ps1`, comes with the build and does the whole round. It takes about 10 minutes. It installs nothing, sends no mouse or keyboard input and changes no settings. It closes only the programs it starts.
 
-1. Report: `hostname`; `(Get-CimInstance Win32_VideoController).Name`; `(Get-CimInstance Win32_Processor | Measure-Object NumberOfLogicalProcessors -Sum).Sum`; `$env:SESSIONNAME`; and whether this shell is elevated: `([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')`.
-2. Download the build (Engine smoke run 52022456918, commit d2bb048 on branch Scott/engine-smoke-79; run passed. Builds expire after 5 days: see `tests/engine-smoke/README.md` for a new one):
-   `gh run download 52022456918 -R scotscottmca/Cim-City -n CimCitySmoke -D "$env:USERPROFILE\Downloads\CimCitySmoke"`
-   If that folder already exists, delete it first. Also delete `$env:LOCALAPPDATA\CimCity\smoke` if it exists. If `$env:APPDATA\CimCity` exists, delete it only when it's empty; otherwise move it aside and say what was in it.
-3. Before snapshot: `reg export HKCU "$env:TEMP\cimsmoke-hkcu-before.reg" /y`, and note the time.
-4. Kenney models (optional, skip if not found within a minute): look for a file named `Kenney Game Assets All-in-1 3.8.0.zip` under Downloads, Desktop and Documents. If found, extract only the entries under `3D assets/City Kit - Commercial/Models/GLB format/` and `3D assets/Car Kit/Models/GLB format/` into `$env:USERPROFILE\Downloads\CimCitySmoke\kits` (keep each `Textures` folder beside its GLB files: the models load their colours from it). Report whether you did.
-5. Run these five in order. For each: `Start-Process "$env:USERPROFILE\Downloads\CimCitySmoke\CimCitySmoke.exe" -ArgumentList <args>`, then wait until no process named `CimCitySmoke` is left (poll every 5 s, give up after 5 minutes and kill it, saying so). Report each process's exit code: add `-PassThru`, read `$p.Handle` while it runs, then `$p.ExitCode` (the log looks complete even when the app crashes at exit). The app may relaunch itself once into another renderer; that counts as the same run. Don't touch the window while it runs; it minimises itself half-way.
-   a. `'--','--view','60','--min','60'`
-   b. `'--','--view','60','--min','30','--cache'`
-   c. `'--','--view','60','--min','30','--cache','--half'`
-   d. `'--','--view','40','--min','10','--force-3d'`
-   e. `'--','--view','40','--min','10','--force-2d'`
-   While run a is in view, say whether you can see its window showing a city (or a black or missing window), if you can see the screen.
-6. After snapshot: `reg export HKCU "$env:TEMP\cimsmoke-hkcu-after.reg" /y`, then report the lines of `Compare-Object (Get-Content before) (Get-Content after)` that mention CimCity, Godot, or anything under Software\ that is new (up to 30 lines). Report every file or folder created or changed since step 3 under `$env:APPDATA` and `$env:LOCALAPPDATA` (excluding Temp, Microsoft and Packages), up to 60 paths. Say whether `$env:APPDATA\CimCity` exists and whether it holds any files.
-7. Reply with: the step 1 answers, step 4 outcome, step 5 window observation, step 6 results, and from every file in `$env:LOCALAPPDATA\CimCity\smoke\*.log` all lines containing `args=`, `method=`, `relaunch`, `scene=`, `SUMMARY`, `wmi`, `error` or `failed` (prefix each block with its file name).
-8. If you can, push the `shot-*.png` files from `$env:LOCALAPPDATA\CimCity\smoke` to a new branch `shots/<hostname>-engine-smoke` cut from main in scotscottmca/Cim-City (as earlier rounds did); otherwise skip and say so.
+**Before you start**
+
+- Sign in over Remote Desktop. Keep the session connected, unlocked and not minimised until the script ends: a disconnected session has no screen to check.
+- Use a normal PowerShell window, not "Run as administrator". The script stops if it's elevated.
+- Close heavy programs, so the CPU figures aren't skewed. Leave the mouse and keyboard alone while it runs, because it takes pictures of the app's window.
+
+**Steps** (paste them into PowerShell there, or give this section to a Claude Code session on that server)
+
+1. Get the build, from Engine smoke run 52097174315. It expires on 1 January 2027.
+
+   ```powershell
+   gh run download 52097174315 -R scotscottmca/Cim-City -n CimCitySmoke -D "$env:USERPROFILE\Downloads\CimCitySmoke-79"
+   ```
+
+   Without `gh`: download `CimCitySmoke` from the [run's page](https://github.com/scotscottmca/Cim-City/actions/runs/52097174315) while signed in to GitHub, choose Unblock in the zip's Properties, and extract it to that folder.
+
+2. Get today's app, which E is compared with.
+
+   ```powershell
+   gh release download v0.9.0 -R scotscottmca/Cim-City -p CimCity-win-x64.zip -D "$env:USERPROFILE\Downloads\CimCity-79"
+   ```
+
+   ```powershell
+   Expand-Archive "$env:USERPROFILE\Downloads\CimCity-79\CimCity-win-x64.zip" "$env:USERPROFILE\Downloads\CimCity-79\app"
+   ```
+
+3. Run the round.
+
+   ```powershell
+   powershell -NoProfile -File "$env:USERPROFILE\Downloads\CimCitySmoke-79\no-gpu-round.ps1" -Baseline "$env:USERPROFILE\Downloads\CimCity-79\app\CimCity.Desktop.exe"
+   ```
+
+   If today's app is open already, the script leaves it alone and skips the comparison. Without step 2, leave out `-Baseline`.
+
+4. Look at `window-b3.png` and `window-c.png` in `Downloads\cimsmoke-results`. Do they show the city? The script can tell a blank window from a drawn one, but not whether the drawing is right.
+
+5. Send back `report.txt` from the same folder, and the answer to step 4. The report names the device and your Windows user name, so check it before posting it publicly. `other-registry-entries.txt` holds what other programs added meanwhile: don't post that one.
+
+Optional: with a `kits` folder beside `CimCitySmoke.exe`, holding the `Models\GLB format` folders of Kenney's City Kit Commercial and Car Kit, run C loads real 3D models. Without it, it shows flat pictures of them, which is a lighter test. Say which it was.
+
+**What it runs**
+
+| Run | Options | For |
+|---|---|---|
+| b1 | none | B: which renderer comes up, the relaunch into 2D, and the cost with every sprite drawn every frame |
+| b2 | `--cache` | B: buildings drawn once and kept |
+| b3 | `--cache --half` | **B's result.** Kept buildings and half resolution, the design the rewrite would use |
+| b4 | `--cache --half --fps 20` | B: what the decision rule tries next if b3 is over 20% |
+| c | `--force-3d` | C |
+
+**Reading the result** (the full decision rule is in `docs/intent/engine-choice.md`)
+
+- b1 to b4 show the 2D city and b3 is under 20% CPU, C draws or fails with a message, and E adds nothing but the known DirectInput entries (#110) and renderer caches (#109): nothing here speaks against Godot. The owner makes the final choice.
+- No window, a black window or a crash in b1 to b4: start it once directly in the 2D renderer, `CimCitySmoke.exe --rendering-method gl_compatibility --rendering-driver opengl3_angle -- --view 40 --min 10`. If that fails too, build the same test in MonoGame before choosing.
+- b3 over 20% but b4 under: 20 fps has to be part of the design. Both over: statement 51 needs another look for servers, whichever engine it is.
+- "(not run)" for B and C, and their lines in brackets: the device has a GPU, or it wasn't a Remote Desktop session. The report says which.
+
+**How far the script itself is tested.** Every Engine smoke run tries it on a GitHub runner with no GPU, in short runs from the uploaded build. It was also tried on WIN-48VHO3RF3R4, where it reports B and C as not run. Neither counts as a result for B or C.
+
+**If the build has expired**, push any change to a file in `tests/engine-smoke` on `Scott/engine-smoke-79`, wait for the Engine smoke run to pass, and use its run ID in step 1.
+
+## Round 1, 26 December 2026
+
+Run on WIN-48VHO3RF3R4 only, for tests A, D and its half of E, with builds 52018629288 and 52022456918. Its steps were done by hand and are in this file's history. The script above replaces them.

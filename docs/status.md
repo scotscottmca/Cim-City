@@ -75,13 +75,13 @@ The machine this is developed on is a ConfigMgr site server with the client inst
 
 The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`, statement 42). Today's app gets fixes only. New features go into the rewrite, using the drift report as its checklist.
 
-1. **Finish the engine smoke test (#79)** on the server with no GPU, over RDP: tests B and C, and its half of E. The GPU machine is done and points to Godot. B decides whether MonoGame has to be tried. The steps are in `docs/intent/smoke-rounds.md`.
+1. **Finish the engine smoke test (#79)** on the server with no GPU, over RDP: tests B and C, and its half of E. The GPU machine is done and points to Godot. B decides whether MonoGame has to be tried. One script now runs the whole round in about 10 minutes, and the steps are in `docs/intent/smoke-rounds.md`. The build in step 1 expires on 1 January 2027.
 2. **Carry the tests into the skeleton (#100, #80).** The choice is made and tried. What's left of #100 is the same tests against the real rewritten app, as a required check.
 3. **Start the first milestone, "Explore the city":** the app skeleton (#80), the renderer switch (#81), every namespace (#82) and the city layout (#83), then buildings (#84), interiors and queries (#85) and search with the taxi tour (#86). Record each Kenney model as it's used (#103).
 4. **On today's app:** make the desktop test drive the real app in CI (#98), then cover the rest of the host (#99).
 
 **Waiting on the owner:**
-- **#79:** a session on the server with no GPU, then the choice of engine.
+- **#79:** the round on the server with no GPU (`docs/intent/smoke-rounds.md`), then the choice of engine.
 - **#6:** the signing choice and its secrets.
 
 ## Open issues
