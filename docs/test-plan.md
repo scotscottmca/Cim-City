@@ -37,44 +37,53 @@ Creating a class or a namespace needs an elevated shell, so no runner or stubbed
 
 ## The rewrite: how it's tested
 
-**Decided by the owner on 27 December 2026 (#100): the engine's own test runner, GdUnit4Net.** Nothing is built or tried yet. It's a Godot tool, so the choice stands only if #79 confirms Godot.
+**Decided by the owner on 27 December 2026 (#100): GdUnit4Net, the engine's own test runner, first, and a small CI check of the exported app if needed.** Both were tried that day with the smoke app, and the check is needed: GdUnit4Net runs the project in the Godot editor program and never makes or starts an export. GdUnit4Net is a Godot tool, so the choice stands only if #79 confirms Godot.
 
-The rule is statement 67 of `docs/intent/INTENT.md`: tests come first, and nothing merges until they pass in CI, including a run of the real app.
-
-**Open: the last part of that rule isn't met by this choice.** GdUnit4Net runs the project's scenes inside the Godot editor program, not the exported `.exe`. #100 also asks for one CI check of the real app. The owner has to pick one before #80 is built:
-
-- Add one small CI check beside GdUnit4Net: a script starts the exported app, sees its window, closes it and checks for exit code 0. It needs no test code in the app, but can't see what the city shows.
-- Or amend statement 67 and #100, and check the exported app by hand before each release.
-
-Until then, the exported app is on the manual list below.
+The rule is statement 67 of `docs/intent/INTENT.md`: tests come first, and nothing merges until they pass in CI, including a run of the real app. GdUnit4Net covers the first part and the check covers the second.
 
 ### What runs in CI
 
-`dotnet test` on `windows-latest`, for every pull request.
+On `windows-latest`, for every pull request.
 
 | Layer | Runs in | Checks |
 |---|---|---|
-| Logic | .NET only, no Godot, so it's fast | Layout and its seed, size bands, class names, search, WMI paths, the choice of 2D or 3D from an adapter name |
-| Scenes, marked `[RequireGodotRuntime]` | The Godot editor program with a window, on the runner's software renderer | The main scene loads, `root\cimv2` is listed, the city isn't blank, a simulated click selects the right building, a click on empty ground selects nothing |
+| Logic (GdUnit4Net) | .NET only, no Godot, so it takes milliseconds | Layout and its seed, size bands, class names, search, WMI paths, `root\cimv2` is listed, the choice of 2D or 3D from an adapter name |
+| Scenes (GdUnit4Net), marked `[RequireGodotRuntime]` | The Godot editor program with a window, on the runner's software renderer, once in 2D and once in 3D | The scene fits the adapter, the city isn't blank, a simulated click selects the right building, a click on empty ground selects nothing |
+| The exported app (a script outside it, as in `tests/engine-smoke/check-app.ps1`) | The exported `.exe`, once as it starts by itself and once with 3D forced | It asks for no elevation, shows a window, the window isn't blank, it closes when asked with exit code 0, and it leaves no process, also after it restarts itself in the other renderer |
 
-- **Tests first:** each issue starts by turning its "done when" list into failing tests in these two layers.
+- **Tests first:** each issue starts by turning its "done when" list into failing tests in these layers.
 - **Results:** the `.trx` file and the screenshots, kept as run artifacts.
 - **Not headless:** headless mode draws nothing, so it can't produce screenshots. The runner has an unlocked desktop, and on 26 December 2026 both the 2D and the 3D scene started there.
 - **Crashes at exit:** the adapter fails the run when Godot exits with an error after the tests. Leave `TolerateExitCodeAfterCompletion` at `false`. This covers the test process, not the exported app.
 - **Setup:** `GODOT_BIN` points at the Godot .NET editor program, on the runner and on any PC that runs the scene tests.
-- **Versions, checked on 27 December 2026:** .NET 10 needs `gdUnit4.api` 5.1.0, which is only a release candidate (rc7). Its list of supported versions stops at Godot 4.7.2. rc7 has a build fix for Godot 4.8 and its maintainers' examples pass on a 4.8 prerelease (gdUnit4Net issue 587), but nobody has tried it with this project. Try that first, in `tests/engine-smoke`.
+- **Logic goes in plain classes** that don't inherit from a Godot type, so it runs without the engine.
+- **The renderer is set for each run,** in its `.runsettings` file. The app restarts itself to change renderer, and in a test that would end the test process. Only the outside check sees that restart.
+- **Versions, tried on 27 December 2026:** Godot 4.8, .NET 10, `gdUnit4.api` 5.1.0-rc7, `gdUnit4.test.adapter` 3.2.0. `gdUnit4.api` is a release candidate, because the last stable version has no .NET 10 support. Move to 5.1.0 when it's released.
 
-### What it can't see
+### The trial
 
-- A broken export: missing files, a missing .NET data folder, or a wrong architecture.
-- Whether the app a user starts opens a window, asks for elevation, relaunches into the other renderer, or closes cleanly.
-- Whether real clicks and keys from Windows arrive. Simulated input goes to the scene only.
+`tests/engine-smoke-tests` holds the GdUnit4Net tests, and the Engine smoke workflow runs everything on `windows-latest`: [run 52085845456](https://github.com/scotscottmca/Cim-City/actions/runs/52085845456).
+
+| Run | Result |
+|---|---|
+| GdUnit4Net, 2D (Compatibility on ANGLE) | 10 of 10 pass, 53 s (one of the 10 only plants the crash for the counter-check) |
+| GdUnit4Net, 3D (Forward+ on Direct3D 12, in software) | 10 of 10 pass |
+| Counter-check: the app's click code is broken on purpose | Only the click test fails, as it should |
+| Counter-check: Godot crashes while closing, after every test passed | The run fails, as it should |
+| Outside check of the exported app | Passes, both as it starts by itself (it restarts once into 2D) and with 3D forced |
+| Counter-check: an export without its .NET folder | The outside check fails, as it should |
+| Counter-check: the first build's crash at exit, on WIN-48VHO3RF3R4 | The outside check fails with `0xC0000374`, as it should |
+
+### What neither can see
+
+- **Real clicks and keys from Windows.** GdUnit4Net's input goes to the scene only, and the outside check sends none. The trial driver `tests/engine-smoke/drive.ps1` showed on 26 December 2026 that one arrives.
+- **A UAC prompt as a user would get it.** The runner is elevated, so the check reads the level in the exe's manifest instead.
 
 ### Manual checks
 
 | Check | Why it stays manual |
 |---|---|
-| The exported app, before each release: it starts without a UAC prompt, shows its window, lists `root\cimv2`, answers a real click and closes with exit code 0 | GdUnit4Net doesn't run the exported app. A CI check could replace most of this: see "Open" above. |
+| The exported app on an ordinary PC, before each release: it starts without a UAC prompt and answers a real click | The runner is already elevated, and nothing in CI sends real input. |
 | 3D on a real GPU: it looks right and runs at 30 fps | Hosted runners have no GPU. |
 | CPU and memory against statement 51 on an ordinary 4-core PC | A runner is a shared 2-core virtual machine, and its figures moved by a third or more between runs. The editor program's figures aren't the app's either. |
 | 2D over Remote Desktop to a server with no GPU | A runner has no RDP session. |

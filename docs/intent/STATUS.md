@@ -170,11 +170,10 @@ Settled on 26 December 2026, and written into `docs/intent/INTENT.md` and the is
 - **Going public:** with the version 1 release, after a check of the history (4, #106).
 - **Usage ping:** the owner's own Cloudflare Worker (57, #94). A hosted service is an idea for later (#102).
 - **Art:** Kenney for the beta, CIM City's own Blender models for version 1 (49, 68, #96, #103, #104).
-- **Testing:** the rewrite is test driven (67), with GdUnit4Net, the engine's own test runner (#100, settled on 27 December 2026).
+- **Testing:** the rewrite is test driven (67), with GdUnit4Net, the engine's own test runner, and a small outside check of the exported app (#100, settled on 27 December 2026).
 - **Smaller gaps:** the size bands (13), the layout seed (15), the railway (36), the two data folders (54), when the sample city appears (64), and day and night following the clock (62, unchanged).
 
 Still open, most important first:
 
 1. **The engine.** Run the smoke test on the test devices (#79), then confirm Godot or switch to MonoGame. Every rewrite issue waits on this.
-2. **What checks the exported app** (#100). GdUnit4Net doesn't run it, and statement 67 asks for a run of the real app in CI. Either a small CI check starts it, or 67 is amended. Decide it before the skeleton (#80) is built.
-3. **Unattended device rounds** (#101). Whether a test device gets a GitHub runner with auto-logon, and whether its machine name may show in the logs. It can wait until device testing starts again.
+2. **Unattended device rounds** (#101). Whether a test device gets a GitHub runner with auto-logon, and whether its machine name may show in the logs. It can wait until device testing starts again.

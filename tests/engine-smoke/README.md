@@ -27,7 +27,15 @@ Arguments for the app go after `--`. `Main.cs` lists them all.
 
 ## Trial test mode (#100)
 
-Tried, but not chosen: the rewrite uses GdUnit4Net (`docs/test-plan.md`). It stays here to test the smoke app itself.
+Tried, but not chosen: the rewrite uses GdUnit4Net and a small check from outside (`docs/test-plan.md`). It stays here to test the smoke app itself. The chosen pair:
+
+```
+$env:GODOT_BIN = '<Godot_v4.8-stable_mono_win64.exe>'
+dotnet test tests/engine-smoke-tests/CimCitySmoke.Tests.csproj --settings tests/engine-smoke-tests/2d.runsettings
+pwsh tests/engine-smoke/check-app.ps1 -Exe <CimCitySmoke.exe> -Out <dir>
+```
+
+For 3D, use `3d.runsettings` with `$env:SMOKE_3D = '1'`, and `-AppArgs '-- --force-3d'` for the check.
 
 `--test <dir>` makes the app run its own checks: the scene fits the adapter, the window is open, `root\cimv2` is listed, the city is drawn, and a click selects the building under it. It writes `result.json` and `screen.png`, and exits 0 or 1. `drive.ps1` starts it and adds what only an outside process can see: Windows shows the window, one real mouse click arrives (`-OsClick`), and the app closes with exit code 0.
 
