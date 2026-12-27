@@ -5,7 +5,7 @@ name: Engine smoke
 # uploads that log as a first data point (not a substitute for the RDP run).
 on:
   push:
-    paths: ['tests/engine-smoke/**', '.github/workflows/engine-smoke.yml']
+    paths: ['tests/engine-smoke/**', 'tests/engine-smoke-tests/**', '.github/workflows/engine-smoke.yml']
   workflow_dispatch:
 
 permissions:
@@ -111,6 +111,25 @@ jobs:
             Get-ChildItem $root -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt (Get-Date).AddMinutes(-8) -and $_.FullName -notmatch '\\(Temp|NuGet|Microsoft|Packages)\\' } | ForEach-Object FullName | Select-Object -First 60
           }
 
+      # What GdUnit4Net can't do (issue 100): the exported app itself, from outside. The last run has to fail.
+      - name: Check the exported app from outside
+        if: always()
+        run: |
+          New-Item -ItemType Directory -Force runner-logs, build/broken | Out-Null
+          Get-Process CimCitySmoke, UserOOBEBroker, WWAHost -ErrorAction SilentlyContinue | Stop-Process -Force
+          $bad = 0
+          foreach ($r in @{ n = 'auto'; a = '' }, @{ n = '3d'; a = '-- --force-3d' }) {
+            "=== check $($r.n)"
+            pwsh -NoProfile -File tests/engine-smoke/check-app.ps1 -Exe build/smoke/CimCitySmoke.exe -Out "runner-logs/check-$($r.n)" -AppArgs $r.a
+            if ($LASTEXITCODE) { $bad++ }
+          }
+          '=== counter-check: an export without its .NET folder'
+          Copy-Item build/smoke/* build/broken -Recurse -Exclude 'data_*'
+          pwsh -NoProfile -File tests/engine-smoke/check-app.ps1 -Exe build/broken/CimCitySmoke.exe -Out runner-logs/check-broken
+          if (-not $LASTEXITCODE) { 'the broken export passed'; $bad++ }
+          if ($bad) { throw "$bad results were wrong" }
+          exit 0
+
       - name: Trial test driver for issue 100 (test mode in the app, plus one real click)
         if: always()
         continue-on-error: true
@@ -130,3 +149,65 @@ jobs:
           name: runner-logs
           path: runner-logs
           if-no-files-found: warn
+
+  # Issue 100: GdUnit4Net, the engine's own test runner, against the same project.
+  gdunit:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      GODOT: '4.8-stable'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6
+        with:
+          dotnet-version: '10.0.x'
+      - name: Get Godot .NET (checked against SHA512-SUMS.txt)
+        run: |
+          $base = "https://github.com/godotengine/godot/releases/download/$env:GODOT"; $ed = "Godot_v$($env:GODOT)_mono_win64.zip"
+          New-Item -ItemType Directory -Force godot | Out-Null
+          foreach ($f in 'SHA512-SUMS.txt', $ed) { Invoke-WebRequest "$base/$f" -OutFile "godot/$f" }
+          $want = (Get-Content godot/SHA512-SUMS.txt | Where-Object { $_ -match [regex]::Escape($ed) + '$' }) -split '\s+' | Select-Object -First 1
+          if (-not $want -or $want -ne (Get-FileHash "godot/$ed" -Algorithm SHA512).Hash.ToLower()) { throw "checksum mismatch for $ed" }
+          Expand-Archive "godot/$ed" godot -Force
+          $exe = Get-ChildItem godot -Recurse -Filter "Godot_*_win64.exe" | Select-Object -First 1
+          "GODOT_BIN=$($exe.FullName)" >> $env:GITHUB_ENV
+      - name: Build
+        run: dotnet build tests/engine-smoke-tests/CimCitySmoke.Tests.csproj
+      - name: Tests, 2D
+        run: dotnet test tests/engine-smoke-tests/CimCitySmoke.Tests.csproj --no-build --settings tests/engine-smoke-tests/2d.runsettings --logger 'trx;LogFileName=2d.trx' --logger 'console;verbosity=detailed'
+      - name: Tests, 3D forced
+        if: always()
+        env: { SMOKE_3D: '1' }
+        run: dotnet test tests/engine-smoke-tests/CimCitySmoke.Tests.csproj --no-build --settings tests/engine-smoke-tests/3d.runsettings --logger 'trx;LogFileName=3d.trx' --logger 'console;verbosity=detailed'
+      - name: Counter-check, Godot crashes at exit (has to fail)
+        if: always()
+        env: { SMOKE_CRASH_AT_EXIT: '1' }
+        run: |
+          dotnet test tests/engine-smoke-tests/CimCitySmoke.Tests.csproj --no-build --settings tests/engine-smoke-tests/2d.runsettings --logger 'trx;LogFileName=crash.trx' --logger 'console;verbosity=detailed'
+          "exit $LASTEXITCODE, expected 1"
+          if (-not $LASTEXITCODE) { throw 'a crash at exit went unnoticed' }
+          exit 0
+      - name: Counter-check, a click that selects nothing (has to fail)
+        if: always()
+        run: |
+          $f = 'tests/engine-smoke/Main.cs'; $t = Get-Content $f -Raw
+          if (-not $t.Contains('<= 40 ? name')) { throw 'the line to break has changed' }
+          $t.Replace('<= 40 ? name', '<= -1 ? name') | Set-Content $f
+          dotnet test tests/engine-smoke-tests/CimCitySmoke.Tests.csproj --settings tests/engine-smoke-tests/2d.runsettings --logger 'trx;LogFileName=click.trx' --logger 'console;verbosity=detailed'
+          "exit $LASTEXITCODE, expected 1"
+          if (-not $LASTEXITCODE) { throw 'the broken click went unnoticed' }
+          [xml]$x = Get-Content (Get-ChildItem tests/engine-smoke-tests -Recurse -Filter click.trx | Select-Object -First 1)
+          $failed = @($x.TestRun.Results.UnitTestResult | Where-Object outcome -eq 'Failed' | ForEach-Object testName)
+          "failed: $($failed -join ', ')"
+          if ($failed.Count -ne 1 -or $failed[0] -notmatch 'AClickSelectsTheBuildingUnderIt') { throw 'expected exactly the click test to fail' }
+          exit 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        if: always()
+        with:
+          name: gdunit-results
+          path: |
+            tests/engine-smoke-tests/**/*.trx
+            tests/engine-smoke-tests/out/*

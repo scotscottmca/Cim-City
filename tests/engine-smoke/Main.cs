@@ -47,10 +47,19 @@ public partial class Main : Node
     readonly List<(Node2D n, float speed, float minX, float maxX)> _cars2d = new();
     readonly List<(Node3D n, float speed, float minX, float maxX)> _cars3d = new();
 
+    // For tests/engine-smoke-tests, which runs this scene without the exe and its art folder.
+    public static string ArtDir;
+    public static string[] ExtraArgs = Array.Empty<string>();
+    public string SceneKind => _scene;
+    public string Selected => _selected;
+    public int Clicks => _clicks;
+    public IEnumerable<(string name, Vector2 at)> Buildings => _buildings.Select(b => (b.name, b.at()));
+
     public override void _Ready()
     {
         _args.AddRange(OS.GetCmdlineArgs());
         _args.AddRange(OS.GetCmdlineUserArgs());
+        _args.AddRange(ExtraArgs);
         _viewSecs = Num("--view", 60);
         _minSecs = Num("--min", 60);
         Engine.MaxFps = (int)Num("--fps", 30);
@@ -72,7 +81,7 @@ public partial class Main : Node
         Log($"user_data_dir={OS.GetUserDataDir()}");
 
         bool force2d = Has("--force-2d"), force3d = Has("--force-3d"), relaunched = Has("--relaunched");
-        bool software = IsSoftware(_adapter);
+        bool software = Parts.IsSoftware(_adapter);
         bool want2d = force2d || (!force3d && software);
         Log($"software_adapter={software} force2d={force2d} force3d={force3d} relaunched={relaunched} want2d={want2d}");
 
@@ -95,14 +104,10 @@ public partial class Main : Node
         });
     }
 
-    static bool IsSoftware(string adapter) =>
-        adapter.Contains("Basic Render", StringComparison.OrdinalIgnoreCase) || adapter.Contains("WARP", StringComparison.Ordinal)
-        || adapter.Contains("llvmpipe", StringComparison.OrdinalIgnoreCase) || adapter.Contains("SwiftShader", StringComparison.OrdinalIgnoreCase);
-
     void Relaunch(string method)
     {
         var engine = new List<string> { "--rendering-method", method };
-        if (method == "gl_compatibility") { engine.Add("--rendering-driver"); engine.Add(Has("--force-2d") && !IsSoftware(_adapter) ? "opengl3" : "opengl3_angle"); }
+        if (method == "gl_compatibility") { engine.Add("--rendering-driver"); engine.Add(Has("--force-2d") && !Parts.IsSoftware(_adapter) ? "opengl3" : "opengl3_angle"); }
         var user = OS.GetCmdlineUserArgs().ToList();
         user.Add("--relaunched");
         var all = engine.Concat(new[] { "--" }).Concat(user).ToArray();
@@ -118,7 +123,7 @@ public partial class Main : Node
 
     (ImageTexture tex, List<Rect2> frames) Sheet(string name)
     {
-        var dir = Path.Combine(ExeDir, "art");
+        var dir = ArtDir ?? Path.Combine(ExeDir, "art");
         var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "art.json")));
         var img = Image.LoadFromFile(Path.Combine(dir, name + ".png"));
         var frames = new List<Rect2>();
@@ -399,7 +404,7 @@ public partial class Main : Node
             var size = DisplayServer.WindowGetSize();
             Check("window is open", DisplayServer.WindowGetMode() != DisplayServer.WindowMode.Minimized && size.X > 0, $"{size.X}x{size.Y}");
 
-            var names = await Task.Run(() => { using var s = CimSession.Create(null); return s.QueryInstances("root", "WQL", "SELECT Name FROM __NAMESPACE").Select(i => (string)i.CimInstanceProperties["Name"].Value).ToList(); });
+            var names = await Task.Run(Parts.Namespaces);
             Check(@"root\cimv2 is listed", names.Contains("cimv2", StringComparer.OrdinalIgnoreCase), $"{names.Count} namespaces under root");
 
             var img = GetViewport().GetTexture().GetImage();
