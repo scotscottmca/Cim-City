@@ -15,7 +15,7 @@ December 26:
 - **Milestones:** the rewrite issues have a `rewrite` label and three GitHub milestones: "Explore the city", "v1" and "v1.5".
 - **Issues:** nine older ones closed, with their unfinished checks moved to #92, #95, #101 and #105. #98 to #101 opened for testing, and #102 to #106 for the new decisions.
 - **Engine smoke test on the GPU machine** (#79): tests A and D pass over Remote Desktop on an RTX 2060 SUPER, and this device's half of E passes in part (#109, #110). Godot stays the recommendation, provisionally. Results are in `docs/intent/engine-choice.md`.
-- **A proposal for testing the real rewritten app** (#100): a test mode in the app, started and checked by an outside script, tried in 2D and 3D on the GPU machine and on a hosted runner. It's in `docs/test-plan.md`, awaiting the owner.
+- **How the rewrite is tested** (#100, decided December 27): GdUnit4Net, the engine's own test runner, with a short list of manual checks. It doesn't run the exported app, so one part of statement 67 is still open. The plan is in `docs/test-plan.md`.
 
 December 16:
 - **What CimCity was meant to be** (`docs/intent/INTENT.md`): 66 numbered statements from an interview with the owner, each one checkable against the code.
@@ -76,13 +76,13 @@ The machine this is developed on is a ConfigMgr site server with the client inst
 The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`, statement 42). Today's app gets fixes only. New features go into the rewrite, using the drift report as its checklist.
 
 1. **Finish the engine smoke test (#79)** on the server with no GPU, over RDP: tests B and C, and its half of E. The GPU machine is done and points to Godot. B decides whether MonoGame has to be tried. The steps are in `docs/intent/smoke-rounds.md`.
-2. **Choose how a test drives the real app (#100).** A proposal and its trade-offs are in `docs/test-plan.md`. The rewrite is test driven, so this comes before the skeleton.
+2. **Try GdUnit4Net in the smoke test app (#100)** with Godot 4.8 and .NET 10, which need a release candidate of it. Settle what checks the exported app. The rewrite is test driven, so both come before the skeleton.
 3. **Start the first milestone, "Explore the city":** the app skeleton (#80), the renderer switch (#81), every namespace (#82) and the city layout (#83), then buildings (#84), interiors and queries (#85) and search with the taxi tour (#86). Record each Kenney model as it's used (#103).
 4. **On today's app:** make the desktop test drive the real app in CI (#98), then cover the rest of the host (#99).
 
 **Waiting on the owner:**
 - **#79:** a session on the server with no GPU, then the choice of engine.
-- **#100:** the choice of test driver.
+- **#100:** whether a small CI check starts the exported app, or statement 67 is amended.
 - **#6:** the signing choice and its secrets.
 
 ## Open issues
@@ -97,7 +97,7 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 | #84 | P2 | Explore the city | Rewrite: buildings, size and names | Waits on #83. |
 | #85 | P2 | Explore the city | Rewrite: building interiors and read-only queries | Waits on #80. |
 | #86 | P2 | Explore the city | Rewrite: search, go direct, and the taxi tour | Waits on #83. |
-| #100 | P2 | Explore the city | Rewrite: test the real app with no manual steps | The owner's choice, on the proposal in `docs/test-plan.md`. Before #80. |
+| #100 | P2 | Explore the city | Rewrite: test the real app with no manual steps | GdUnit4Net is chosen. Try it with Godot 4.8, and settle the check of the exported app. Before #80. |
 | #103 | P2 | Explore the city | Rewrite: document every Kenney model used | Starts with the first Kenney model used. |
 | #109 | P3 | Explore the city | Rewrite: Godot leaves renderer caches in %APPDATA%\CimCity | ANGLE's cache, or a change to statement 54. |
 | #110 | P3 | Explore the city | Rewrite: Godot's controller support adds DirectInput registry keys | Find a switch, or a change to statement 54. |

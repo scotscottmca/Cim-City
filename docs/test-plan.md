@@ -35,32 +35,54 @@ Two workflows run on pull requests:
 
 Creating a class or a namespace needs an elevated shell, so no runner or stubbed host can see the real event. `tests/elevated-events.ps1 -App <folder with the desktop build>` (run from an elevated PowerShell) starts the self-test with `CIMCITY_TEST_WATCH_SEC` and `CIMCITY_TEST_EXPECT=1`, waits for `WATCH READY`, then creates and deletes a scratch class and namespace three times. Pass: `ok   watch: class and namespace events seen ...`, the new namespace listed and `/api/classes` 200 for it, and both scratch objects gone at the end.
 
-## The rewrite: how a test drives the real app
+## The rewrite: how it's tested
 
-**Proposed, awaiting the owner's choice (#100).** Nothing here is built yet, apart from a trial in `tests/engine-smoke`.
+**Decided by the owner on 27 December 2026 (#100): the engine's own test runner, GdUnit4Net.** Nothing is built or tried yet. It's a Godot tool, so the choice stands only if #79 confirms Godot.
 
 The rule is statement 67 of `docs/intent/INTENT.md`: tests come first, and nothing merges until they pass in CI, including a run of the real app.
 
-| Option | For | Against |
+**Open: the last part of that rule isn't met by this choice.** GdUnit4Net runs the project's scenes inside the Godot editor program, not the exported `.exe`. #100 also asks for one CI check of the real app. The owner has to pick one before #80 is built:
+
+- Add one small CI check beside GdUnit4Net: a script starts the exported app, sees its window, closes it and checks for exit code 0. It needs no test code in the app, but can't see what the city shows.
+- Or amend statement 67 and #100, and check the exported app by hand before each release.
+
+Until then, the exported app is on the manual list below.
+
+### What runs in CI
+
+`dotnet test` on `windows-latest`, for every pull request.
+
+| Layer | Runs in | Checks |
 |---|---|---|
-| **1. A test mode in the app, started and checked by an outside script (proposed)** | Tests the exported app that users get. Steps know the app's state, so they don't guess at pixels or timing. One JSON result file. Tried on 26 December 2026 and passed in 2D and 3D, on a GPU and on a hosted runner. | Test code ships in the app, so it must start only from the command line, change nothing on the device and send nothing. Clicks it feeds to the engine skip Windows. |
-| 2. The engine's own test runner (GdUnit4Net) | Good for parts: layout, size bands, class names. Runs with `dotnet test`. | Its scene tests start the Godot editor program (`GODOT_BIN`), not the exported app. It can't see a broken export, a missing window or a crash at exit. |
-| 3. Input from Windows only (`SendInput`, UI Automation) | Closest to a person. Needs no test code in the app. | The city is one drawn surface, so the test has to find buildings by position. Slow, breaks when the layout changes, and needs an unlocked desktop that nobody is using. |
+| Logic | .NET only, no Godot, so it's fast | Layout and its seed, size bands, class names, search, WMI paths, the choice of 2D or 3D from an adapter name |
+| Scenes, marked `[RequireGodotRuntime]` | The Godot editor program with a window, on the runner's software renderer | The main scene loads, `root\cimv2` is listed, the city isn't blank, a simulated click selects the right building, a click on empty ground selects nothing |
 
-The proposal is option 1, with one real click from option 3 as its control, and option 2 or plain xUnit for logic that needs no window.
+- **Tests first:** each issue starts by turning its "done when" list into failing tests in these two layers.
+- **Results:** the `.trx` file and the screenshots, kept as run artifacts.
+- **Not headless:** headless mode draws nothing, so it can't produce screenshots. The runner has an unlocked desktop, and on 26 December 2026 both the 2D and the 3D scene started there.
+- **Crashes at exit:** the adapter fails the run when Godot exits with an error after the tests. Leave `TolerateExitCodeAfterCompletion` at `false`. This covers the test process, not the exported app.
+- **Setup:** `GODOT_BIN` points at the Godot .NET editor program, on the runner and on any PC that runs the scene tests.
+- **Versions, checked on 27 December 2026:** .NET 10 needs `gdUnit4.api` 5.1.0, which is only a release candidate (rc7). Its list of supported versions stops at Godot 4.7.2. rc7 has a build fix for Godot 4.8 and its maintainers' examples pass on a 4.8 prerelease (gdUnit4Net issue 587), but nobody has tried it with this project. Try that first, in `tests/engine-smoke`.
 
-The outside script isn't optional. In the trial, a build with a known crash at exit passed every check inside the app, and only the script's exit code check failed.
+### What it can't see
 
-- **Layers:** unit tests for logic on every pull request, then the exported app in test mode on `windows-latest` (no GPU, so the 2D path), then the same app once with 3D forced.
-- **What each run of the real app checks:** it starts, Windows shows its window, the scene fits the adapter, `root\cimv2` is listed, the city isn't blank, a fed click and one real click both select the right building, a click on empty ground selects nothing, and it closes with exit code 0. Each issue adds its own "done when" steps.
-- **Result:** one JSON file and the screenshots, kept as run artifacts.
-- **What CI can run:** a hosted runner has no GPU but does have an unlocked desktop. On 26 December 2026 the 2D scene (Compatibility on ANGLE) and the 3D scene (Forward+ on Direct3D 12, in software, about 19 fps) both started there, and a real mouse click arrived.
+- A broken export: missing files, a missing .NET data folder, or a wrong architecture.
+- Whether the app a user starts opens a window, asks for elevation, relaunches into the other renderer, or closes cleanly.
+- Whether real clicks and keys from Windows arrive. Simulated input goes to the scene only.
 
-Manual checks, and why each can't be automated:
+### Manual checks
 
 | Check | Why it stays manual |
 |---|---|
-| 3D on a real GPU: it looks right and runs at 30 fps | Hosted runners have no GPU. The driver script itself runs there unchanged. |
-| CPU and memory against statement 51 on an ordinary 4-core PC | A runner is a shared 2-core virtual machine, and its figures moved by a third or more between runs. CI can only catch a large jump. |
+| The exported app, before each release: it starts without a UAC prompt, shows its window, lists `root\cimv2`, answers a real click and closes with exit code 0 | GdUnit4Net doesn't run the exported app. A CI check could replace most of this: see "Open" above. |
+| 3D on a real GPU: it looks right and runs at 30 fps | Hosted runners have no GPU. |
+| CPU and memory against statement 51 on an ordinary 4-core PC | A runner is a shared 2-core virtual machine, and its figures moved by a third or more between runs. The editor program's figures aren't the app's either. |
 | 2D over Remote Desktop to a server with no GPU | A runner has no RDP session. |
 | How the city looks and whether it's pleasant to explore | A judgement. CI keeps screenshots to help. |
+
+### Options not chosen
+
+| Option | For | Against |
+|---|---|---|
+| A test mode in the app, started and checked by an outside script | Tests the exported app. Tried on 26 December 2026 in `tests/engine-smoke`: it passed in 2D and 3D, on a GPU and on a hosted runner. | Test code ships in the app. |
+| Input from Windows only (`SendInput`, UI Automation) | Closest to a person. No test code in the app. | Has to find buildings by position, breaks when the layout changes, and needs an unlocked desktop that nobody is using. |
