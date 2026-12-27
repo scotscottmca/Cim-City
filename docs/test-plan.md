@@ -37,7 +37,7 @@ Creating a class or a namespace needs an elevated shell, so no runner or stubbed
 
 ## The rewrite: how it's tested
 
-**Decided by the owner on 27 December 2026 (#100): GdUnit4Net, the engine's own test runner, first, and a small CI check of the exported app if needed.** Both were tried that day with the smoke app, and the check is needed: GdUnit4Net runs the project in the Godot editor program and never makes or starts an export. GdUnit4Net is a Godot tool, so the choice stands only if #79 confirms Godot.
+**Decided by the owner on 27 December 2026 (#100): GdUnit4Net, the engine's own test runner, first, and a small CI check of the exported app if needed.** Both were tried that day with the smoke app, and the check is needed: GdUnit4Net runs the project in the Godot editor program and never makes or starts an export. GdUnit4Net is a Godot tool, so the choice stands as long as Godot does (chosen the same day, #79, with test B still to pass before #83).
 
 The rule is statement 67 of `docs/intent/INTENT.md`: tests come first, and nothing merges until they pass in CI, including a run of the real app. GdUnit4Net covers the first part and the check covers the second.
 

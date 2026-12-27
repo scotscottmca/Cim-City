@@ -6,6 +6,8 @@
 | B (no GPU over RDP, 2D) and C (forced 3D, no GPU) | A server with no GPU | **Open.** None available on 27 December 2026 |
 | E (no UAC prompt, files, registry) | Both | Half done, the other half is open too |
 
+**B has to pass before work on #83 starts** (the owner's condition for choosing Godot, 27 December 2026).
+
 Results go in `docs/intent/engine-choice.md`, which also says what choosing Godot without B and C risks. A Hyper-V virtual machine without a GPU counts as the server, if you reach it over Remote Desktop.
 
 Running the script on WIN-48VHO3RF3R4 itself doesn't cover B or C: it has a GPU. That was tried in full on 27 December, and the script reported them as not run.
@@ -67,8 +69,8 @@ Optional: with a `kits` folder beside `CimCitySmoke.exe`, holding the `Models\GL
 
 **Reading the result** (the full decision rule is in `docs/intent/engine-choice.md`)
 
-- b1 to b4 show the 2D city and b3 is under 20% CPU, C draws or fails with a message, and E adds nothing but the known DirectInput entries (#110) and renderer caches (#109): nothing here speaks against Godot. The owner makes the final choice.
-- No window, a black window or a crash in b1 to b4: start it once directly in the 2D renderer, `CimCitySmoke.exe --rendering-method gl_compatibility --rendering-driver opengl3_angle -- --view 40 --min 10`. If that fails too, build the same test in MonoGame before choosing.
+- b1 to b4 show the 2D city and b3 is under 20% CPU, C draws or fails with a message, and E adds nothing but the known DirectInput entries (#110) and renderer caches (#109): nothing here speaks against Godot. The condition on #83 is met.
+- No window, a black window or a crash in b1 to b4: start it once directly in the 2D renderer, `CimCitySmoke.exe --rendering-method gl_compatibility --rendering-driver opengl3_angle -- --view 40 --min 10`. If that fails too, the engine is open again: build the same test in MonoGame before going on.
 - b3 over 20% but b4 under: 20 fps has to be part of the design. Both over: statement 51 needs another look for servers, whichever engine it is.
 - "(not run)" for B and C, and their lines in brackets: the device has a GPU, or it wasn't a Remote Desktop session. The report says which.
 

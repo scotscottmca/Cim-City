@@ -14,7 +14,8 @@ December 26:
 - **The gaps in the intent are settled** (`docs/intent/INTENT.md`, now 68 statements). The rewrite's beta uses Kenney's models and version 1 uses CIM City's own, scripted and modelled in Blender. The rewrite is test driven. Settings go in `%APPDATA%\CimCity`, and the log and saved cities stay in `%LOCALAPPDATA%\CimCity`. The size bands, the layout seed, the railway, the sample city and the usage ping are settled too.
 - **Milestones:** the rewrite issues have a `rewrite` label and three GitHub milestones: "Explore the city", "v1" and "v1.5".
 - **Issues:** nine older ones closed, with their unfinished checks moved to #92, #95, #101 and #105. #98 to #101 opened for testing, and #102 to #106 for the new decisions.
-- **Engine smoke test on the GPU machine** (#79): tests A and D pass over Remote Desktop on an RTX 2060 SUPER, and this device's half of E passes in part (#109, #110). Godot stays the recommendation, provisionally. Results are in `docs/intent/engine-choice.md`.
+- **Engine smoke test on the GPU machine** (#79): tests A and D pass over Remote Desktop on an RTX 2060 SUPER, and this device's half of E passes in part (#109, #110). Results are in `docs/intent/engine-choice.md`.
+- **The engine is Godot 4 with C#** (#79, decided December 27), on one condition: test B, the 2D city over Remote Desktop on a server with no GPU, has to pass before the city layout (#83) starts. Tests B and C and half of E are still open.
 - **How the rewrite is tested** (#100, decided December 27): GdUnit4Net, the engine's own test runner, plus a small check that starts and closes the exported app from outside. Both were tried on the smoke app in CI, with Godot 4.8 and .NET 10. The plan, the results and the manual checks are in `docs/test-plan.md`.
 
 December 16:
@@ -75,24 +76,24 @@ The machine this is developed on is a ConfigMgr site server with the client inst
 
 The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`, statement 42). Today's app gets fixes only. New features go into the rewrite, using the drift report as its checklist.
 
-1. **Choose the engine (#79).** Tests B and C, and half of E, are open: they need a server with no GPU, reached over RDP, and none is available. `docs/intent/engine-choice.md` sets out what choosing Godot without them risks. It recommends starting on Godot with #80 and #81, and running B before the drawing work (#83). A Hyper-V virtual machine without a GPU would do for B. The round is one script (`docs/intent/smoke-rounds.md`), and its build expires on 1 January 2027.
+1. **Run test B before #83 (#79).** It needs a server with no GPU, reached over RDP, and none is available. A Hyper-V virtual machine without a GPU would do. Tests C and half of E run in the same round. It's one script, about 10 minutes (`docs/intent/smoke-rounds.md`), and its build expires on 1 January 2027. If B fails, the engine is open again.
 2. **Carry the tests into the skeleton (#100, #80).** The choice is made and tried. What's left of #100 is the same tests against the real rewritten app, as a required check.
-3. **Start the first milestone, "Explore the city":** the app skeleton (#80), the renderer switch (#81), every namespace (#82) and the city layout (#83), then buildings (#84), interiors and queries (#85) and search with the taxi tour (#86). Record each Kenney model as it's used (#103).
+3. **Start the first milestone, "Explore the city":** the app skeleton (#80), the renderer switch (#81) and every namespace (#82), which nothing holds up now. After test B, the city layout (#83), then buildings (#84), interiors and queries (#85) and search with the taxi tour (#86). Record each Kenney model as it's used (#103).
 4. **On today's app:** make the desktop test drive the real app in CI (#98), then cover the rest of the host (#99).
 
 **Waiting on the owner:**
-- **#79:** the choice of engine, now or after tests B and C.
+- **#79:** a server or virtual machine with no GPU for test B.
 - **#6:** the signing choice and its secrets.
 
 ## Open issues
 
 | # | Priority | Milestone | Issue | Left |
 |---|---|---|---|---|
-| #79 | P1 | Explore the city | Engine smoke test on the test devices | The owner's choice. Tests B and C, and half of E, are open: no server without a GPU. Blocks the rewrite. |
-| #80 | P1 | Explore the city | Rewrite: app skeleton, portable and unelevated | Waits on #79. Brings the tests from #100. |
-| #81 | P1 | Explore the city | Rewrite: choose 3D or 2D from the graphics adapter | Waits on #79. |
-| #82 | P1 | Explore the city | Rewrite: read every namespace, fence what can't be read | Waits on #79. |
-| #83 | P1 | Explore the city | Rewrite: city layout | Waits on #79. |
+| #79 | P1 | Explore the city | Engine smoke test on the test devices | Godot chosen. Tests B and C, and half of E, are open: no server without a GPU. B blocks #83. |
+| #80 | P1 | Explore the city | Rewrite: app skeleton, portable and unelevated | Can start. Brings the tests from #100. |
+| #81 | P1 | Explore the city | Rewrite: choose 3D or 2D from the graphics adapter | Waits on #80. |
+| #82 | P1 | Explore the city | Rewrite: read every namespace, fence what can't be read | Waits on #80. |
+| #83 | P1 | Explore the city | Rewrite: city layout | Waits on test B in #79 (the owner's condition). |
 | #84 | P2 | Explore the city | Rewrite: buildings, size and names | Waits on #83. |
 | #85 | P2 | Explore the city | Rewrite: building interiors and read-only queries | Waits on #80. |
 | #86 | P2 | Explore the city | Rewrite: search, go direct, and the taxi tour | Waits on #83. |

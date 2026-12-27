@@ -170,10 +170,10 @@ Settled on 26 December 2026, and written into `docs/intent/INTENT.md` and the is
 - **Going public:** with the version 1 release, after a check of the history (4, #106).
 - **Usage ping:** the owner's own Cloudflare Worker (57, #94). A hosted service is an idea for later (#102).
 - **Art:** Kenney for the beta, CIM City's own Blender models for version 1 (49, 68, #96, #103, #104).
+- **The engine:** Godot 4 with C#, on the condition that test B passes on a server with no GPU before the city layout (#83) starts (#79, settled on 27 December 2026). `docs/intent/engine-choice.md` has the reasons and the risks.
 - **Testing:** the rewrite is test driven (67), with GdUnit4Net, the engine's own test runner, and a small outside check of the exported app (#100, settled on 27 December 2026).
 - **Smaller gaps:** the size bands (13), the layout seed (15), the railway (36), the two data folders (54), when the sample city appears (64), and day and night following the clock (62, unchanged).
 
-Still open, most important first:
+Still open:
 
-1. **The engine.** Confirm Godot now or wait for tests B and C (#79). They need a server with no GPU, and none is available. `docs/intent/engine-choice.md` has the risks and recommends starting on Godot, with B run before the drawing work (#83). Every rewrite issue waits on this.
-2. **Unattended device rounds** (#101). Whether a test device gets a GitHub runner with auto-logon, and whether its machine name may show in the logs. It can wait until device testing starts again.
+1. **Unattended device rounds** (#101). Whether a test device gets a GitHub runner with auto-logon, and whether its machine name may show in the logs. It can wait until device testing starts again.

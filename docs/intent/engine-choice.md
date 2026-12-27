@@ -2,6 +2,12 @@
 
 Written 16 December 2026, after the owner approved `docs/intent/INTENT.md` and chose to rewrite CIM City on a C# game engine (drift report, finding on statement 42). This file picks the engine. It doesn't start the rewrite.
 
+## Decision
+
+**Godot 4 with C#, chosen by the owner on 27 December 2026 (#79), on one condition: test B has to pass before work on the city layout (#83) starts.** The app skeleton (#80), the renderer switch (#81) and reading the namespaces (#82) can start now.
+
+Tests B and C and half of E are still open, because no server without a GPU was available. If B fails and starting directly in the 2D renderer doesn't fix it, the engine is open again and MonoGame gets the same test. The risks are under "Choosing Godot without tests B and C".
+
 ## Recommendation
 
 Use Godot 4 with C# (Godot 4.5 or later, .NET 8 minimum, .NET 10 to match the current host).
@@ -230,15 +236,15 @@ On 27 December 2026 the owner said no server without a GPU is available now. **B
 
 So a switch is cheap after the app skeleton (#80), and gets dearer with each issue that draws something (#83 to #86).
 
-**Recommendation: start on Godot, with a limit.** The likely failures have fixes inside Godot, and the one that doesn't is unlikely on what the runner shows. To keep a surprise cheap:
+**Recommended, and accepted by the owner on 27 December 2026: start on Godot, with a limit.** The likely failures have fixes inside Godot, and the one that doesn't is unlikely on what the runner shows. To keep a surprise cheap:
 
 1. Do the skeleton (#80) and the renderer switch (#81) first, and keep everything that isn't drawing free of Godot.
 2. Run B before the drawing work starts (#83 onwards). #81 can't close without it anyway: its "done when" asks for a Remote Desktop session to a server with no GPU.
-3. If B is still open at that point, starting #83 is a decision for the owner, not a default.
+3. If B is still open at that point, #83 waits. Only the owner can lift that.
 
 **How to close the gap without another server.** WIN-48VHO3RF3R4 already runs Hyper-V. A Windows Server virtual machine on it, with no GPU passed through and reached over Remote Desktop, is what test B asks for. It needs an administrator to create it, and a Windows Server evaluation image. Its CPU figures would come from a fast desktop processor, so give it 4 virtual processors and read them as a best case. A small cloud VM without a GPU would do as well. The round itself is one script (`docs/intent/smoke-rounds.md`).
 
-**Where the decision stands: Godot, provisionally.** A and D pass, half of E passes in part, and nothing seen so far triggers the switch. The rule "All pass" isn't met. The owner makes the final call.
+**Where the decision stands: Godot, with B required before #83.** A and D pass, half of E passes in part, and nothing seen so far triggers the switch. The rule "All pass" isn't met, so the owner chose Godot with that condition instead of waiting.
 
 ## What this decision doesn't settle
 
