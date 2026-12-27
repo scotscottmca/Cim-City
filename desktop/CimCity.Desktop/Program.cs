@@ -494,8 +494,10 @@ static class Program
             var (s1, b1) = await live.Handle(ask, CancellationToken.None);
             var cached = live.EventFailCached(@"root\cimv2", "win32_cimcitynosuchclass");
             var (s2, b2) = await live.Handle(ask, CancellationToken.None);
+            // The namespace watch stopped above may still have been opening, and then closes a moment later: wait for it, up to 5 s.
+            for (var w = 0; w < 50 && live.OpenSubscriptions != 0; w++) await Task.Delay(100);
             var ok = s1 == 404 && (string?)b1["code"] == "notfound" && cached && s2 == 404 && (string?)b2["code"] == "notfound" && live.OpenSubscriptions == 0;
-            Console.WriteLine($"{(ok ? "ok  " : "FAIL")} events: a failed subscription is remembered: {s1} {s2} cached={cached}");
+            Console.WriteLine($"{(ok ? "ok  " : "FAIL")} events: a failed subscription is remembered: {s1} {b1["code"]} {s2} {b2["code"]} cached={cached}, {live.OpenSubscriptions} subscriptions left");
             if (!ok) fail++;
         }
         // the events route has the host's backstop. With the subscribing semaphore held, as by an MI call that hangs, an
