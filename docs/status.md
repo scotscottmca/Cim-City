@@ -17,6 +17,7 @@ December 26:
 - **Engine smoke test on the GPU machine** (#79): tests A and D pass over Remote Desktop on an RTX 2060 SUPER, and this device's half of E passes in part (#109, #110). Results are in `docs/intent/engine-choice.md`.
 - **The engine is Godot 4 with C#** (#79, decided December 27), on one condition: test B, the 2D city over Remote Desktop on a server with no GPU, has to pass before the city layout (#83) starts. Tests B and C and half of E are still open.
 - **How the rewrite is tested** (#100, decided December 27): GdUnit4Net, the engine's own test runner, plus a small check that starts and closes the exported app from outside. Both were tried on the smoke app in CI, with Godot 4.8 and .NET 10. The plan, the results and the manual checks are in `docs/test-plan.md`.
+- **Two flaky checks fixed:** the live suite's poll overlap check (#113, whose other half, publishing the site again, is the owner's call) and the desktop self-test's count of open subscriptions. Both were races in the tests, not in the app.
 
 December 16:
 - **What CimCity was meant to be** (`docs/intent/INTENT.md`): 66 numbered statements from an interview with the owner, each one checkable against the code.
