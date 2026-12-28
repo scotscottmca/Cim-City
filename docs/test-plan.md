@@ -34,3 +34,64 @@ Two workflows run on pull requests:
 ## Class and namespace events
 
 Creating a class or a namespace needs an elevated shell, so no runner or stubbed host can see the real event. `tests/elevated-events.ps1 -App <folder with the desktop build>` (run from an elevated PowerShell) starts the self-test with `CIMCITY_TEST_WATCH_SEC` and `CIMCITY_TEST_EXPECT=1`, waits for `WATCH READY`, then creates and deletes a scratch class and namespace three times. Pass: `ok   watch: class and namespace events seen ...`, the new namespace listed and `/api/classes` 200 for it, and both scratch objects gone at the end.
+
+## The rewrite: how it's tested
+
+**Decided by the owner on 27 December 2026 (#100): GdUnit4Net, the engine's own test runner, first, and a small CI check of the exported app if needed.** Both were tried that day with the smoke app, and the check is needed: GdUnit4Net runs the project in the Godot editor program and never makes or starts an export. GdUnit4Net is a Godot tool, so the choice stands as long as Godot does (chosen the same day, #79, with test B still to pass before #83).
+
+The rule is statement 67 of `docs/intent/INTENT.md`: tests come first, and nothing merges until they pass in CI, including a run of the real app. GdUnit4Net covers the first part and the check covers the second.
+
+### What runs in CI
+
+On `windows-latest`, for every pull request.
+
+| Layer | Runs in | Checks |
+|---|---|---|
+| Logic (GdUnit4Net) | .NET only, no Godot, so it takes milliseconds | Layout and its seed, size bands, class names, search, WMI paths, `root\cimv2` is listed, the choice of 2D or 3D from an adapter name |
+| Scenes (GdUnit4Net), marked `[RequireGodotRuntime]` | The Godot editor program with a window, on the runner's software renderer, once in 2D and once in 3D | The scene fits the adapter, the city isn't blank, a simulated click selects the right building, a click on empty ground selects nothing |
+| The exported app (a script outside it, as in `tests/engine-smoke/check-app.ps1`) | The exported `.exe`, once as it starts by itself and once with 3D forced | It asks for no elevation, shows a window, the window isn't blank, it closes when asked with exit code 0, and it leaves no process, also after it restarts itself in the other renderer |
+
+- **Tests first:** each issue starts by turning its "done when" list into failing tests in these layers.
+- **Results:** the `.trx` file and the screenshots, kept as run artifacts.
+- **Not headless:** headless mode draws nothing, so it can't produce screenshots. The runner has an unlocked desktop, and on 26 December 2026 both the 2D and the 3D scene started there.
+- **Crashes at exit:** the adapter fails the run when Godot exits with an error after the tests. Leave `TolerateExitCodeAfterCompletion` at `false`. This covers the test process, not the exported app.
+- **Setup:** `GODOT_BIN` points at the Godot .NET editor program, on the runner and on any PC that runs the scene tests.
+- **Logic goes in plain classes** that don't inherit from a Godot type, so it runs without the engine.
+- **The renderer is set for each run,** in its `.runsettings` file. The app restarts itself to change renderer, and in a test that would end the test process. Only the outside check sees that restart.
+- **Versions, tried on 27 December 2026:** Godot 4.8, .NET 10, `gdUnit4.api` 5.1.0-rc7, `gdUnit4.test.adapter` 3.2.0. `gdUnit4.api` is a release candidate, because the last stable version has no .NET 10 support. Move to 5.1.0 when it's released.
+
+### The trial
+
+`tests/engine-smoke-tests` holds the GdUnit4Net tests, and the Engine smoke workflow runs everything on `windows-latest`: [run 52085845456](https://github.com/scotscottmca/Cim-City/actions/runs/52085845456).
+
+| Run | Result |
+|---|---|
+| GdUnit4Net, 2D (Compatibility on ANGLE) | 10 of 10 pass, 53 s (one of the 10 only plants the crash for the counter-check) |
+| GdUnit4Net, 3D (Forward+ on Direct3D 12, in software) | 10 of 10 pass |
+| Counter-check: the app's click code is broken on purpose | Only the click test fails, as it should |
+| Counter-check: Godot crashes while closing, after every test passed | The run fails, as it should |
+| Outside check of the exported app | Passes, both as it starts by itself (it restarts once into 2D) and with 3D forced |
+| Counter-check: an export without its .NET folder | The outside check fails, as it should |
+| Counter-check: the first build's crash at exit, on WIN-48VHO3RF3R4 | The outside check fails with `0xC0000374`, as it should |
+
+### What neither can see
+
+- **Real clicks and keys from Windows.** GdUnit4Net's input goes to the scene only, and the outside check sends none. The trial driver `tests/engine-smoke/drive.ps1` showed on 26 December 2026 that one arrives.
+- **A UAC prompt as a user would get it.** The runner is elevated, so the check reads the level in the exe's manifest instead.
+
+### Manual checks
+
+| Check | Why it stays manual |
+|---|---|
+| The exported app on an ordinary PC, before each release: it starts without a UAC prompt and answers a real click | The runner is already elevated, and nothing in CI sends real input. |
+| 3D on a real GPU: it looks right and runs at 30 fps | Hosted runners have no GPU. |
+| CPU and memory against statement 51 on an ordinary 4-core PC | A runner is a shared 2-core virtual machine, and its figures moved by a third or more between runs. The editor program's figures aren't the app's either. |
+| 2D over Remote Desktop to a server with no GPU | A runner has no RDP session. |
+| How the city looks and whether it's pleasant to explore | A judgement. CI keeps screenshots to help. |
+
+### Options not chosen
+
+| Option | For | Against |
+|---|---|---|
+| A test mode in the app, started and checked by an outside script | Tests the exported app. Tried on 26 December 2026 in `tests/engine-smoke`: it passed in 2D and 3D, on a GPU and on a hosted runner. | Test code ships in the app. |
+| Input from Windows only (`SendInput`, UI Automation) | Closest to a person. No test code in the app. | Has to find buildings by position, breaks when the layout changes, and needs an unlocked desktop that nobody is using. |
