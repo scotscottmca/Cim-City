@@ -36,6 +36,7 @@ web/        The cimcity.app site
   CimShared.ps1        CIM reads, skip list and error mapping shared by the exporter and the desktop app (build.py inlines it; it checks the skip lists match Program.cs)
   Export-CimCity.ps1   exports a machine's CIM schema to JSON for import
   build.py             builds dist/: page with exporter inlined, the exporter standalone
+app/        The rewrite on Godot 4 with C#, its tests and the check of the exported app (app/README.md)
 desktop/    CimCity.Desktop: .NET 10 WinForms + WebView2 window, live data in-process through the MI .NET API
 tests/      smoke.py: Playwright run-through of the built page; live.py: live mode against a stubbed API; zoom.py: zoom input;
             a11y.py: axe audit; perf.py: frame cost from a Chromium trace; story.py: live changes on the sample city;

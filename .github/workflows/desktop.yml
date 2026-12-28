@@ -4,7 +4,7 @@ on:
   pull_request:   # every PR, so the required checks (branch protection on main) always report
   push:
     branches: [main]
-    paths: ['desktop/**', 'web/**', 'tests/desktop.mjs', '.github/workflows/desktop.yml']
+    paths: ['desktop/**', 'app/**', 'web/**', 'tests/desktop.mjs', '.github/workflows/desktop.yml', '.github/workflows/app.yml']
     tags: ['v*']
 
 permissions:
@@ -37,15 +37,15 @@ jobs:
           files=$(gh pr diff "$PR" --name-only --repo "$GITHUB_REPOSITORY") || { echo "::warning::could not list the PR's files, so every test runs"; echo test=true >> "$GITHUB_OUTPUT"; exit 0; }
           echo "$files"
           files=$(echo "$files" | grep -vE '^\.claude/|^\.mcp\.json$|^\.gitignore$' || true)
-          if [ -n "$files" ] && { echo "$files" | grep -qvE '\.md$' || echo "$files" | grep -qE '^(web|tests|desktop)/|^docs/(guide|privacy|terms|live-contract)\.md$'; }
+          if [ -n "$files" ] && { echo "$files" | grep -qvE '\.md$' || echo "$files" | grep -qE '^(web|tests|desktop|app)/|^docs/(guide|privacy|terms|live-contract)\.md$'; }
           then echo test=true >> "$GITHUB_OUTPUT"
           else echo test=false >> "$GITHUB_OUTPUT"; echo 'Markdown or Claude config only: no tests'
           fi
 
   # One leg per zip, each on its own architecture: the arm64 zip is built and self-tested on an arm64 runner, not only
-  # cross-compiled. The x64 leg keeps the check name desktop-windows.
+  # cross-compiled.
   windows:
-    name: ${{ matrix.rid == 'win-x64' && 'desktop-windows' || format('desktop-{0}', matrix.rid) }}
+    name: desktop-${{ matrix.rid }}
     needs: changes
     if: needs.changes.outputs.test == 'true'
     strategy:
@@ -174,15 +174,41 @@ jobs:
           name: CimCity-zip-${{ matrix.rid }}
           path: CimCity-*.zip
 
-  # A skipped job's matrix is never expanded, so a Markdown-only PR would report one check named after the raw
-  # expression above and neither required name. This stands in for both legs when the tests are skipped.
-  windows-skipped:
+  # The rewrite, in app/: its tests, its export and a run of the real app.
+  app:
+    needs: changes
+    if: needs.changes.outputs.test == 'true'
+    uses: ./.github/workflows/app.yml
+
+  # The required check desktop-windows: today's app on both architectures, and the rewrite. It always runs, because GitHub
+  # counts a skipped check as passed. The test jobs may be skipped only when `changes` said there is nothing to test.
+  required:
+    name: desktop-windows
+    needs: [changes, windows, app]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          CHANGES: ${{ needs.changes.result }}
+          TEST: ${{ needs.changes.outputs.test }}
+          WINDOWS: ${{ needs.windows.result }}
+          APP: ${{ needs.app.result }}
+        run: |
+          echo "changes: $CHANGES, test: $TEST, windows: $WINDOWS, app: $APP"
+          [ "$CHANGES" = success ] || exit 1
+          if [ "$TEST" = false ]; then echo 'Markdown or Claude config only: no tests'; exit 0; fi
+          [ "$WINDOWS" = success ] && [ "$APP" = success ]
+
+  # A skipped job's matrix is never expanded, so a Markdown-only PR would not report the required check desktop-win-arm64.
+  # This stands in for it, and has a matrix of its own so that it doesn't use the name when it is the one skipped.
+  arm64-skipped:
     name: ${{ matrix.check }}
     needs: changes
     if: needs.changes.outputs.test != 'true'
     strategy:
       matrix:
-        check: [desktop-windows, desktop-win-arm64]
+        check: [desktop-win-arm64]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

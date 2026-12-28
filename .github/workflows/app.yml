@@ -1,0 +1,126 @@
+name: App
+
+# The rewrite (app/): GdUnit4Net's tests, then the export, then the exported app checked from outside (docs/test-plan.md).
+# desktop.yml calls this and puts the result into the required check desktop-windows.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: app-windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      GODOT: '4.8-stable'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+
+      - name: Get Godot .NET and its export templates (checked against SHA512-SUMS.txt)
+        run: |
+          $base = "https://github.com/godotengine/godot/releases/download/$env:GODOT"
+          $ed = "Godot_v$($env:GODOT)_mono_win64.zip"; $tp = "Godot_v$($env:GODOT)_mono_export_templates.tpz"
+          $g = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/godot"
+          foreach ($f in 'SHA512-SUMS.txt', $ed, $tp) { Invoke-WebRequest "$base/$f" -OutFile "$g/$f" }
+          $sums = Get-Content "$g/SHA512-SUMS.txt"
+          foreach ($f in $ed, $tp) {
+            $want = ($sums | Where-Object { $_ -match [regex]::Escape($f) + '$' }) -split '\s+' | Select-Object -First 1
+            if (-not $want -or $want -ne (Get-FileHash "$g/$f" -Algorithm SHA512).Hash.ToLower()) { throw "checksum mismatch for $f" }
+          }
+          Expand-Archive "$g/$ed" $g -Force
+          # Only the Windows x64 templates: the file holds every platform's.
+          $tdir = New-Item -ItemType Directory -Force (Join-Path $env:APPDATA "Godot/export_templates/$($env:GODOT -replace '-','.').mono")
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [IO.Compression.ZipFile]::OpenRead("$g/$tp")
+          try { foreach ($n in $zip.Entries | Where-Object { $_.Name -eq 'version.txt' -or $_.Name -like 'windows_*x86_64*' }) { [IO.Compression.ZipFileExtensions]::ExtractToFile($n, "$tdir/$($n.Name)", $true) } } finally { $zip.Dispose() }
+          Get-ChildItem $tdir | Format-Table Name, Length
+          "GODOT_BIN=$((Get-ChildItem $g -Recurse -Filter 'Godot_*_win64.exe' | Select-Object -First 1).FullName)" >> $env:GITHUB_ENV
+          "GODOT_CONSOLE=$((Get-ChildItem $g -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName)" >> $env:GITHUB_ENV
+
+      - name: Tests (GdUnit4Net)
+        run: dotnet test app/CimCity.Tests/CimCity.Tests.csproj --settings app/CimCity.Tests/tests.runsettings --logger 'trx;LogFileName=tests.trx' --logger 'console;verbosity=detailed'
+
+      - name: Export
+        if: ${{ !cancelled() }}
+        run: |
+          & $env:GODOT_CONSOLE --headless --path app/CimCity --import
+          $out = Join-Path $PWD 'build/CimCity/CimCity.exe'
+          New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null
+          & $env:GODOT_CONSOLE --headless --path app/CimCity --export-release "Windows Desktop" $out 2>&1 | Tee-Object -Variable exportLog
+          # Godot exits 0 even when the C# part of an export fails, so look for its errors and for the .NET folder.
+          if (-not (Test-Path $out)) { throw 'export produced no exe' }
+          if ($exportLog -match 'ERROR: Export') { throw 'export reported an error' }
+          if (-not (Get-ChildItem build/CimCity -Directory -Filter 'data_*')) { throw 'export has no data_* folder: the C# assemblies are missing' }
+          Get-ChildItem build/CimCity -Recurse -File | Measure-Object Length -Sum | ForEach-Object { "files=$($_.Count) bytes=$($_.Sum)" }
+          exit 0
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        if: ${{ !cancelled() }}
+        with:
+          name: CimCity-beta-win-x64
+          path: build/CimCity
+          if-no-files-found: error
+
+      - name: Check the exported app from outside, as a new standard user, from a read-only folder
+        if: ${{ !cancelled() }}
+        run: |
+          Get-Process UserOOBEBroker, WWAHost -ErrorAction SilentlyContinue | Stop-Process -Force
+          pwsh -NoProfile -File app/check-app.ps1 -Exe build/CimCity/CimCity.exe -Out app-results/check -AsNewUser
+          exit $LASTEXITCODE
+
+      - name: Counter-check, an export without its .NET folder (has to fail)
+        if: ${{ !cancelled() }}
+        run: |
+          New-Item -ItemType Directory -Force build/broken | Out-Null
+          Copy-Item build/CimCity/* build/broken -Recurse -Exclude 'data_*'
+          pwsh -NoProfile -File app/check-app.ps1 -Exe build/broken/CimCity.exe -Out app-results/broken -AsNewUser -TimeoutSec 20
+          if (-not $LASTEXITCODE) { throw 'the broken export passed' }
+          $failed = (Get-Content app-results/broken/check.json | ConvertFrom-Json).checks | Where-Object { -not $_.ok } | ForEach-Object name
+          if ('root\cimv2 is listed, every class' -notin $failed) { throw "it failed for another reason: $($failed -join '; ')" }
+          exit 0
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        if: always()
+        with:
+          name: app-results
+          path: |
+            app-results
+            app/CimCity.Tests/**/*.trx
+            app/CimCity.Tests/out/*
+
+  # The same export on Windows 11, which GitHub only has on arm64: Windows runs the x64 app there under emulation.
+  windows-11:
+    name: app-windows-11
+    needs: windows
+    runs-on: windows-11-arm
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
+          name: CimCity-beta-win-x64
+          path: build/CimCity
+      - name: Check the exported app from outside, as a new standard user, from a read-only folder
+        run: |
+          # The image signs in with Windows' first-run privacy page over the whole screen (see desktop.yml).
+          for ($i = 0; $i -lt 10; $i++) { Get-Process WWAHost, UserOOBEBroker -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 1 }
+          pwsh -NoProfile -File app/check-app.ps1 -Exe build/CimCity/CimCity.exe -Out app-results/check -AsNewUser
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        if: always()
+        with:
+          name: app-results-windows-11
+          path: app-results
