@@ -1,10 +1,10 @@
 ---
-description: "Where CimCity stands as of December 27, 2026: what's shipped, what's open, and the recommended next steps."
+description: "Where CimCity stands as of December 28, 2026: what's shipped, what's open, and the recommended next steps."
 ---
 
 # Project status
 
-**December 27, 2026.** This repository started fresh on November 24 from the archive repository's main. The archive keeps the full history, the old issue numbers (#1 to #184) and the long status notes with every measurement.
+**December 28, 2026.** This repository started fresh on November 24 from the archive repository's main. The archive keeps the full history, the old issue numbers (#1 to #184) and the long status notes with every measurement.
 
 **The owner's rule for now:** no performance or device testing until feature work is done. Functional suites (smoke, live, zoom, a11y, story) still run on every PR.
 
@@ -18,7 +18,7 @@ December 26:
 - **Engine smoke test on the GPU machine** (#79): tests A and D pass over Remote Desktop on an RTX 2060 SUPER, and this device's half of E passes in part (#109, #110). Results are in `docs/intent/engine-choice.md`.
 - **The engine is Godot 4 with C#** (#79, decided December 27), on one condition: test B, the 2D city over Remote Desktop on a server with no GPU, has to pass before the city layout (#83) starts. Tests B and C and half of E are still open.
 - **How the rewrite is tested** (#100, decided December 27): GdUnit4Net, the engine's own test runner, plus a small check that starts and closes the exported app from outside. Both were tried on the smoke app in CI, with Godot 4.8 and .NET 10. The plan, the results and the manual checks are in `docs/test-plan.md`.
-- **Two flaky checks fixed:** the live suite's poll overlap check (#113, whose other half, publishing the site again, is the owner's call) and the desktop self-test's count of open subscriptions. Both were races in the tests, not in the app.
+- **Two flaky checks fixed:** the live suite's poll overlap check (#113) and the desktop self-test's count of open subscriptions. Both were races in the tests, not in the app.
 
 December 16:
 - **What CimCity was meant to be** (`docs/intent/INTENT.md`): 66 numbered statements from an interview with the owner, each one checkable against the code.
@@ -120,14 +120,12 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 | #105 | P3 | v1.5 | Rewrite: ConfigMgr city | After version 1. |
 | #11 | P4 | v1.5 | ConfigMgr: review of the neighborhood grouping by a product expert | Needs an expert. |
 | #12 | P4 | v1.5 | ConfigMgr live: test on a large site, more Site Traffic cases, non-ASCII site data and a remote SMS Provider | Needs a larger lab. |
-| #113 | P2 |  | CI: live.py's poll overlap check is flaky, and main's last site deploy was skipped | Publish the site again (the owner's call), then fix the check. |
-| #98 | P2 |  | CI: tests/desktop.mjs never drives the app on a hosted runner (the debugging port stays shut) | In review in #108. |
+| #113 | P2 |  | CI: live.py's poll overlap check is flaky, and main's last site deploy was skipped | The check is fixed. Left: confirm that main's site deploy has run, then close it. |
 | #9 | P3 |  | WMI provider host grows to 1 GiB over days, perf classes vanish and the self-test fails | Watch the provider host over days and record the result. |
 | #56 | P3 |  | Desktop: give CimCity.exe its app icon (file, taskbar, window) | All of it; the `.ico` already exists. |
 | #111 | P3 |  | Desktop: a script navigation within 5 s of a click opens the browser | Decide: a fixed list of links, or correct the comment. |
-| #99 | P4 |  | Desktop: host behavior with no automated test (F12, context menu, external links, Save, close) | In review in #108. |
 | #112 | P4 |  | Desktop: saving the export script asks whether to keep a harmful file | A line beside the button, or leave it to #97. |
 | #101 | P4 |  | Device testing: run rounds unattended when device testing starts again | Parked until device testing starts again. |
 | #102 | P4 |  | Usage ping: consider a hosted analytics service | An idea for later. |
 
-38 open. Closed since the move: #5, #13, #14, #16, #19, #24, #50, #51 and #53 (built, or carried into the rewrite by #92, #95, #101 and #105), #78 (relabel as 0.9.0), #55, #61, #10, #7, #74, #75, #58, #62, #64 and #8 (replaced by rewrite issues #86, #88, #90, #92 and #96), #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).
+36 open. Closed since the move: #98 and #99 (the desktop app tested in CI, with real input), #5, #13, #14, #16, #19, #24, #50, #51 and #53 (built, or carried into the rewrite by #92, #95, #101 and #105), #78 (relabel as 0.9.0), #55, #61, #10, #7, #74, #75, #58, #62, #64 and #8 (replaced by rewrite issues #86, #88, #90, #92 and #96), #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).
