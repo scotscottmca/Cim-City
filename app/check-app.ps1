@@ -24,7 +24,8 @@ $checks = [Collections.Generic.List[object]]::new()
 function Check($name, $ok, $detail) { $checks.Add([pscustomobject]@{ name = $name; ok = [bool]$ok; detail = "$detail" }); "$(if ($ok) { 'PASS' } else { 'FAIL' }) $name ($detail)" }
 function Snapshot([string[]]$dirs) {
   $s = @{}
-  foreach ($d in $dirs) { Get-ChildItem $d -Recurse -Force -File -ErrorAction SilentlyContinue | ForEach-Object { $s[$_.FullName] = "$($_.Length) $($_.LastWriteTimeUtc.Ticks)" } }
+  # For a folder that isn't there, -Recurse would search the whole parent for its name instead.
+  foreach ($d in $dirs | Where-Object { Test-Path -LiteralPath $_ }) { Get-ChildItem $d -Recurse -Force -File -ErrorAction SilentlyContinue | ForEach-Object { $s[$_.FullName] = "$($_.Length) $($_.LastWriteTimeUtc.Ticks)" } }
   $s
 }
 function New-StartInfo($file, $arguments) {
@@ -62,8 +63,7 @@ try {
   if ($AsNewUser) { Start-Sleep 5 }   # Windows is still filling the new profile
   $before = Snapshot $watched
 
-  $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($app))
-  $level = [regex]::Match($text, 'requestedExecutionLevel\s+level=["''](\w+)["'']').Groups[1].Value
+  $level = if ([IO.File]::ReadAllText($app, [Text.Encoding]::Latin1) -match 'requestedExecutionLevel\s+level=["''](\w+)["'']') { $Matches[1] } else { '' }
   Check 'it asks for no elevation' ($level -in '', 'asInvoker') "manifest: $(if ($level) { $level } else { 'no level' })"
 
   $start = Get-Date; $end = $start.AddSeconds($TimeoutSec)
@@ -96,9 +96,10 @@ try {
     $b.Save("$Out\app.png"); $b.Dispose()
     Check 'the window isn''t blank' ($colours.Count -gt 20) "$($colours.Count) colours sampled, $($r.R)x$($r.B)"
 
-    # "Nothing installed first": every library comes with the app or with Windows, and none is the Visual C++ runtime.
+    # "Nothing installed first": every library comes with the app or with Windows (its Defender looks into every .NET
+    # program from its own folder), and none is the Visual C++ runtime.
     $p.Refresh(); $mods = @($p.Modules | ForEach-Object FileName)
-    $alien = @($mods | Where-Object { -not $_.StartsWith("$dir\", 'OrdinalIgnoreCase') -and (-not $_.StartsWith("$env:SystemRoot\", 'OrdinalIgnoreCase') -or $_ -match '\\(vcruntime|msvcp|concrt|mfc)\d+[^\\]*$') })
+    $alien = @($mods | Where-Object { -not $_.StartsWith("$dir\", 'OrdinalIgnoreCase') -and -not $_.StartsWith("$env:ProgramData\Microsoft\Windows Defender\", 'OrdinalIgnoreCase') -and (-not $_.StartsWith("$env:SystemRoot\", 'OrdinalIgnoreCase') -or $_ -match '\\(vcruntime|msvcp|concrt|mfc)\d+[^\\]*$') })
     Check 'it uses nothing installed on the machine' (($mods -match 'coreclr\.dll$') -and -not $alien) "$($mods.Count) modules, .NET from $(@($mods -match 'coreclr\.dll$')[0]), others: $(if ($alien) { $alien -join '; ' } else { 'none' })"
 
     # Only while the app runs: Windows unloads the user's registry with their last process.
@@ -121,7 +122,7 @@ try {
   $windows = '\\NTUSER\.DAT|\\ntuser\.ini$|\\AppData\\Roaming\\Microsoft\\Protect\\|\\AppData\\Local\\Microsoft\\Windows\\(UsrClass\.dat|Notifications|Caches|Explorer|WebCache|INetCache|History)'
   $other = @($changed | Where-Object { $_ -ne "$local\app.log" -and $_ -notmatch $windows })
   Check 'it writes only its log' (-not $other -and $changed -contains "$local\app.log") $(if ($other) { $other -join '; ' } else { "$($changed.Count) changed files, the rest are Windows' own" })
-  $left = @(Get-ChildItem $roaming -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object FullName)
+  $left = @(if (Test-Path $roaming) { Get-ChildItem $roaming -Recurse -Force | ForEach-Object FullName })
   Check '%APPDATA%\CimCity holds only settings' (-not $left) $(if ($left) { $left -join '; ' } else { 'empty, no setting exists yet' })
   if (Test-Path "$local\app.log") { Copy-Item "$local\app.log" $Out }
 } catch { Check 'the run finished' $false "$($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)" }

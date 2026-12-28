@@ -11,8 +11,8 @@ Most of what is missing or contradicted goes to the engine rewrite (statement 42
 | Status | Count | Statements |
 |---|---|---|
 | Done | 18 | 1, 2, 3, 5, 11, 19, 28, 29, 39, 41, 43, 46, 48, 50, 55, 60, 61, 63 |
-| Partial | 22 | 4, 7, 8, 10, 12, 13, 14, 15, 18, 20, 21, 23, 38, 40, 44, 47, 49, 52, 53, 54, 64, 66 |
-| Missing | 14 | 6, 16, 22, 27, 30, 31, 34, 37, 45, 51, 57, 58, 67, 68 |
+| Partial | 23 | 4, 7, 8, 10, 12, 13, 14, 15, 18, 20, 21, 23, 38, 40, 44, 47, 49, 52, 53, 54, 64, 66, 67 |
+| Missing | 13 | 6, 16, 22, 27, 30, 31, 34, 37, 45, 51, 57, 58, 68 |
 | Contradicted | 14 | 9, 17, 24, 25, 26, 32, 33, 35, 36, 42, 56, 59, 62, 65 |
 
 Statement 59 (the ping fails silently) is counted as contradicted only because the ping it describes doesn't exist yet. Strictly, it has nothing to check. See statement 57.
@@ -149,7 +149,7 @@ Statement 59 (the ping fails silently) is counted as contradicted only because t
 
 | # | Statement | Status | Evidence |
 |---|---|---|---|
-| 67 | Test driven, with the real app run in CI | Missing | The rewrite hasn't started. Today's real-app test never drives the app in CI (#98) |
+| 67 | Test driven, with the real app run in CI | Partial | Done for the rewrite's skeleton (#80): `app/CimCity.Tests`, and `app/check-app.ps1` runs the exported app in the required check `desktop-windows`. It holds for each issue after it |
 | 68 | Every Kenney model used is documented in detail | Missing | Nothing in the docs records models one by one (#103) |
 
 ## Significant code that serves no statement

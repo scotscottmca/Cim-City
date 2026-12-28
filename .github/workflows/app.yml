@@ -4,8 +4,6 @@ name: App
 # desktop.yml calls this and puts the result into the required check desktop-windows.
 on:
   workflow_call:
-  push:   # TEMPORARY, for the first runs of the branch
-    branches: ['Scott/app-skeleton-80']
 
 permissions:
   contents: read

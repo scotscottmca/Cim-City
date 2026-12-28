@@ -8,3 +8,11 @@ updates:
     directory: /desktop/CimCity.Desktop
     schedule:
       interval: monthly
+  - package-ecosystem: nuget
+    directory: /app/CimCity
+    schedule:
+      interval: monthly
+  - package-ecosystem: nuget
+    directory: /app/CimCity.Tests
+    schedule:
+      interval: monthly
