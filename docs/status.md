@@ -11,6 +11,7 @@ description: "Where CimCity stands as of December 28, 2026: what's shipped, what
 ## Shipped
 
 December 28:
+- **Test B passes, so the city layout can start** (#79, closed). On a Hyper-V virtual machine with no GPU, over Remote Desktop, the 2D city runs at 30 frames per second on 9.2% CPU, against a target of 10% and a ceiling of 20%. That needs buildings drawn once and kept, and half resolution. Forced 3D works there too, at 60.5% CPU. The registry keys (#110) are what's left of test E. Results are in `docs/intent/engine-choice.md`.
 - **The rewrite reads every namespace** (#82): `root` and everything under it, 101 namespaces in about 10 seconds on the development machine as a standard user. The 13 that user can't open are fenced off, any other failure is roadworks with its reason, and hovering shows the reason in full. Opening a class reads it and marks it the same way. Windows Installer classes are never read. It's still a list: the fences and cones are drawn with the city. CI compares every namespace with PowerShell's own walk, as a new standard user.
 - **The rewrite has started: the app skeleton** (#80), in `app/`. One window on Godot 4 with C# lists every class of `root\cimv2`, read in the app itself. CI runs the exported app as a new standard user from a read-only folder on Windows Server 2025 and Windows 11: it uses nothing that isn't in its folder or part of Windows, and writes only `%LOCALAPPDATA%\CimCity\app.log`. It also ran on the RTX 2060 SUPER over Remote Desktop.
 - **The real rewritten app is tested in CI** (#100), as part of the required check `desktop-windows`: GdUnit4Net's tests and `app/check-app.ps1`. The check now also needs today's app to pass on both architectures.
@@ -23,7 +24,7 @@ December 26:
 - **Milestones:** the rewrite issues have a `rewrite` label and three GitHub milestones: "Explore the city", "v1" and "v1.5".
 - **Issues:** nine older ones closed, with their unfinished checks moved to #92, #95, #101 and #105. #98 to #101 opened for testing, and #102 to #106 for the new decisions.
 - **Engine smoke test on the GPU machine** (#79): tests A and D pass over Remote Desktop on an RTX 2060 SUPER, and this device's half of E passes in part (#109, #110). Results are in `docs/intent/engine-choice.md`.
-- **The engine is Godot 4 with C#** (#79, decided December 27), on one condition: test B, the 2D city over Remote Desktop on a server with no GPU, has to pass before the city layout (#83) starts. Tests B and C and half of E are still open.
+- **The engine is Godot 4 with C#** (#79, decided December 27), on one condition: test B, the 2D city over Remote Desktop on a server with no GPU, had to pass before the city layout (#83) starts. It passed on December 28.
 - **How the rewrite is tested** (#100, decided December 27): GdUnit4Net, the engine's own test runner, plus a small check that starts and closes the exported app from outside. Both were tried on the smoke app in CI, with Godot 4.8 and .NET 10. The plan, the results and the manual checks are in `docs/test-plan.md`.
 - **Two flaky checks fixed:** the live suite's poll overlap check (#113) and the desktop self-test's count of open subscriptions. Both were races in the tests, not in the app.
 
@@ -85,22 +86,20 @@ The machine this is developed on is a ConfigMgr site server with the client inst
 
 The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`, statement 42). Today's app gets fixes only. New features go into the rewrite, using the drift report as its checklist.
 
-1. **Run test B before #83 (#79).** It needs a server with no GPU, reached over RDP, and none is available. A Hyper-V virtual machine without a GPU would do. Tests C and half of E run in the same round. It's one script, about 10 minutes (`docs/intent/smoke-rounds.md`), and its build expires on 1 January 2027. If B fails, the engine is open again. Nothing holds up #81.
-2. **Choose 3D or 2D from the graphics adapter (#81).** It builds on the skeleton, and starts with its tests.
-3. **Then the rest of the first milestone, "Explore the city":** interiors and queries (#85), the city layout (#83) once test B has passed, buildings (#84) and search with the taxi tour (#86). Record each Kenney model as it's used (#103).
+1. **Choose 3D or 2D from the graphics adapter (#81).** The city layout draws in both, so this comes first.
+2. **City layout (#83).** No longer blocked. The layout itself is plain C#. In 2D it has to keep the buildings drawn and still hide cars behind them, and what panning costs without a GPU has to be measured.
+3. **Then the rest of the first milestone, "Explore the city":** buildings (#84), interiors and queries (#85) and search with the taxi tour (#86). Record each Kenney model as it's used (#103).
 4. **On today's app:** decide on the browser opening after a script navigation (#111). Fixes only.
 
 **Waiting on the owner:**
-- **#79:** a server or virtual machine with no GPU for test B.
 - **#6:** the signing choice and its secrets.
 
 ## Open issues
 
 | # | Priority | Milestone | Issue | Left |
 |---|---|---|---|---|
-| #79 | P1 | Explore the city | Engine smoke test on the test devices | Godot chosen. Tests B and C, and half of E, are open: no server without a GPU. B blocks #83. |
 | #81 | P1 | Explore the city | Rewrite: choose 3D or 2D from the graphics adapter | Can start. |
-| #83 | P1 | Explore the city | Rewrite: city layout | Waits on test B in #79 (the owner's condition). |
+| #83 | P1 | Explore the city | Rewrite: city layout | Can start; #81 first. |
 | #84 | P2 | Explore the city | Rewrite: buildings, size and names | Waits on #83. |
 | #85 | P2 | Explore the city | Rewrite: building interiors and read-only queries | Can start. |
 | #86 | P2 | Explore the city | Rewrite: search, go direct, and the taxi tour | Waits on #83. |
@@ -130,4 +129,4 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 | #101 | P4 |  | Device testing: run rounds unattended when device testing starts again | Parked until device testing starts again. |
 | #102 | P4 |  | Usage ping: consider a hosted analytics service | An idea for later. |
 
-31 open. Closed since the move: #82 (every namespace), #80 (the app skeleton), #100 (the real app tested in CI), #109 (renderer caches) and #113 (the flaky check and the site deploy), #98 and #99 (the desktop app tested in CI, with real input), #5, #13, #14, #16, #19, #24, #50, #51 and #53 (built, or carried into the rewrite by #92, #95, #101 and #105), #78 (relabel as 0.9.0), #55, #61, #10, #7, #74, #75, #58, #62, #64 and #8 (replaced by rewrite issues #86, #88, #90, #92 and #96), #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).
+30 open. Closed since the move: #79 (engine smoke test), #82 (every namespace), #80 (the app skeleton), #100 (the real app tested in CI), #109 (renderer caches) and #113 (the flaky check and the site deploy), #98 and #99 (the desktop app tested in CI, with real input), #5, #13, #14, #16, #19, #24, #50, #51 and #53 (built, or carried into the rewrite by #92, #95, #101 and #105), #78 (relabel as 0.9.0), #55, #61, #10, #7, #74, #75, #58, #62, #64 and #8 (replaced by rewrite issues #86, #88, #90, #92 and #96), #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).
