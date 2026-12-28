@@ -73,6 +73,14 @@ public class RegionTest
         AssertThat(string.Join(" ", Find(towns, @"root\a\b").Classes)).IsEqual("One Two");
     }
 
+    // Found on Windows Server 2025: the first read of root\virtualization\v2 lists 12 classes twice, and later ones don't.
+    [TestCase]
+    public async Task AClassThatWmiListsTwiceIsListedOnce()
+    {
+        var towns = await Region.Read(Fake(_ => ["CIM_Indication", "CIM_Indication", "One"]), _ => { }, Limit, CancellationToken.None);
+        AssertThat(string.Join(" ", Find(towns, "root").Classes)).IsEqual("CIM_Indication One");
+    }
+
     [TestCase]
     public async Task ADeniedNamespaceIsFencedAndAnyOtherFailureIsRoadworks()
     {

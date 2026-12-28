@@ -37,7 +37,8 @@ static class Region
                 await Task.WhenAll(a, b);
                 (inside, var insideProblem) = a.Result;
                 var (classes, problem) = b.Result;
-                var town = new Town(path, classes ?? [], problem, insideProblem);
+                // WMI lists some classes twice the first time a namespace is read, CIM_Indication for one.
+                var town = new Town(path, (classes ?? []).Distinct(StringComparer.OrdinalIgnoreCase).ToList(), problem, insideProblem);
                 lock (towns) { towns.Add(town); found(town); }
             }
             finally { turn.Release(); }

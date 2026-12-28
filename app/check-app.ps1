@@ -99,6 +99,9 @@ try {
   foreach ($l in $log -split '\r?\n') {
     if ($l -match '^\S+ \S+ (root.*?): (?:(\d+) classes listed$|(Fenced off)|(Roadworks))') { $listed[$Matches[1]] = if ($Matches[2]) { $Matches[2] } elseif ($Matches[3]) { 'denied' } else { 'error' } }
   }
+  $wrong = @(@($walked.Keys) + @($listed.Keys) | Sort-Object -Unique | Where-Object { $listed[$_] -ne $walked[$_] } | ForEach-Object { "$_ is $($listed[$_] ?? 'missing'), PowerShell finds $($walked[$_] ?? 'nothing')" })
+  Check 'every namespace is listed with every class, or fenced off' ($walked.Count -gt 20 -and [int]($listed['root\cimv2'] -replace '\D') -gt 500 -and -not $wrong) $(
+    "$($listed.Count) listed, $(@($listed.Values -eq 'denied').Count) of them fenced off, $(@($listed.Values -eq 'error').Count) roadworks; PowerShell finds $($walked.Count), $(@($walked.Values -eq 'denied').Count) of them denied; root\cimv2: $($listed['root\cimv2'] ?? 'nothing')$(if ($wrong) { '; ' + (@($wrong | Select-Object -First 10) -join '; ') })")
 
   if ($up) {
     $h = $p.MainWindowHandle
@@ -127,13 +130,6 @@ try {
   }
 
   $after = Snapshot $watched
-  # Windows changes WMI's classes while it runs, so the app has to agree with the walk before it or the one after it.
-  # This walk waits until the files are compared, because PowerShell writes some of its own.
-  $again = if ($up) { Walk } else { @{} }
-  $wrong = @(@($walked.Keys) + @($again.Keys) + @($listed.Keys) | Sort-Object -Unique | Where-Object { $listed[$_] -notin $walked[$_], $again[$_] } |
-    ForEach-Object { "$_ is $($listed[$_] ?? 'missing'), PowerShell finds $($walked[$_] ?? 'nothing') and then $($again[$_] ?? 'nothing')" })
-  Check 'every namespace is listed with every class, or fenced off' ($walked.Count -gt 20 -and [int]($listed['root\cimv2'] -replace '\D') -gt 500 -and -not $wrong) $(
-    "$($listed.Count) listed, $(@($listed.Values -eq 'denied').Count) of them fenced off, $(@($listed.Values -eq 'error').Count) roadworks; PowerShell finds $($walked.Count), $(@($walked.Values -eq 'denied').Count) of them denied; root\cimv2: $($listed['root\cimv2'] ?? 'nothing')$(if ($wrong) { '; ' + (@($wrong | Select-Object -First 10) -join '; ') })")
   $changed = @($after.Keys | Where-Object { $before[$_] -ne $after[$_] } | Sort-Object)
   if ($AsNewUser) {
     # Outside the profile, only what this user owns: other programs write there too.
