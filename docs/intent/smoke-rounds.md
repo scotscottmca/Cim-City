@@ -33,7 +33,7 @@ One script, `no-gpu-round.ps1`, comes with the build and does the whole round. I
 
    Without `gh`: download `CimCitySmoke` from the [run's page](https://github.com/scotscottmca/Cim-City/actions/runs/52097174315) while signed in to GitHub, choose Unblock in the zip's Properties, and extract it to that folder.
 
-2. Get today's app, which E is compared with.
+2. Get today's app, which E is compared with. This round used the v0.9.0 release, which has since been deleted. For a new round, download `CimCity-zip-win-x64` from a [Desktop run](https://github.com/scotscottmca/Cim-City/actions/workflows/desktop.yml).
 
    ```powershell
    gh release download v0.9.0 -R scotscottmca/Cim-City -p CimCity-win-x64.zip -D "$env:USERPROFILE\Downloads\CimCity-79"

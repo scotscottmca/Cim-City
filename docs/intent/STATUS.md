@@ -26,7 +26,7 @@ Statement 59 (the ping fails silently) is counted as contradicted only because t
 | 1 | A live, explorable model of the device's WMI, played like a city builder | Done | `Program.cs:838` (`LiveHost`) reads CIM; `index.html:1020` onwards builds the city |
 | 2 | Replaces WMI Explorer, and is enjoyable | Done | `README.md:3` |
 | 3 | 70% explorer, 30% tool | Done | The tool side is thin (see 40), but exploring clearly leads |
-| 4 | Free and open source | Partial | `LICENSE` is MIT, but the GitHub repository is private until version 1 (#106) |
+| 4 | Free and open source | Done | `LICENSE` is MIT, and the GitHub repository is public (#106) |
 | 5 | Serves WMI experts and newcomers equally | Done | `README.md:3`, intro and zoning text. Newcomers still miss friendly names (6) |
 | 6 | Friendly name first, raw name underneath | Missing | Raw names only: `index.html:3643`, `4754`, `1068-1070` |
 
@@ -167,7 +167,7 @@ Settled on 26 December 2026, and written into `docs/intent/INTENT.md` and the is
 
 - **First milestone:** "Explore the city". Every namespace, districts, 2D and 3D, buildings with residents and queries, search, go direct and the taxi tour (#79 to #86), with the real-app tests (#100) and the record of Kenney models (#103).
 - **Older issues:** nine closed. #6, #9, #11, #12 and #56 stay open.
-- **Going public:** with the version 1 release, after a check of the history (4, #106).
+- **Going public:** first planned with the version 1 release, then done on 28 December 2026, after a check of the history (4, #106).
 - **Usage ping:** the owner's own Cloudflare Worker (57, #94). A hosted service is an idea for later (#102).
 - **Art:** Kenney for the beta, CIM City's own Blender models for version 1 (49, 68, #96, #103, #104).
 - **The engine:** Godot 4 with C#, on the condition that test B passes on a server with no GPU before the city layout (#83) starts (#79, settled on 27 December 2026). `docs/intent/engine-choice.md` has the reasons and the risks.
