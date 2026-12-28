@@ -1,4 +1,4 @@
-// One window that lists every namespace of this device and its classes (#80, #82). What can't be read is marked, not left out.
+// One window that lists every namespace of this device and its classes (#80, #82), in 3D or 2D (#81). What can't be read is marked, not left out.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -13,22 +13,34 @@ public partial class Main : Control
 {
     static readonly TimeSpan NamespaceLimit = TimeSpan.FromSeconds(60), ClassLimit = TimeSpan.FromSeconds(30);
 
-    // Replaced by the tests, to hold a read or make it fail.
+    const string Restarted = "--restarted";
+
+    // Replaced by the tests: to hold a read or make it fail, to leave the user's settings alone, and to stay running.
     internal static Reader Reader = Wmi.Reader;
+    internal static Settings Settings = new(Folder(Env.SpecialFolder.ApplicationData));
+    internal static Func<Main, string[], bool> Restart = StartAgain;
+
+    static string Folder(Env.SpecialFolder parent) => Path.Combine(Env.GetFolderPath(parent), "CimCity");
 
     readonly Reader _reader = Reader;
     readonly CancellationTokenSource _stop = new();
-    readonly AppLog _log = new(Path.Combine(Env.GetFolderPath(Env.SpecialFolder.LocalApplicationData), "CimCity"));
+    readonly AppLog _log = new(Folder(Env.SpecialFolder.LocalApplicationData), HasRestarted);
     readonly List<string> _order = [];   // the paths of the rows, sorted
     Label _heading = null!;
     Tree _region = null!;
+    ConfirmationDialog _dialog = null!;
+    OptionButton _view = null!;
+    Label _hint = null!;
+
+    static bool HasRestarted => OS.GetCmdlineUserArgs().Contains(Restarted);
 
     public override async void _Ready()
     {
         Caches.Remove(OS.GetUserDataDir());   // a run that crashed left them
         GetWindow().ContentScaleFactor = DisplayServer.ScreenGetDpi() / 96f;
         var version = typeof(Main).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        _log.Write($"CIM City {version}, {RenderingServer.GetCurrentRenderingDriverName()} on {RenderingServer.GetVideoAdapterName()}");
+        _log.Write($"CIM City {version}");
+        if (!ChooseHowToDraw()) return;   // another copy takes over
 
         _heading = GetNode<Label>("%Heading");
         _region = GetNode<Tree>("%Region");
@@ -50,6 +62,68 @@ public partial class Main : Control
             _heading.Text = $"Couldn't read this device: {e.Message}";
             _log.Write($"read failed: {e}");
         }
+    }
+
+    // 3D or 2D, from the adapter this copy got. False when it has started another copy in the right renderer instead.
+    bool ChooseHowToDraw()
+    {
+        string adapter = RenderingServer.GetVideoAdapterName(), method = RenderingServer.GetCurrentRenderingMethod();
+        var threeD = Drawing.ThreeD(Settings.Choice, adapter);
+        var how = $"{(threeD ? "3D" : "2D")} ({(Settings.Choice == Choice.Automatic ? "automatic" : "chosen in Settings")}), {(adapter == "" ? "no graphics adapter" : adapter)}";
+        var label = GetNode<Label>("%Drawing");
+        label.Text = label.TooltipText = how;
+        SetUpSettings(adapter);
+        if (Drawing.Restart(threeD, method, adapter, HasRestarted) is { } engine)
+        {
+            _log.Write($"restarting for {how}, came up in {method}");
+            if (Restart(this, [.. engine, "--", Restarted])) return false;
+            _log.Write("the restart failed, so it carries on in this renderer");
+        }
+        _log.Write($"drawing in {how}, {method} on {RenderingServer.GetCurrentRenderingDriverName()}");
+        return true;
+    }
+
+    static bool StartAgain(Main app, string[] args)
+    {
+        if (OS.CreateProcess(OS.GetExecutablePath(), args) < 0) return false;
+        app.GetTree().Quit();
+        return true;
+    }
+
+    void SetUpSettings(string adapter)
+    {
+        _dialog = GetNode<ConfirmationDialog>("%SettingsDialog");
+        _view = GetNode<OptionButton>("%View");
+        _hint = GetNode<Label>("%Hint");
+        foreach (var name in new[] { "Automatic", "3D", "2D" }) _view.AddItem(name);   // in the order of Choice
+        _view.ItemSelected += _ => Explain(adapter);
+        _dialog.Confirmed += SaveAndRestart;
+        GetNode<Button>("%Settings").Pressed += () =>
+        {
+            _view.Select((int)Settings.Choice);
+            Explain(adapter);
+            _dialog.PopupCentered();
+        };
+    }
+
+    void Explain(string adapter)
+    {
+        var choice = (Choice)_view.Selected;
+        _dialog.GetOkButton().Disabled = choice == Settings.Choice;
+        _hint.Text = choice switch
+        {
+            Choice.Automatic => "3D with a graphics card, 2D without one.",
+            Choice.ThreeD when Drawing.IsSoftware(adapter) => "This session has no graphics card, so 3D will be slow and use a lot of the processor.",
+            _ => ""
+        };
+    }
+
+    void SaveAndRestart()
+    {
+        try { Settings.Save((Choice)_view.Selected); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _hint.Text = $"Couldn't save: {e.Message}"; return; }
+        // A plain start, so that the new copy chooses for itself.
+        if (!Restart(this, [])) _hint.Text = "Saved. Close CIM City and start it again to see it.";
     }
 
     void Add(Town town)

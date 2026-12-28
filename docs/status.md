@@ -11,6 +11,7 @@ description: "Where CimCity stands as of December 28, 2026: what's shipped, what
 ## Shipped
 
 December 28:
+- **The rewrite chooses 3D or 2D by itself** (#81, still open): it starts in the 3D renderer, and on a software adapter it starts itself again once in the 2D one. Settings can override that, and keeps the choice in `%APPDATA%\CimCity\settings.json`. It only chooses the renderer for now: there is no city to draw until #83.
 - **Test B passes, so the city layout can start** (#79, closed). On a Hyper-V virtual machine with no GPU, over Remote Desktop, the 2D city runs at 30 frames per second on 9.2% CPU, against a target of 10% and a ceiling of 20%. That needs buildings drawn once and kept, and half resolution. Forced 3D works there too, at 60.5% CPU. The registry keys (#110) are what's left of test E. Results are in `docs/intent/engine-choice.md`.
 - **The rewrite reads every namespace** (#82): `root` and everything under it, 101 namespaces in about 10 seconds on the development machine as a standard user. The 13 that user can't open are fenced off, any other failure is roadworks with its reason, and hovering shows the reason in full. Opening a class reads it and marks it the same way. Windows Installer classes are never read. It's still a list: the fences and cones are drawn with the city. CI compares every namespace with PowerShell's own walk, as a new standard user.
 - **The rewrite has started: the app skeleton** (#80), in `app/`. One window on Godot 4 with C# lists every class of `root\cimv2`, read in the app itself. CI runs the exported app as a new standard user from a read-only folder on Windows Server 2025 and Windows 11: it uses nothing that isn't in its folder or part of Windows, and writes only `%LOCALAPPDATA%\CimCity\app.log`. It also ran on the RTX 2060 SUPER over Remote Desktop.
@@ -86,10 +87,9 @@ The machine this is developed on is a ConfigMgr site server with the client inst
 
 The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`, statement 42). Today's app gets fixes only. New features go into the rewrite, using the drift report as its checklist.
 
-1. **Choose 3D or 2D from the graphics adapter (#81).** The city layout draws in both, so this comes first.
-2. **City layout (#83).** No longer blocked. The layout itself is plain C#. In 2D it has to keep the buildings drawn and still hide cars behind them, and what panning costs without a GPU has to be measured.
-3. **Then the rest of the first milestone, "Explore the city":** buildings (#84), interiors and queries (#85) and search with the taxi tour (#86). Record each Kenney model as it's used (#103).
-4. **On today's app:** decide on the browser opening after a script navigation (#111). Fixes only.
+1. **City layout (#83).** No longer blocked, and the app now knows whether to draw it in 3D or 2D (#81). The layout itself is plain C#. In 2D it has to keep the buildings drawn and still hide cars behind them, and what panning costs without a GPU has to be measured.
+2. **Then the rest of the first milestone, "Explore the city":** buildings (#84), interiors and queries (#85) and search with the taxi tour (#86). Record each Kenney model as it's used (#103).
+3. **On today's app:** decide on the browser opening after a script navigation (#111). Fixes only.
 
 **Waiting on the owner:**
 - **#6:** the signing choice and its secrets.
@@ -98,8 +98,8 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 
 | # | Priority | Milestone | Issue | Left |
 |---|---|---|---|---|
-| #81 | P1 | Explore the city | Rewrite: choose 3D or 2D from the graphics adapter | Can start. |
-| #83 | P1 | Explore the city | Rewrite: city layout | Can start; #81 first. |
+| #81 | P1 | Explore the city | Rewrite: choose 3D or 2D from the graphics adapter | The choice and its setting are built. Left: check it over Remote Desktop with no GPU and in a Remote Desktop Session Host session, and the city drawn both ways (#83). |
+| #83 | P1 | Explore the city | Rewrite: city layout | Can start. |
 | #84 | P2 | Explore the city | Rewrite: buildings, size and names | Waits on #83. |
 | #85 | P2 | Explore the city | Rewrite: building interiors and read-only queries | Can start. |
 | #86 | P2 | Explore the city | Rewrite: search, go direct, and the taxi tour | Waits on #83. |

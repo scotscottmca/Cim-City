@@ -5,7 +5,7 @@ config_version=5
 
 config/name="CIM City"
 run/main_scene="res://Main.tscn"
-config/features=PackedStringArray("4.8", "C#", "GL Compatibility")
+config/features=PackedStringArray("4.8", "C#", "Forward Plus")
 run/max_fps=30
 run/low_processor_mode=true
 ; user:// is %APPDATA%\CimCity, which holds settings only (statement 54). Everything below that could write a log or a
@@ -29,8 +29,10 @@ project/assembly_name="CimCity"
 
 [rendering]
 
-; The renderer that also works without a GPU, until the app chooses between 2D and 3D (#81).
-renderer/rendering_method="gl_compatibility"
+; It always starts in the 3D renderer. Drawing.cs starts it again in the other one for 2D, and Godot takes that one by
+; itself where this one can't run (#81).
+renderer/rendering_method="forward_plus"
+rendering_device/fallback_to_opengl3=true
 gl_compatibility/fallback_to_angle=true
 shader_compiler/shader_cache/enabled=false
 rendering_device/pipeline_cache/enable=false

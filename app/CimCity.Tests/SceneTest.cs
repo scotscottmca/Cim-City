@@ -18,8 +18,27 @@ public class SceneTest
 
     static string Here([CallerFilePath] string file = "") => Path.GetDirectoryName(file)!;
 
+    string _dir = "";
+    readonly List<string> _restarts = new();
+    static string Method => RenderingServer.GetCurrentRenderingMethod();
+
+    // The suite runs once in each renderer. In the 3D one the choice is 3D, or the app would restart on a runner with no GPU.
+    [BeforeTest]
+    public void UseItsOwnSettings()
+    {
+        _dir = Directory.CreateTempSubdirectory("cimcity-test-").FullName;
+        Main.Settings = new Settings(_dir);
+        if (Method != "gl_compatibility") Main.Settings.Save(Choice.ThreeD);
+        _restarts.Clear();
+        Main.Restart = (_, args) => { _restarts.Add(string.Join(" ", args)); return true; };
+    }
+
     [AfterTest]
-    public void PutTheReaderBack() => Main.Reader = Wmi.Reader;
+    public void PutTheReaderBack()
+    {
+        Main.Reader = Wmi.Reader;
+        Directory.Delete(_dir, true);
+    }
 
     // A made-up device, for what this one may not have: a denied namespace, a failed one and a denied class.
     static readonly Reader Fake = new(
@@ -67,7 +86,7 @@ public class SceneTest
         await _runner!.AwaitMillis(500);
         var img = _runner.Scene().GetViewport().GetTexture().GetImage();
         Directory.CreateDirectory(Path.Combine(Here(), "out"));
-        img.SavePng(Path.Combine(Here(), "out", "list.png"));
+        img.SavePng(Path.Combine(Here(), "out", $"list-{Method}.png"));
         var colours = new HashSet<Color>();
         for (int y = 0; y < img.GetHeight(); y += 2) for (int x = 0; x < img.GetWidth(); x += 2) colours.Add(img.GetPixel(x, y));
         AssertThat(colours.Count).IsGreater(20);
@@ -117,5 +136,85 @@ public class SceneTest
         go.Set();
         for (int i = 0; i < 50 && heading.Text.StartsWith("Reading"); i++) await _runner.AwaitMillis(100);
         AssertThat(heading.Text).IsEqual("1 class in 1 namespace");
+    }
+
+    [TestCase]
+    public async Task ItSaysHowItDraws()
+    {
+        Main.Reader = Fake;
+        await Open(10);
+        var how = _runner!.Scene().GetNode<Label>("%Drawing").Text;
+        AssertThat(how.StartsWith(Method == "gl_compatibility" ? "2D (automatic)" : "3D (chosen in Settings)")).IsTrue();
+        AssertThat(how.Contains(RenderingServer.GetVideoAdapterName())).IsTrue();
+        AssertThat(_restarts.Count).IsEqual(0);
+    }
+
+    // On a software adapter in the 3D renderer the app starts again in 2D, and this copy reads nothing.
+    [TestCase]
+    public async Task LeftToItselfItFitsTheAdapter()
+    {
+        var reads = 0;
+        Main.Reader = Fake with { Classes = (_, _) => { Interlocked.Increment(ref reads); return []; } };
+        Main.Settings.Save(Choice.Automatic);
+        var restart = Method != "gl_compatibility" && Drawing.IsSoftware(RenderingServer.GetVideoAdapterName());
+        _runner = ISceneRunner.Load("res://Main.tscn", true);
+        await _runner.AwaitMillis(1000);
+        AssertThat(string.Join("|", _restarts)).IsEqual(restart ? "--rendering-method gl_compatibility --rendering-driver opengl3_angle -- --restarted" : "");
+        AssertThat(reads > 0).IsEqual(!restart);
+    }
+
+    // Opens Settings, and picks the entry at this place in the list as a user would.
+    async Task<(ConfirmationDialog dialog, OptionButton view, Label hint)> PickInSettings(int index)
+    {
+        Main.Reader = Fake;
+        await Open(10);
+        var scene = _runner!.Scene();
+        scene.GetNode<Button>("%Settings").EmitSignal(BaseButton.SignalName.Pressed);
+        await _runner.AwaitMillis(200);
+        var dialog = scene.GetNode<ConfirmationDialog>("%SettingsDialog");
+        AssertThat(dialog.Visible).IsTrue();
+        AssertThat(dialog.Exclusive).IsFalse();   // or the app can't be closed while Settings is open
+        AssertThat(dialog.GetOkButton().Disabled).IsTrue();   // nothing is changed yet
+        var view = scene.GetNode<OptionButton>("%View");
+        AssertThat(string.Join("|", Enumerable.Range(0, view.ItemCount).Select(view.GetItemText))).IsEqual("Automatic|3D|2D");
+        view.Select(index);
+        view.EmitSignal(OptionButton.SignalName.ItemSelected, index);
+        return (dialog, view, scene.GetNode<Label>("%Hint"));
+    }
+
+    [TestCase]
+    public async Task SettingsKeepTheChoiceAndRestart()
+    {
+        var other = Method == "gl_compatibility" ? 1 : 2;
+        var (dialog, _, _) = await PickInSettings(other);
+        AssertThat(dialog.GetOkButton().Disabled).IsFalse();
+        AssertThat(_restarts.Count).IsEqual(0);
+        dialog.EmitSignal(AcceptDialog.SignalName.Confirmed);
+        AssertThat(new Settings(_dir).Choice == (Choice)other).IsTrue();
+        AssertThat(_restarts.Count == 1 && _restarts[0] == "").IsTrue();   // a plain start: the new copy decides
+    }
+
+    [TestCase]
+    public async Task ChoosingThreeDWithoutAGraphicsCardSaysItIsSlow()
+    {
+        var (_, view, hint) = await PickInSettings(1);
+        AssertThat(hint.Text.Contains("slow")).IsEqual(Drawing.IsSoftware(RenderingServer.GetVideoAdapterName()));
+        view.Select(2);
+        view.EmitSignal(OptionButton.SignalName.ItemSelected, 2);
+        AssertThat(hint.Text.Contains("slow")).IsFalse();
+    }
+
+    // Here a file stands where the settings folder should go.
+    [TestCase]
+    public async Task SettingsThatCannotBeSavedSayWhyAndDoNotRestart()
+    {
+        var (dialog, _, hint) = await PickInSettings(2);
+        var taken = Path.Combine(_dir, "taken");
+        File.WriteAllText(taken, "");
+        Main.Settings = new Settings(taken);
+        dialog.EmitSignal(AcceptDialog.SignalName.Confirmed);
+        AssertThat(hint.Text.StartsWith("Couldn't save")).IsTrue();
+        AssertThat(dialog.Visible).IsTrue();
+        AssertThat(_restarts.Count).IsEqual(0);
     }
 }

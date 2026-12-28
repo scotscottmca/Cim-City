@@ -8,6 +8,9 @@ config/name="CimCity.Tests"
 config/features=PackedStringArray("4.8", "C#")
 config/use_custom_user_dir=true
 config/custom_user_dir_name="CimCityTests"
+; As in the app. Without these the 3D renderer draws non-stop, which on a PC without a graphics card leaves no processor for the rest.
+run/max_fps=30
+run/low_processor_mode=true
 
 [debug]
 
