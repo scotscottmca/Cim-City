@@ -119,16 +119,6 @@ try {
   foreach ($l in $log -split '\r?\n') {
     if ($l -match '^\S+ \S+ (root.*?): (?:(\d+) classes listed$|(Fenced off)|(Roadworks))') { $listed[$Matches[1]] = if ($Matches[2]) { $Matches[2] } elseif ($Matches[3]) { 'denied' } else { 'error' } }
   }
-  $wrong = @(@($walked.Keys) + @($listed.Keys) | Sort-Object -Unique | Where-Object { $listed[$_] -ne $walked[$_] } | ForEach-Object { "$_ is $($listed[$_] ?? 'missing'), PowerShell finds $($walked[$_] ?? 'nothing')" })
-  # Windows adds classes while the app reads, such as performance counters. So what differs is counted once more, and has to match now.
-  $moved = 0
-  if ($wrong) {
-    $again = Walk; $first = $wrong.Count
-    $wrong = @(@($walked.Keys) + @($again.Keys) + @($listed.Keys) | Sort-Object -Unique | Where-Object { $listed[$_] -ne $walked[$_] -and $listed[$_] -ne $again[$_] } | ForEach-Object { "$_ is $($listed[$_] ?? 'missing'), PowerShell finds $($walked[$_] ?? 'nothing') and then $($again[$_] ?? 'nothing')" })
-    $moved = $first - $wrong.Count
-  }
-  Check 'every namespace is listed with every class, or fenced off' ($walked.Count -gt 20 -and [int]($listed['root\cimv2'] -replace '\D') -gt 500 -and -not $wrong) $(
-    "$($listed.Count) listed, $(@($listed.Values -eq 'denied').Count) of them fenced off, $(@($listed.Values -eq 'error').Count) roadworks; PowerShell finds $($walked.Count), $(@($walked.Values -eq 'denied').Count) of them denied; root\cimv2: $($listed['root\cimv2'] ?? 'nothing')$(if ($moved) { "; $moved changed while it ran" })$(if ($wrong) { '; ' + (@($wrong | Select-Object -First 10) -join '; ') })")
 
   if ($up) {
     $h = $p.MainWindowHandle
@@ -168,6 +158,17 @@ try {
   $windows = '\\NTUSER\.DAT|\\ntuser\.ini$|\\AppData\\Roaming\\Microsoft\\Protect\\|\\AppData\\Local\\D3DSCache\\|\\AppData\\Local\\Microsoft\\Windows\\(UsrClass\.dat|Notifications|Caches|Explorer|WebCache|INetCache|History|SFAP)'
   $other = @($changed | Where-Object { $_ -ne "$local\app.log" -and $_ -notmatch $windows })
   Check 'it writes only its log' (-not $other -and $changed -contains "$local\app.log") $(if ($other) { $other -join '; ' } else { "$($changed.Count) changed files, the rest are Windows' own" })
+  $wrong = @(@($walked.Keys) + @($listed.Keys) | Sort-Object -Unique | Where-Object { $listed[$_] -ne $walked[$_] } | ForEach-Object { "$_ is $($listed[$_] ?? 'missing'), PowerShell finds $($walked[$_] ?? 'nothing')" })
+  # Windows adds classes while the app reads, such as performance counters. So what differs is counted once more, and has to match now. That's
+  # done here, after the files were compared, because PowerShell writes files of its own as this user.
+  $moved = 0
+  if ($wrong) {
+    $again = Walk; $first = $wrong.Count
+    $wrong = @(@($walked.Keys) + @($again.Keys) + @($listed.Keys) | Sort-Object -Unique | Where-Object { $listed[$_] -ne $walked[$_] -and $listed[$_] -ne $again[$_] } | ForEach-Object { "$_ is $($listed[$_] ?? 'missing'), PowerShell finds $($walked[$_] ?? 'nothing') and then $($again[$_] ?? 'nothing')" })
+    $moved = $first - $wrong.Count
+  }
+  Check 'every namespace is listed with every class, or fenced off' ($walked.Count -gt 20 -and [int]($listed['root\cimv2'] -replace '\D') -gt 500 -and -not $wrong) $(
+    "$($listed.Count) listed, $(@($listed.Values -eq 'denied').Count) of them fenced off, $(@($listed.Values -eq 'error').Count) roadworks; PowerShell finds $($walked.Count), $(@($walked.Values -eq 'denied').Count) of them denied; root\cimv2: $($listed['root\cimv2'] ?? 'nothing')$(if ($moved) { "; $moved changed while it ran" })$(if ($wrong) { '; ' + (@($wrong | Select-Object -First 10) -join '; ') })")
   $left = @(if (Test-Path $roaming) { Get-ChildItem $roaming -Recurse -Force | ForEach-Object FullName | Where-Object { $_ -ne $settings } })
   Check '%APPDATA%\CimCity holds only settings' (-not $left) $(if ($left) { $left -join '; ' } else { if ($settings) { "only settings.json: $([IO.File]::ReadAllText($settings))" } else { 'empty, nothing was chosen' } })
   if (Test-Path "$local\app.log") { Copy-Item "$local\app.log" $Out }
