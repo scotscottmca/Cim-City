@@ -1,11 +1,13 @@
 # Runs the exported app from outside, with no test code in it (docs/test-plan.md): from a read-only copy of its folder it
-# asks for no elevation, shows a window, lists every namespace or fences it off, isn't blank, uses nothing installed on the
+# asks for no elevation, draws in 3D or 2D as the graphics adapter or the settings say, shows a window, lists every namespace or fences it off, isn't blank, uses nothing installed on the
 # machine, closes when asked with exit code 0, leaves no process, and writes only where statement 54 allows.
-#   pwsh app/check-app.ps1 -Exe <CimCity.exe> [-Out <dir>] [-AsNewUser]
+#   pwsh app/check-app.ps1 -Exe <CimCity.exe> [-Out <dir>] [-View 3d|2d] [-AsNewUser]
+# -View puts that choice in settings.json first, as the app's Settings do, and removes the file again. Without -AsNewUser it
+# stops if you have a settings.json of your own.
 # -AsNewUser is for CI: it needs elevation, makes a standard user that has never logged on, runs the app as that user, and
 # removes the user again. Without it the app runs as you, and only the app's own folders are compared.
 # Needs an unlocked desktop. It puts the window on top for a moment, but sends no mouse or keyboard input.
-param([Parameter(Mandatory)][string]$Exe, [string]$Out = "$env:TEMP\cimcity-check", [switch]$AsNewUser, [int]$TimeoutSec = 120)
+param([Parameter(Mandatory)][string]$Exe, [string]$Out = "$env:TEMP\cimcity-check", [ValidateSet('', '3d', '2d')][string]$View = '', [switch]$AsNewUser, [int]$TimeoutSec = 120)
 $ErrorActionPreference = 'Stop'
 Add-Type @"
 using System; using System.Runtime.InteropServices;
@@ -42,7 +44,7 @@ $Out = (Resolve-Path $Out).Path
 $from = Split-Path (Resolve-Path $Exe).Path
 $dir = Join-Path $(if ($AsNewUser) { $env:SystemDrive + '\' } else { "$env:LOCALAPPDATA\Temp" }) "CimCity read-only $PID"
 $app = Join-Path $dir (Split-Path $Exe -Leaf)
-$user = "cimcity$PID"; $password = $null; $sid = $null; $p = $null; $start = Get-Date
+$user = "cimcity$PID"; $password = $null; $sid = $null; $p = $null; $start = Get-Date; $settings = $null; $seen = @{}
 # The namespaces as this user finds them, in a program of its own: path -> number of classes, "denied" or "error".
 function Walk {
   $i = New-StartInfo (Get-Process -Id $PID).Path "-NoProfile -File `"$dir\walk-namespaces.ps1`""
@@ -73,6 +75,11 @@ try {
   if (-not $home_) { throw 'the user has no profile' }
   $local = "$home_\AppData\Local\CimCity"; $roaming = "$home_\AppData\Roaming\CimCity"
   $watched = if ($AsNewUser) { $home_, $env:ProgramData, $env:PUBLIC, "$env:SystemRoot\Temp", $dir } else { $local, $roaming, "$home_\AppData\Roaming\Godot", "$home_\AppData\Local\Godot", $dir }
+  if ($View) {
+    if (Test-Path "$roaming\settings.json") { throw "$roaming\settings.json is yours: run this without -View" }
+    New-Item -ItemType Directory -Force $roaming | Out-Null; $settings = "$roaming\settings.json"
+    [IO.File]::WriteAllText($settings, "{`"view`": `"$View`"}")
+  }
   $walked = Walk
   if ($AsNewUser) { Start-Sleep 5 }   # Windows is still filling the new profile
   $before = Snapshot $watched
@@ -83,18 +90,31 @@ try {
   $start = Get-Date; $end = $start.AddSeconds($TimeoutSec)
   $p = [Diagnostics.Process]::Start((New-StartInfo $app ''))
   $null = $p.Handle
-  while ((Get-Date) -lt $end -and -not $p.HasExited -and -not (Shown $p)) { Start-Sleep -Milliseconds 250 }
-  $up = -not $p.HasExited -and (Shown $p)
-  Check 'Windows shows its window' $up $(if ($up) { "'$($p.MainWindowTitle)' after $([int]((Get-Date) - $start).TotalSeconds) s" } elseif ($p.HasExited) { 'it ended with 0x{0:X8}' -f $p.ExitCode } else { 'none with a title and a size' })
-
-  $log = ''
-  while ($up -and (Get-Date) -lt $end -and -not $p.HasExited -and $log -notmatch 'namespaces read in') {
+  $seen[$p.Id] = $p
+  # The app may start itself again to change renderer, so every copy is followed, with its handle open: only that tells the
+  # exit code later. The one that says how it draws is the app.
+  $log = ''; $shownAfter = $null
+  while ((Get-Date) -lt $end -and $log -notmatch 'namespaces read in') {
+    foreach ($q in Mine) { if (-not $seen[$q.Id]) { try { $null = $q.Handle; $seen[$q.Id] = $q } catch { } } }
+    $live = @($seen.Values | Where-Object { -not $_.HasExited } | Sort-Object StartTime)
+    if ($live) { $p = $live[-1] } elseif (-not (Mine)) { break }
+    if ($log -match 'drawing in' -and $null -eq $shownAfter -and (Shown $p)) { $shownAfter = [int]((Get-Date) - $start).TotalSeconds }
     # Opened for sharing: the app still has its log open.
     if ((Test-Path "$local\app.log") -and (Get-Item "$local\app.log").LastWriteTime -ge $start.AddSeconds(-2)) {
       $s = [IO.File]::Open("$local\app.log", 'Open', 'Read', 'ReadWrite'); $r = [IO.StreamReader]::new($s); $log = $r.ReadToEnd(); $r.Dispose()
     }
-    Start-Sleep -Milliseconds 250
+    Start-Sleep -Milliseconds 100
   }
+  $up = -not $p.HasExited -and (Shown $p)
+  Check 'Windows shows its window' $up $(if ($up) { "'$($p.MainWindowTitle)' after $($shownAfter ?? 'unknown') s" } elseif ($p.HasExited) { 'it ended with 0x{0:X8}' -f $p.ExitCode } else { 'none with a title and a size' })
+
+  # The adapter's name is the app's own word, but what follows from it is worked out here.
+  $drawn = if ($log -match 'drawing in (2D|3D) \((automatic|chosen in Settings)\), (.*), (\w+) on (\w+)') { @{ view = $Matches[1]; why = $Matches[2]; adapter = $Matches[3]; method = $Matches[4]; driver = $Matches[5] } } else { @{} }
+  $wantView = if ($View) { $View.ToUpper() } elseif ($drawn.adapter -match 'Basic Render|no graphics adapter') { '2D' } else { '3D' }
+  $wantMethod = if ($wantView -eq '2D') { 'gl_compatibility' } else { 'forward_plus' }
+  $ended = @($seen.Values | Where-Object { $_.Id -ne $p.Id })
+  Check 'it draws as the adapter or the settings say' ($drawn.view -eq $wantView -and $drawn.method -eq $wantMethod -and $drawn.why -eq $(if ($View) { 'chosen in Settings' } else { 'automatic' }) -and
+    $ended.Count -eq [int]($wantView -eq '2D') -and -not ($ended | Where-Object { -not $_.HasExited -or $_.ExitCode })) "$($drawn.view ?? 'nothing') ($($drawn.why)), $($drawn.method) on $($drawn.driver), $($drawn.adapter); $($ended.Count) restarts, exit codes $(($ended | Where-Object HasExited | ForEach-Object { '0x{0:X8}' -f $_.ExitCode }) -join ', ')"
   $listed = @{}
   foreach ($l in $log -split '\r?\n') {
     if ($l -match '^\S+ \S+ (root.*?): (?:(\d+) classes listed$|(Fenced off)|(Roadworks))') { $listed[$Matches[1]] = if ($Matches[2]) { $Matches[2] } elseif ($Matches[3]) { 'denied' } else { 'error' } }
@@ -141,12 +161,13 @@ try {
   $windows = '\\NTUSER\.DAT|\\ntuser\.ini$|\\AppData\\Roaming\\Microsoft\\Protect\\|\\AppData\\Local\\Microsoft\\Windows\\(UsrClass\.dat|Notifications|Caches|Explorer|WebCache|INetCache|History|SFAP)'
   $other = @($changed | Where-Object { $_ -ne "$local\app.log" -and $_ -notmatch $windows })
   Check 'it writes only its log' (-not $other -and $changed -contains "$local\app.log") $(if ($other) { $other -join '; ' } else { "$($changed.Count) changed files, the rest are Windows' own" })
-  $left = @(if (Test-Path $roaming) { Get-ChildItem $roaming -Recurse -Force | ForEach-Object FullName })
-  Check '%APPDATA%\CimCity holds only settings' (-not $left) $(if ($left) { $left -join '; ' } else { 'empty, no setting exists yet' })
+  $left = @(if (Test-Path $roaming) { Get-ChildItem $roaming -Recurse -Force | ForEach-Object FullName | Where-Object { $_ -ne $settings } })
+  Check '%APPDATA%\CimCity holds only settings' (-not $left) $(if ($left) { $left -join '; ' } else { if ($settings) { "only settings.json: $([IO.File]::ReadAllText($settings))" } else { 'empty, nothing was chosen' } })
   if (Test-Path "$local\app.log") { Copy-Item "$local\app.log" $Out }
 } catch { Check 'the run finished' $false "$($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)" }
 finally {
   foreach ($q in Mine) { $q.Kill(); [void]$q.WaitForExit(5000) }
+  if ($settings) { Remove-Item $settings -ErrorAction SilentlyContinue }
   if ($sid) { Start-Sleep 2; Remove-LocalUser -SID $sid; Get-CimInstance Win32_UserProfile -Filter "SID='$sid'" | Remove-CimInstance -ErrorAction SilentlyContinue }
   if (Test-Path $dir) { icacls $dir /reset /T /Q | Out-Null; Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue }
   ConvertTo-Json @{ started = $start; machine = $env:COMPUTERNAME; exe = $Exe; newUser = [bool]$AsNewUser; checks = $checks } -Depth 5 | Set-Content "$Out\check.json"

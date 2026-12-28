@@ -50,6 +50,10 @@ jobs:
       - name: Tests (GdUnit4Net)
         run: dotnet test app/CimCity.Tests/CimCity.Tests.csproj --settings app/CimCity.Tests/tests.runsettings --logger 'trx;LogFileName=tests.trx' --logger 'console;verbosity=detailed'
 
+      - name: Scene tests again, in the 3D renderer
+        if: ${{ !cancelled() }}
+        run: dotnet test app/CimCity.Tests/CimCity.Tests.csproj --settings app/CimCity.Tests/tests-3d.runsettings --filter 'FullyQualifiedName~SceneTest' --logger 'trx;LogFileName=tests-3d.trx' --logger 'console;verbosity=detailed'
+
       - name: Export
         if: ${{ !cancelled() }}
         run: |
@@ -76,6 +80,12 @@ jobs:
         run: |
           Get-Process UserOOBEBroker, WWAHost -ErrorAction SilentlyContinue | Stop-Process -Force
           pwsh -NoProfile -File app/check-app.ps1 -Exe build/CimCity/CimCity.exe -Out app-results/check -AsNewUser
+          exit $LASTEXITCODE
+
+      - name: The same with 3D chosen in the settings
+        if: ${{ !cancelled() }}
+        run: |
+          pwsh -NoProfile -File app/check-app.ps1 -Exe build/CimCity/CimCity.exe -Out app-results/check-3d -View 3d -AsNewUser
           exit $LASTEXITCODE
 
       - name: Counter-check, an export without its .NET folder (has to fail)

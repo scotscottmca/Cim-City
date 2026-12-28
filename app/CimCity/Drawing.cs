@@ -1,10 +1,24 @@
 using System;
 
+// In the settings: what the user chose. The order is the order of the list in Settings.
 enum Choice { Automatic, ThreeD, TwoD }
 
+// 3D or 2D (statements 45 to 47): from the adapter the app actually got, not from the machine or the session.
 static class Drawing
 {
-    public static bool IsSoftware(string adapter) => false;
-    public static bool ThreeD(Choice choice, string adapter) => false;
-    public static string[]? Restart(bool threeD, string method, string adapter, bool restarted) => null;
+    // Windows' and other systems' software renderers, by the name Godot gives in any renderer. The type it gives doesn't help:
+    // it calls Windows' own an integrated GPU.
+    static readonly string[] Software = ["Basic Render", "llvmpipe", "SwiftShader"];
+
+    // No name means there is no adapter.
+    public static bool IsSoftware(string adapter) =>
+        string.IsNullOrWhiteSpace(adapter) || Array.Exists(Software, s => adapter.Contains(s, StringComparison.OrdinalIgnoreCase));
+
+    public static bool ThreeD(Choice choice, string adapter) => choice == Choice.Automatic ? !IsSoftware(adapter) : choice == Choice.ThreeD;
+
+    // The engine arguments to start again with, or null to carry on. The app always starts in the 3D renderer, and only a start
+    // can change that. Where that renderer can't run, Godot takes the other one by itself, which draws 3D too.
+    public static string[]? Restart(bool threeD, string method, string adapter, bool restarted) =>
+        threeD || restarted || method == "gl_compatibility" ? null
+            : ["--rendering-method", "gl_compatibility", "--rendering-driver", IsSoftware(adapter) ? "opengl3_angle" : "opengl3"];
 }

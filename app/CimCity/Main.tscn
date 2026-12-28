@@ -33,3 +33,45 @@ layout_mode = 2
 size_flags_vertical = 3
 columns = 2
 hide_root = true
+
+[node name="Bar" type="HBoxContainer" parent="Margin/Column"]
+layout_mode = 2
+
+[node name="Drawing" type="Label" parent="Margin/Column/Bar"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 1
+text_overrun_behavior = 3
+
+[node name="Settings" type="Button" parent="Margin/Column/Bar"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Settings"
+
+[node name="SettingsDialog" type="ConfirmationDialog" parent="."]
+unique_name_in_owner = true
+title = "Settings"
+size = Vector2i(460, 200)
+ok_button_text = "Save and restart"
+dialog_hide_on_ok = false
+
+[node name="Rows" type="VBoxContainer" parent="SettingsDialog"]
+
+[node name="Row" type="HBoxContainer" parent="SettingsDialog/Rows"]
+layout_mode = 2
+
+[node name="Name" type="Label" parent="SettingsDialog/Rows/Row"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Draw the city in"
+
+[node name="View" type="OptionButton" parent="SettingsDialog/Rows/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="Hint" type="Label" parent="SettingsDialog/Rows"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(430, 0)
+layout_mode = 2
+autowrap_mode = 3
