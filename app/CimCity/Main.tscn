@@ -53,6 +53,7 @@ text = "Settings"
 unique_name_in_owner = true
 title = "Settings"
 size = Vector2i(460, 200)
+exclusive = false
 ok_button_text = "Save and restart"
 dialog_hide_on_ok = false
 

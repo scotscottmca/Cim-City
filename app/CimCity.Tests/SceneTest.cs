@@ -173,6 +173,7 @@ public class SceneTest
         await _runner.AwaitMillis(200);
         var dialog = scene.GetNode<ConfirmationDialog>("%SettingsDialog");
         AssertThat(dialog.Visible).IsTrue();
+        AssertThat(dialog.Exclusive).IsFalse();   // or the app can't be closed while Settings is open
         AssertThat(dialog.GetOkButton().Disabled).IsTrue();   // nothing is changed yet
         var view = scene.GetNode<OptionButton>("%View");
         AssertThat(string.Join("|", Enumerable.Range(0, view.ItemCount).Select(view.GetItemText))).IsEqual("Automatic|3D|2D");
