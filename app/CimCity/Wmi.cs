@@ -20,4 +20,8 @@ static class Wmi
         names.Sort(StringComparer.OrdinalIgnoreCase);
         return names;
     }
+
+    public static readonly Reader Reader = new(NamespaceNames, ClassNames, ReadClass);
+    public static IReadOnlyList<string> NamespaceNames(string ns, CancellationToken stop) => Array.Empty<string>();
+    public static void ReadClass(string ns, string name, CancellationToken stop) { }
 }

@@ -27,7 +27,7 @@ unique_name_in_owner = true
 layout_mode = 2
 autowrap_mode = 3
 
-[node name="Classes" type="ItemList" parent="Margin/Column"]
+[node name="Region" type="Tree" parent="Margin/Column"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 3
