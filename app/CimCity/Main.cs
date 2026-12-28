@@ -15,6 +15,8 @@ public partial class Main : Control
 
     // Replaced by the tests, to hold a read or make it fail.
     internal static Reader Reader = Wmi.Reader;
+    internal static Settings Settings = new("");
+    internal static Func<Main, string[], bool> Restart = (_, _) => false;
 
     readonly Reader _reader = Reader;
     readonly CancellationTokenSource _stop = new();
