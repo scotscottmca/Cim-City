@@ -46,7 +46,11 @@ $user = "cimcity$PID"; $password = $null; $sid = $null; $p = $null; $start = Get
 function Mine { @(Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($app)) -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app }) }
 try {
   Copy-Item $from $dir -Recurse
-  icacls $dir /inheritance:r /grant:r '*S-1-1-0:(OI)(CI)RX' /Q | Out-Null
+  # The whole list is replaced: Windows 11 gives a folder made in C:\ a right to change it that isn't inherited.
+  $acl = [Security.AccessControl.DirectorySecurity]::new(); $acl.SetAccessRuleProtection($true, $false)
+  $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]'S-1-1-0', 'ReadAndExecute', 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
+  Set-Acl -LiteralPath $dir -AclObject $acl
+  icacls "$dir\*" /reset /T /Q | Out-Null
   if ($LASTEXITCODE) { throw 'the folder could not be made read-only' }
   if ($AsNewUser) {
     $password = ConvertTo-SecureString ("Aa1!" + [guid]::NewGuid()) -AsPlainText -Force
@@ -118,8 +122,9 @@ try {
     $changed = @($changed | Where-Object { $f = $_; $f.StartsWith("$home_\") -or $f.StartsWith("$dir\") -or $(try { (Get-Acl -LiteralPath $f).GetOwner([Security.Principal.SecurityIdentifier]).Value -eq $sid } catch { $false }) })
   }
   $changed | Set-Content "$Out\files.txt"
-  # Windows keeps the user's registry hives, encryption keys and its own data for every program there.
-  $windows = '\\NTUSER\.DAT|\\ntuser\.ini$|\\AppData\\Roaming\\Microsoft\\Protect\\|\\AppData\\Local\\Microsoft\\Windows\\(UsrClass\.dat|Notifications|Caches|Explorer|WebCache|INetCache|History)'
+  # Windows keeps the user's registry hives, encryption keys and its own data for every program there. SFAP is Windows
+  # 11's: a new user gets it from running cmd.exe alone.
+  $windows = '\\NTUSER\.DAT|\\ntuser\.ini$|\\AppData\\Roaming\\Microsoft\\Protect\\|\\AppData\\Local\\Microsoft\\Windows\\(UsrClass\.dat|Notifications|Caches|Explorer|WebCache|INetCache|History|SFAP)'
   $other = @($changed | Where-Object { $_ -ne "$local\app.log" -and $_ -notmatch $windows })
   Check 'it writes only its log' (-not $other -and $changed -contains "$local\app.log") $(if ($other) { $other -join '; ' } else { "$($changed.Count) changed files, the rest are Windows' own" })
   $left = @(if (Test-Path $roaming) { Get-ChildItem $roaming -Recurse -Force | ForEach-Object FullName })
