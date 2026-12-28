@@ -11,6 +11,7 @@ description: "Where CimCity stands as of December 28, 2026: what's shipped, what
 ## Shipped
 
 December 28:
+- **The rewrite reads every namespace** (#82): `root` and everything under it, 101 namespaces in about 10 seconds on the development machine as a standard user. The 13 that user can't open are fenced off, any other failure is roadworks with its reason, and hovering shows the reason in full. Opening a class reads it and marks it the same way. Windows Installer classes are never read. It's still a list: the fences and cones are drawn with the city. CI compares every namespace with PowerShell's own walk, as a new standard user.
 - **The rewrite has started: the app skeleton** (#80), in `app/`. One window on Godot 4 with C# lists every class of `root\cimv2`, read in the app itself. CI runs the exported app as a new standard user from a read-only folder on Windows Server 2025 and Windows 11: it uses nothing that isn't in its folder or part of Windows, and writes only `%LOCALAPPDATA%\CimCity\app.log`. It also ran on the RTX 2060 SUPER over Remote Desktop.
 - **The real rewritten app is tested in CI** (#100), as part of the required check `desktop-windows`: GdUnit4Net's tests and `app/check-app.ps1`. The check now also needs today's app to pass on both architectures.
 - **No renderer caches left behind** (#109): the app removes what Godot leaves in `%APPDATA%\CimCity` when it starts and when it closes. Checked on a GPU and on a software adapter, both with the 2D-capable renderer the skeleton uses. The registry keys (#110) are still added.
@@ -84,8 +85,8 @@ The machine this is developed on is a ConfigMgr site server with the client inst
 
 The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`, statement 42). Today's app gets fixes only. New features go into the rewrite, using the drift report as its checklist.
 
-1. **Run test B before #83 (#79).** It needs a server with no GPU, reached over RDP, and none is available. A Hyper-V virtual machine without a GPU would do. Tests C and half of E run in the same round. It's one script, about 10 minutes (`docs/intent/smoke-rounds.md`), and its build expires on 1 January 2027. If B fails, the engine is open again. Nothing holds up #81 and #82.
-2. **Choose 3D or 2D from the graphics adapter (#81), and read every namespace (#82).** Both build on the skeleton, and each starts with its tests.
+1. **Run test B before #83 (#79).** It needs a server with no GPU, reached over RDP, and none is available. A Hyper-V virtual machine without a GPU would do. Tests C and half of E run in the same round. It's one script, about 10 minutes (`docs/intent/smoke-rounds.md`), and its build expires on 1 January 2027. If B fails, the engine is open again. Nothing holds up #81.
+2. **Choose 3D or 2D from the graphics adapter (#81).** It builds on the skeleton, and starts with its tests.
 3. **Then the rest of the first milestone, "Explore the city":** interiors and queries (#85), the city layout (#83) once test B has passed, buildings (#84) and search with the taxi tour (#86). Record each Kenney model as it's used (#103).
 4. **On today's app:** decide on the browser opening after a script navigation (#111). Fixes only.
 
@@ -99,7 +100,6 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 |---|---|---|---|---|
 | #79 | P1 | Explore the city | Engine smoke test on the test devices | Godot chosen. Tests B and C, and half of E, are open: no server without a GPU. B blocks #83. |
 | #81 | P1 | Explore the city | Rewrite: choose 3D or 2D from the graphics adapter | Can start. |
-| #82 | P1 | Explore the city | Rewrite: read every namespace, fence what can't be read | Can start. |
 | #83 | P1 | Explore the city | Rewrite: city layout | Waits on test B in #79 (the owner's condition). |
 | #84 | P2 | Explore the city | Rewrite: buildings, size and names | Waits on #83. |
 | #85 | P2 | Explore the city | Rewrite: building interiors and read-only queries | Can start. |
@@ -113,7 +113,7 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 | #6 | P3 | v1 | Desktop: packaging and signing for Windows 11 | The signing choice and its secrets. No installer. |
 | #89 | P3 | v1 | Rewrite: construction for everything new | Waits on #83. |
 | #91 | P3 | v1 | Rewrite: save and load a city | Waits on #83. |
-| #93 | P3 | v1 | Rewrite: relaunch as admin | Waits on #82. |
+| #93 | P3 | v1 | Rewrite: relaunch as admin | Can start. |
 | #94 | P3 | v1 | Rewrite: usage ping | The Worker, the ping and the privacy page. |
 | #95 | P3 | v1 | Rewrite: carry over what's kept | Can start. |
 | #96 | P3 | v1 | Rewrite: Kenney art for the beta | Runs through the whole beta. |
@@ -130,4 +130,4 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 | #101 | P4 |  | Device testing: run rounds unattended when device testing starts again | Parked until device testing starts again. |
 | #102 | P4 |  | Usage ping: consider a hosted analytics service | An idea for later. |
 
-32 open. Closed since the move: #80 (the app skeleton), #100 (the real app tested in CI), #109 (renderer caches) and #113 (the flaky check and the site deploy), #98 and #99 (the desktop app tested in CI, with real input), #5, #13, #14, #16, #19, #24, #50, #51 and #53 (built, or carried into the rewrite by #92, #95, #101 and #105), #78 (relabel as 0.9.0), #55, #61, #10, #7, #74, #75, #58, #62, #64 and #8 (replaced by rewrite issues #86, #88, #90, #92 and #96), #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).
+31 open. Closed since the move: #82 (every namespace), #80 (the app skeleton), #100 (the real app tested in CI), #109 (renderer caches) and #113 (the flaky check and the site deploy), #98 and #99 (the desktop app tested in CI, with real input), #5, #13, #14, #16, #19, #24, #50, #51 and #53 (built, or carried into the rewrite by #92, #95, #101 and #105), #78 (relabel as 0.9.0), #55, #61, #10, #7, #74, #75, #58, #62, #64 and #8 (replaced by rewrite issues #86, #88, #90, #92 and #96), #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).

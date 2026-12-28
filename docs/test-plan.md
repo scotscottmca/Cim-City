@@ -49,7 +49,7 @@ The rule is statement 67 of `docs/intent/INTENT.md`: tests come first, and nothi
 |---|---|---|
 | Logic (GdUnit4Net) | .NET only, no Godot, so it takes milliseconds | Layout and its seed, size bands, class names, search, WMI paths, `root\cimv2` is listed, the choice of 2D or 3D from an adapter name |
 | Scenes (GdUnit4Net), marked `[RequireGodotRuntime]` | The Godot editor program with a window, on the runner's software renderer, once in 2D and once in 3D | The scene fits the adapter, the city isn't blank, a simulated click selects the right building, a click on empty ground selects nothing |
-| The exported app (a script outside it, `app/check-app.ps1`) | The exported `.exe`, as a standard user made for the run, from a read-only folder. With #81, once as it starts by itself and once with 3D forced | It asks for no elevation, shows a window, lists every class of `root\cimv2` that PowerShell finds, isn't blank, loads nothing that isn't its own or Windows', closes when asked with exit code 0, leaves no process, and writes nothing but its log |
+| The exported app (a script outside it, `app/check-app.ps1`) | The exported `.exe`, as a standard user made for the run, from a read-only folder. With #81, once as it starts by itself and once with 3D forced | It asks for no elevation, shows a window, lists every namespace and as many classes in each as PowerShell finds as the same user, with the denied ones fenced off, isn't blank, loads nothing that isn't its own or Windows', closes when asked with exit code 0, leaves no process, and writes nothing but its log |
 
 - **Tests first:** each issue starts by turning its "done when" list into failing tests in these layers.
 - **Results:** the `.trx` file and the screenshots, kept as run artifacts.

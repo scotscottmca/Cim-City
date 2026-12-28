@@ -1,12 +1,20 @@
 # CIM City, the rewrite
 
-The rewrite on Godot 4 with C# (`docs/intent/INTENT.md`, `docs/intent/engine-choice.md`). Today's app is in `desktop/`. For now this is the skeleton (#80): one window that lists the classes of `root\cimv2` on the device it runs on.
+The rewrite on Godot 4 with C# (`docs/intent/INTENT.md`, `docs/intent/engine-choice.md`). Today's app is in `desktop/`. For now it's one window that lists every WMI namespace on the device it runs on, with its classes (#80, #82). Nothing is drawn as a city yet.
 
 | Path | What it is |
 |---|---|
-| `CimCity/` | The Godot project. `Main.cs` is the window, `Wmi.cs` reads WMI, `AppLog.cs` writes the log, `Caches.cs` removes the renderer caches that Godot leaves in `%APPDATA%\CimCity` (#109) |
+| `CimCity/` | The Godot project. `Main.cs` is the window, `Wmi.cs` reads WMI, `Region.cs` walks every namespace, `Unreadable.cs` says why something can't be read, `AppLog.cs` writes the log, `Caches.cs` removes the renderer caches that Godot leaves in `%APPDATA%\CimCity` (#109) |
 | `CimCity.Tests/` | The tests, run by GdUnit4Net |
 | `check-app.ps1` | Checks the exported app from outside |
+| `walk-namespaces.ps1` | Finds every namespace with PowerShell, for `check-app.ps1` to compare the app with |
+
+What can't be read stays in the list, and hovering over it shows the full reason:
+
+- **Fenced off:** you don't have permission. As a standard user that's about a dozen namespaces.
+- **Roadworks:** anything else, such as a timeout or a provider that failed.
+
+Double-click a class, or press Enter, to check whether it can be read. The app doesn't try every class by itself: there are thousands, and each read starts a provider. It never reads a Windows Installer class such as `Win32_Product`, because that makes Windows check, and perhaps repair, every installed program.
 
 It writes `%LOCALAPPDATA%\CimCity\app.log`, which holds the last launch only, and nothing else. There are no settings yet.
 

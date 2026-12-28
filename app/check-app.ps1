@@ -1,11 +1,11 @@
 # Runs the exported app from outside, with no test code in it (docs/test-plan.md): from a read-only copy of its folder it
-# asks for no elevation, shows a window, lists root\cimv2, isn't blank, uses nothing installed on the machine, closes when
-# asked with exit code 0, leaves no process, and writes only where statement 54 allows.
+# asks for no elevation, shows a window, lists every namespace or fences it off, isn't blank, uses nothing installed on the
+# machine, closes when asked with exit code 0, leaves no process, and writes only where statement 54 allows.
 #   pwsh app/check-app.ps1 -Exe <CimCity.exe> [-Out <dir>] [-AsNewUser]
 # -AsNewUser is for CI: it needs elevation, makes a standard user that has never logged on, runs the app as that user, and
 # removes the user again. Without it the app runs as you, and only the app's own folders are compared.
 # Needs an unlocked desktop. It puts the window on top for a moment, but sends no mouse or keyboard input.
-param([Parameter(Mandatory)][string]$Exe, [string]$Out = "$env:TEMP\cimcity-check", [switch]$AsNewUser, [int]$TimeoutSec = 90)
+param([Parameter(Mandatory)][string]$Exe, [string]$Out = "$env:TEMP\cimcity-check", [switch]$AsNewUser, [int]$TimeoutSec = 120)
 $ErrorActionPreference = 'Stop'
 Add-Type @"
 using System; using System.Runtime.InteropServices;
@@ -43,9 +43,18 @@ $from = Split-Path (Resolve-Path $Exe).Path
 $dir = Join-Path $(if ($AsNewUser) { $env:SystemDrive + '\' } else { "$env:LOCALAPPDATA\Temp" }) "CimCity read-only $PID"
 $app = Join-Path $dir (Split-Path $Exe -Leaf)
 $user = "cimcity$PID"; $password = $null; $sid = $null; $p = $null; $start = Get-Date
+# The namespaces as this user finds them, in a program of its own: path -> number of classes, "denied" or "error".
+function Walk {
+  $i = New-StartInfo (Get-Process -Id $PID).Path "-NoProfile -File `"$dir\walk-namespaces.ps1`""
+  $i.RedirectStandardOutput = $true; $i.CreateNoWindow = $true
+  $w = [Diagnostics.Process]::Start($i); $lines = $w.StandardOutput.ReadToEnd(); $w.WaitForExit()
+  $s = @{}; foreach ($l in $lines -split '\r?\n' | Where-Object { $_ -match "`t" }) { $n, $v = $l -split "`t"; $s[$n] = $v }
+  $s
+}
 function Mine { @(Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($app)) -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app }) }
 try {
   Copy-Item $from $dir -Recurse
+  Copy-Item "$PSScriptRoot\walk-namespaces.ps1" $dir
   # The whole list is replaced: Windows 11 gives a folder made in C:\ a right to change it that isn't inherited.
   $acl = [Security.AccessControl.DirectorySecurity]::new(); $acl.SetAccessRuleProtection($true, $false)
   $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]'S-1-1-0', 'ReadAndExecute', 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
@@ -64,6 +73,7 @@ try {
   if (-not $home_) { throw 'the user has no profile' }
   $local = "$home_\AppData\Local\CimCity"; $roaming = "$home_\AppData\Roaming\CimCity"
   $watched = if ($AsNewUser) { $home_, $env:ProgramData, $env:PUBLIC, "$env:SystemRoot\Temp", $dir } else { $local, $roaming, "$home_\AppData\Roaming\Godot", "$home_\AppData\Local\Godot", $dir }
+  $walked = Walk
   if ($AsNewUser) { Start-Sleep 5 }   # Windows is still filling the new profile
   $before = Snapshot $watched
 
@@ -77,17 +87,21 @@ try {
   $up = -not $p.HasExited -and (Shown $p)
   Check 'Windows shows its window' $up $(if ($up) { "'$($p.MainWindowTitle)' after $([int]((Get-Date) - $start).TotalSeconds) s" } elseif ($p.HasExited) { 'it ended with 0x{0:X8}' -f $p.ExitCode } else { 'none with a title and a size' })
 
-  $listed = $null
-  while ($up -and (Get-Date) -lt $end -and -not $p.HasExited -and $null -eq $listed) {
+  $log = ''
+  while ($up -and (Get-Date) -lt $end -and -not $p.HasExited -and $log -notmatch 'namespaces read in') {
     # Opened for sharing: the app still has its log open.
     if ((Test-Path "$local\app.log") -and (Get-Item "$local\app.log").LastWriteTime -ge $start.AddSeconds(-2)) {
       $s = [IO.File]::Open("$local\app.log", 'Open', 'Read', 'ReadWrite'); $r = [IO.StreamReader]::new($s); $log = $r.ReadToEnd(); $r.Dispose()
-      if ($log -match 'root\\cimv2: (\d+) classes listed') { $listed = [int]$Matches[1] }
     }
     Start-Sleep -Milliseconds 250
   }
-  $want = @(Get-CimClass -Namespace root/cimv2 | Where-Object CimClassName -notlike '__*').Count
-  Check 'root\cimv2 is listed, every class' ($listed -and $listed -eq $want) "$(if ($null -eq $listed) { 'nothing' } else { $listed }) listed, PowerShell finds $want"
+  $listed = @{}
+  foreach ($l in $log -split '\r?\n') {
+    if ($l -match '^\S+ \S+ (root.*?): (?:(\d+) classes listed$|(Fenced off)|(Roadworks))') { $listed[$Matches[1]] = if ($Matches[2]) { $Matches[2] } elseif ($Matches[3]) { 'denied' } else { 'error' } }
+  }
+  $wrong = @(@($walked.Keys) + @($listed.Keys) | Sort-Object -Unique | Where-Object { $listed[$_] -ne $walked[$_] } | ForEach-Object { "$_ is $($listed[$_] ?? 'missing'), PowerShell finds $($walked[$_] ?? 'nothing')" })
+  Check 'every namespace is listed with every class, or fenced off' ($walked.Count -gt 20 -and [int]($listed['root\cimv2'] -replace '\D') -gt 500 -and -not $wrong) $(
+    "$($listed.Count) listed, $(@($listed.Values -eq 'denied').Count) of them fenced off, $(@($listed.Values -eq 'error').Count) roadworks; PowerShell finds $($walked.Count), $(@($walked.Values -eq 'denied').Count) of them denied; root\cimv2: $($listed['root\cimv2'] ?? 'nothing')$(if ($wrong) { '; ' + (@($wrong | Select-Object -First 10) -join '; ') })")
 
   if ($up) {
     $h = $p.MainWindowHandle

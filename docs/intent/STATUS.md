@@ -34,7 +34,7 @@ Statement 59 (the ping fails silently) is counted as contradicted only because t
 
 | # | Statement | Status | Evidence |
 |---|---|---|---|
-| 7 | Generated from the device's live WMI; no sample presented as the device | Partial | Live, but only eight fixed namespaces: `Program.cs:846`. The sample is labelled: `index.html:344`, `4063` |
+| 7 | Generated from the device's live WMI; no sample presented as the device | Partial | Live, but only eight fixed namespaces: `Program.cs:846`. The sample is labelled: `index.html:344`, `4063`. The rewrite reads every namespace (#82): `app/CimCity/Region.cs` |
 | 8 | Each namespace a city, town or village, sized by class count | Partial | Towns sized by count (`index.html:1306`), but the type comes from the name (`510`) and Downtown is hard-coded (`1316`) |
 | 9 | Districts by subject | Contradicted | Alphabetical slices of name families: `index.html:1196-1270` |
 | 10 | Looks like a real city, not a grid of boxes | Partial | Blocks, closes and bends on a lattice: `index.html:1078-1188`. Accepted in the drift report |
@@ -44,7 +44,7 @@ Statement 59 (the ping fails silently) is counted as contradicted only because t
 | 14 | Different devices give visibly different cities | Partial | Seeds are name hashes only (`index.html:1322`, `1907-1916`), so same-build machines share a layout |
 | 15 | Same device gives the same city on every launch | Partial | Deterministic (`index.html:1192-1194`), but no machine key, and live growth is laid out differently after a relaunch (`4741-4756`) |
 | 16 | Save and load a city | Missing | Only theme and counts persist: `index.html:3512`, `4164-4171` |
-| 17 | Unreadable areas fenced off; failed reads as roadworks; emergency services not used for read errors | Contradicted | Denied namespaces dropped (`Program.cs:974-986`, `index.html:3996-4011`); read errors go to police and ambulances (`index.html:5072`) |
+| 17 | Unreadable areas fenced off; failed reads as roadworks; emergency services not used for read errors | Contradicted | Denied namespaces dropped (`Program.cs:974-986`, `index.html:3996-4011`); read errors go to police and ambulances (`index.html:5072`). The rewrite marks them in its list (#82), `app/CimCity/Unreadable.cs`; fences, barriers and cones are drawn with the city (#83, #84) |
 
 ### Making it feel alive
 
