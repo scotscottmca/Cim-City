@@ -4,9 +4,9 @@ Written 16 December 2026, after the owner approved `docs/intent/INTENT.md` and c
 
 ## Decision
 
-**Godot 4 with C#, chosen by the owner on 27 December 2026 (#79), on one condition: test B has to pass before work on the city layout (#83) starts.** The app skeleton (#80), the renderer switch (#81) and reading the namespaces (#82) can start now.
+**Godot 4 with C#, chosen by the owner on 27 December 2026 (#79).** The one condition, that test B passes before work on the city layout (#83) starts, was met on 28 December.
 
-Tests B and C and half of E are still open, because no server without a GPU was available. If B fails and starting directly in the 2D renderer doesn't fix it, the engine is open again and MonoGame gets the same test. The risks are under "Choosing Godot without tests B and C".
+A to D pass. E passes in part: the DirectInput registry entries (#110) are still added. The results are under "Device results", one section for each device.
 
 ## Recommendation
 
