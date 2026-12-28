@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -12,11 +13,62 @@ sealed record Reader(
 // One namespace. Either read can fail alone: Problem is the class list's, InsideProblem that of the namespaces inside it.
 sealed record Town(string Path, IReadOnlyList<string> Classes, Unreadable? Problem, Unreadable? InsideProblem);
 
+// The whole device: root and every namespace under it.
 static class Region
 {
-    public static Task<IReadOnlyList<Town>> Read(Reader reader, Action<Town> found, TimeSpan limit, CancellationToken stop) =>
-        Task.FromResult<IReadOnlyList<Town>>(Array.Empty<Town>());
+    // WMI takes 5 seconds to refuse a namespace, and a standard user is refused in 15 or so: one at a time that's minutes.
+    const int AtOnce = 8;
 
-    public static Task<Unreadable?> Try(Action<CancellationToken> read, TimeSpan limit, CancellationToken stop) =>
-        Task.FromResult<Unreadable?>(null);
+    // Reads every namespace, sorted by path. What can't be read stays in the list with its reason (statement 17). found gets
+    // each town as soon as it's read, one at a time. limit is for each read.
+    public static async Task<IReadOnlyList<Town>> Read(Reader reader, Action<Town> found, TimeSpan limit, CancellationToken stop)
+    {
+        using var turn = new SemaphoreSlim(AtOnce);
+        var towns = new List<Town>();
+
+        async Task Visit(string path)
+        {
+            IReadOnlyList<string>? inside;
+            await turn.WaitAsync(stop);
+            try
+            {
+                var a = Get(t => reader.Namespaces(path, t), limit, stop);
+                var b = Get(t => reader.Classes(path, t), limit, stop);
+                await Task.WhenAll(a, b);
+                (inside, var insideProblem) = a.Result;
+                var (classes, problem) = b.Result;
+                var town = new Town(path, classes ?? [], problem, insideProblem);
+                lock (towns) { towns.Add(town); found(town); }
+            }
+            finally { turn.Release(); }
+            await Task.WhenAll((inside ?? []).Select(name => Visit($@"{path}\{name}")));
+        }
+
+        await Visit("root");
+        return towns.OrderBy(t => t.Path, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    // Runs one read, and returns why it failed, or null.
+    public static async Task<Unreadable?> Try(Action<CancellationToken> read, TimeSpan limit, CancellationToken stop) =>
+        (await Get(t => { read(t); return true; }, limit, stop)).problem;
+
+    // Each read has its own thread, because it blocks. One that ignores the limit is left behind, so that nothing waits for it.
+    static async Task<(T? value, Unreadable? problem)> Get<T>(Func<CancellationToken, T> read, TimeSpan limit, CancellationToken stop)
+    {
+        var late = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        var task = Task.Factory.StartNew(() => read(late.Token), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        // Its source goes, and its error is looked at, when the read ends, however late.
+        _ = task.ContinueWith(t => { _ = t.Exception; late.Dispose(); }, TaskScheduler.Default);
+        try { return (await task.WaitAsync(limit, stop), null); }
+        catch (Exception e)
+        {
+            stop.ThrowIfCancellationRequested();
+            if (e is TimeoutException && !task.IsCompleted)
+            {
+                try { late.Cancel(); } catch (ObjectDisposedException) { }
+                e = new TimeoutException($"No answer within {limit.TotalSeconds:N0} seconds.");
+            }
+            return (default, Unreadable.From(e));
+        }
+    }
 }
