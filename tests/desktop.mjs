@@ -322,13 +322,22 @@ ${seen || 'no CimCity or WebView2 process'}`);
       await sent('click', onMap);   // the page takes the keyboard
       await got();
 
-      let before = await mine();
-      await press(PLUS); await press(F12); await sleep(1500);
-      await press(PLUS).catch(() => {});   // if DevTools opened, it has the keyboard and the second + never reaches the page
-      const keys = (await got()).filter(e => e.t === 'keydown' && e.trusted).map(e => e.key).join(' ');
-      let extra = await fresh(before);
-      const dev = (await send('Target.getTargets')).result.targetInfos.filter(t => t.url.startsWith('devtools:')).length;
-      check('control: real keys reach the page before and after F12', keys === '+ F12 +', keys || 'no keys');
+      // If DevTools opens, it has the keyboard and the second + never reaches the page. Another program can take the
+      // foreground too (seen once on the arm64 runner): only then, with no new window or DevTools of the app's, try again.
+      let before = await mine(), keys, extra, dev, taker = '';
+      for (let i = 0; i < 3; i++) {
+        let front = '';
+        const refused = async () => { front ||= await win('panel') || 'nothing'; };
+        await press(PLUS).catch(refused); await press(F12).catch(refused); await sleep(1500); await press(PLUS).catch(refused);
+        keys = (await got()).filter(e => e.t === 'keydown' && e.trusted).map(e => e.key).join(' ');
+        extra = await fresh(before);
+        dev = (await send('Target.getTargets')).result.targetInfos.filter(t => t.url.startsWith('devtools:')).length;
+        if (!front || extra.length || dev || /^(CimCity|msedgewebview2)/i.test(front)) break;
+        taker += `; ${front} was in front in round ${i + 1}`;
+        await sleep(2000); await win('top', { h: hwnd, on: true }); await sent('click', onMap); await got();
+      }
+      keys = keys || 'no keys';
+      check('control: real keys reach the page before and after F12', keys === '+ F12 +', keys + taker);
       check('F12 opens no DevTools', keys === '+ F12 +' && !extra.length && !dev, `${extra.length} new windows${extra.length ? `: ${extra.join('; ')}` : ''}, ${dev} DevTools targets`);
 
       before = await mine();
