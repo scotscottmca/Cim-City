@@ -39,7 +39,7 @@ function Shown($p) { $p.Refresh(); $z = New-Object Wn+Rc; $p.MainWindowHandle -n
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
 $from = Split-Path (Resolve-Path $Exe).Path
-$dir = Join-Path $(if ($AsNewUser) { $env:SystemDrive + '\' } else { $env:TEMP }) "CimCity read-only $PID"
+$dir = Join-Path $(if ($AsNewUser) { $env:SystemDrive + '\' } else { "$env:LOCALAPPDATA\Temp" }) "CimCity read-only $PID"
 $app = Join-Path $dir (Split-Path $Exe -Leaf)
 $user = "cimcity$PID"; $password = $null; $sid = $null; $p = $null; $start = Get-Date
 function Mine { @(Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($app)) -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app }) }
@@ -101,6 +101,9 @@ try {
     $alien = @($mods | Where-Object { -not $_.StartsWith("$dir\", 'OrdinalIgnoreCase') -and (-not $_.StartsWith("$env:SystemRoot\", 'OrdinalIgnoreCase') -or $_ -match '\\(vcruntime|msvcp|concrt|mfc)\d+[^\\]*$') })
     Check 'it uses nothing installed on the machine' (($mods -match 'coreclr\.dll$') -and -not $alien) "$($mods.Count) modules, .NET from $(@($mods -match 'coreclr\.dll$')[0]), others: $(if ($alien) { $alien -join '; ' } else { 'none' })"
 
+    # Only while the app runs: Windows unloads the user's registry with their last process.
+    if ($sid) { 'INFO DirectInput keys in the new user''s registry (#110): ' + @(Get-ChildItem "Registry::HKEY_USERS\$sid\System\CurrentControlSet\Control\MediaProperties\PrivateProperties" -Recurse -ErrorAction SilentlyContinue).Count }
+
     [void]$p.CloseMainWindow()
     $ended = $p.WaitForExit(15000)
     Check 'it closes when asked, with exit code 0' ($ended -and $p.ExitCode -eq 0) $(if ($ended) { '0x{0:X8}' -f $p.ExitCode } else { 'still running after 15 s' })
@@ -114,14 +117,13 @@ try {
     $changed = @($changed | Where-Object { $f = $_; $f.StartsWith("$home_\") -or $f.StartsWith("$dir\") -or $(try { (Get-Acl -LiteralPath $f).GetOwner([Security.Principal.SecurityIdentifier]).Value -eq $sid } catch { $false }) })
   }
   $changed | Set-Content "$Out\files.txt"
-  # Windows keeps the user's registry hives and its own data for every program there.
-  $windows = '\\NTUSER\.DAT|\\ntuser\.ini$|\\AppData\\Local\\Microsoft\\Windows\\(UsrClass\.dat|Notifications|Caches|Explorer|WebCache|INetCache|History)'
+  # Windows keeps the user's registry hives, encryption keys and its own data for every program there.
+  $windows = '\\NTUSER\.DAT|\\ntuser\.ini$|\\AppData\\Roaming\\Microsoft\\Protect\\|\\AppData\\Local\\Microsoft\\Windows\\(UsrClass\.dat|Notifications|Caches|Explorer|WebCache|INetCache|History)'
   $other = @($changed | Where-Object { $_ -ne "$local\app.log" -and $_ -notmatch $windows })
   Check 'it writes only its log' (-not $other -and $changed -contains "$local\app.log") $(if ($other) { $other -join '; ' } else { "$($changed.Count) changed files, the rest are Windows' own" })
   $left = @(Get-ChildItem $roaming -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object FullName)
   Check '%APPDATA%\CimCity holds only settings' (-not $left) $(if ($left) { $left -join '; ' } else { 'empty, no setting exists yet' })
   if (Test-Path "$local\app.log") { Copy-Item "$local\app.log" $Out }
-  if ($sid) { 'INFO DirectInput keys in the new user''s registry (#110): ' + @(Get-ChildItem "Registry::HKEY_USERS\$sid\System\CurrentControlSet\Control\MediaProperties" -Recurse -ErrorAction SilentlyContinue).Count }
 } catch { Check 'the run finished' $false "$($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)" }
 finally {
   foreach ($q in Mine) { $q.Kill(); [void]$q.WaitForExit(5000) }
