@@ -76,7 +76,7 @@ Optional: with a `kits` folder beside `CimCitySmoke.exe`, holding the `Models\GL
 
 **How far the script itself is tested.** Every Engine smoke run tries it on a GitHub runner with no GPU, in short runs from the uploaded build. It was also tried on WIN-48VHO3RF3R4, where it reports B and C as not run. Neither counts as a result for B or C.
 
-**If the build has expired**, push any change to a file in `tests/engine-smoke` on `Scott/engine-smoke-79`, wait for the Engine smoke run to pass, and use its run ID in step 1.
+**If the build has expired**, push any change to a file in `tests/engine-smoke` on a new branch from `main`, wait for the Engine smoke run to pass, and use its run ID in step 1.
 
 ## Round 1, 26 December 2026
 

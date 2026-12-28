@@ -160,7 +160,7 @@ Measure CPU with `typeperf "\Process(CimCitySmoke)\% Processor Time" -si 1 -sc 1
 
 ## Smoke test results so far
 
-The test app is in `tests/engine-smoke` (Godot 4.8 stable, .NET 10, `Microsoft.Management.Infrastructure` 3.0.0), on branch `Scott/engine-smoke-79`. The Engine smoke workflow exports it on a GitHub Windows runner and also runs it there. The runner has no GPU, so it's a first look at the WARP path. It isn't run B: there's no RDP, the runner has 2 cores, and its CPU is a cloud VM's, so the CPU figures are indicative only. The device runs so far are in the next section.
+The test app is in `tests/engine-smoke` (Godot 4.8 stable, .NET 10, `Microsoft.Management.Infrastructure` 3.0.0). The Engine smoke workflow exports it on a GitHub Windows runner and also runs it there. The runner has no GPU, so it's a first look at the WARP path. It isn't run B: there's no RDP, the runner has 2 cores, and its CPU is a cloud VM's, so the CPU figures are indicative only. The device runs so far are in the next section.
 
 Evidence: [Engine smoke run 49915050577](https://github.com/scotscottmca/Cim-City/actions/runs/49915050577) (first working export), [49915935610](https://github.com/scotscottmca/Cim-City/actions/runs/49915935610) and [49917316099](https://github.com/scotscottmca/Cim-City/actions/runs/49917316099) (option comparison). Logs and screenshots are in each run's `runner-logs` artifact.
 
