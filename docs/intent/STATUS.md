@@ -99,7 +99,7 @@ Statement 59 (the ping fails silently) is counted as contradicted only because t
 | 44 | Standard user, with an offer to relaunch as admin | Partial | Runs unelevated (`Program.cs:52`); no relaunch, only a hint (`index.html:4089`) |
 | 45 | 3D on a hardware graphics adapter | Missing | No 3D renderer: `DESIGN.md:434` |
 | 46 | 2D top-down on a software adapter, same features | Done | The 2D canvas is today's only renderer and is tuned for no-GPU VMs: `docs/map-context.md:31`, `111` |
-| 47 | Renderer chosen from the adapter, user override, works over RDP | Partial | Works over RDP; nothing to choose between. `graphics()` only labels it: `index.html:3711-3724` |
+| 47 | Renderer chosen from the adapter, user override, works over RDP | Partial | Works over RDP; nothing to choose between. `graphics()` only labels it: `index.html:3711-3724`. The rewrite chooses it, with an override in Settings (#81): `app/CimCity/Drawing.cs` |
 
 ### What it must never do
 
