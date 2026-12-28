@@ -4,9 +4,9 @@ Written 16 December 2026, after the owner approved `docs/intent/INTENT.md` and c
 
 ## Decision
 
-**Godot 4 with C#, chosen by the owner on 27 December 2026 (#79), on one condition: test B has to pass before work on the city layout (#83) starts.** The app skeleton (#80), the renderer switch (#81) and reading the namespaces (#82) can start now.
+**Godot 4 with C#, chosen by the owner on 27 December 2026 (#79).** The one condition, that test B passes before work on the city layout (#83) starts, was met on 28 December.
 
-Tests B and C and half of E are still open, because no server without a GPU was available. If B fails and starting directly in the 2D renderer doesn't fix it, the engine is open again and MonoGame gets the same test. The risks are under "Choosing Godot without tests B and C".
+A to D pass. E passes in part: the DirectInput registry entries (#110) are still added. The results are under "Device results", one section for each device.
 
 ## Recommendation
 
@@ -197,8 +197,8 @@ The machine with a GPU: Windows Server 2025, NVIDIA GeForce RTX 2060 SUPER, i7-9
 | Test | Result here | Figures |
 |---|---|---|
 | A (GPU, 3D) | **Pass**, after a fix to the test app | Forward+ on Vulkan on the RTX 2060 SUPER, over RDP. 200 Kenney GLB buildings and 50 GLB vehicles, loaded at runtime in about 0.1 s, at 30 fps. CPU in view 1.4% as a 4-core share, minimised 0.3%. Working set 603 MB (416 MB private). WMI query 64 ms, events arrive. |
-| B (no GPU over RDP, 2D) | **Open, not run** | No server without a GPU is available (27 December). |
-| C (forced 3D, no GPU) | **Open, not run** | The same. |
+| B (no GPU over RDP, 2D) | Not for this device | Passed on DEVLAB, below. |
+| C (forced 3D, no GPU) | Not for this device | Passed on DEVLAB, below. |
 | D (forced 2D on a GPU) | **Pass** | Relaunched once into Compatibility on OpenGL 3.3. CPU in view 0.9%, minimised 0.3%, working set 217 MB (118 MB private), 30 fps. |
 | E (this device's half) | **Part pass** | No UAC prompt and nothing written beside the exe. Files: fixed on this renderer, open on ANGLE (#109). Registry: 12 DirectInput entries that today's app doesn't add (#110). |
 
@@ -212,7 +212,39 @@ What it showed:
 - **The DirectInput keys aren't tied to one controller-like device** (#110). A hosted runner, with none of this machine's hardware, got 6 of them too ([run 52097174315](https://github.com/scotscottmca/Cim-City/actions/runs/52097174315), 27 December). That run had no comparison with today's app.
 - **A dropped Remote Desktop session doesn't stop it.** On 27 December the session disconnected in the middle of a run on this machine. The app kept its frame rate at about 30 and closed with exit code 0. Two more runs started while disconnected and did the same, without sound, because Godot found no audio device. All of that was on the GPU.
 
+## Device results: DEVLAB, 28 December 2026
+
+The server with no GPU: a Hyper-V virtual machine with Windows Server 2025, 6 logical processors of an i7-9700K, 23.4 GB, only the Hyper-V and Remote Desktop display adapters, in a connected Remote Desktop session, not elevated. The round in `docs/intent/smoke-rounds.md` was run once, unedited, with build 52097174315.
+
+| Test | Result | Figures |
+|---|---|---|
+| B (no GPU over RDP, 2D) | **Pass** | All four runs came up on Direct3D 12 on the Basic Render Driver, restarted once into Compatibility on ANGLE and drew the 2D city. WMI query 69 to 114 ms, events arrive, exit code 0. |
+| C (forced 3D, no GPU) | **Pass** | 3D drawn at 30 fps, exit code 0, but at 60.5% CPU. Flat pictures of the buildings, not real 3D models, so it's a lighter test than the city would be. |
+| E (this device's half) | **Part pass** | No UAC prompt, nothing beside the exe or outside the app's folders. 20 renderer cache files in `%APPDATA%\CimCity`, which the rewrite now removes (#109). Six DirectInput registry entries that today's app doesn't add (#110), and Windows' own MuiCache name. |
+
+CPU as a 4-core share (target 10%, ceiling 20%):
+
+| Run | In view | Minimised | Frames per second |
+|---|---|---|---|
+| b1: every sprite drawn every frame | 31.1% | 0.6% | 29.7 |
+| b2: buildings drawn once and kept | 15.0% | 0.5% | 29.9 |
+| **b3: kept buildings and half resolution, the design for the rewrite** | **9.2%** | **0.6%** | **30.0** |
+| b4: the same at 20 fps | 4.9% | 0.3% | 20.0 |
+| c: forced 3D | 60.5% | 1.3% | 30.0 |
+
+Memory: 240 to 254 MB working set in 2D, 439 MB in forced 3D.
+
+What to know before drawing the real city:
+
+- **Kept buildings and half resolution are needed, not optional.** With every sprite drawn it's over the ceiling.
+- **Cars are drawn over the buildings.** The kept buildings are one picture with the cars on top, so cars show on roofs. That's how the test app draws, not a fault, but the real city has to hide a car behind a building and still keep the buildings.
+- **The camera doesn't move in this test.** What panning and zooming cost without a GPU isn't known.
+- **The figures are close to a best case:** a fast desktop processor, one run each.
+- **Not tried:** an older Windows Server, and disconnecting and reconnecting the session with no GPU.
+
 ## Choosing Godot without tests B and C
+
+*This is how it stood on 27 December. B and C passed the next day (above).*
 
 On 27 December 2026 the owner said no server without a GPU is available now. **B, C and the other half of E stay open. They haven't passed, and nothing below replaces them.** This section says what choosing Godot before they run would risk.
 
@@ -244,7 +276,7 @@ So a switch is cheap after the app skeleton (#80), and gets dearer with each iss
 
 **How to close the gap without another server.** WIN-48VHO3RF3R4 already runs Hyper-V. A Windows Server virtual machine on it, with no GPU passed through and reached over Remote Desktop, is what test B asks for. It needs an administrator to create it, and a Windows Server evaluation image. Its CPU figures would come from a fast desktop processor, so give it 4 virtual processors and read them as a best case. A small cloud VM without a GPU would do as well. The round itself is one script (`docs/intent/smoke-rounds.md`).
 
-**Where the decision stands: Godot, with B required before #83.** A and D pass, half of E passes in part, and nothing seen so far triggers the switch. The rule "All pass" isn't met, so the owner chose Godot with that condition instead of waiting.
+**Where the decision stands: Godot, and the condition on #83 is met.** A, B, C and D pass. E passes in part on both devices: what's left is the DirectInput registry entries (#110). They don't trigger the switch to MonoGame.
 
 ## What this decision doesn't settle
 

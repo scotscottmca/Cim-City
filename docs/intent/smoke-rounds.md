@@ -3,12 +3,12 @@
 | Test | Device | State |
 |---|---|---|
 | A (GPU, 3D) and D (forced 2D on a GPU) | WIN-48VHO3RF3R4, RTX 2060 SUPER | Done on 26 December 2026 |
-| B (no GPU over RDP, 2D) and C (forced 3D, no GPU) | A server with no GPU | **Open.** None available on 27 December 2026 |
-| E (no UAC prompt, files, registry) | Both | Half done, the other half is open too |
+| B (no GPU over RDP, 2D) and C (forced 3D, no GPU) | DEVLAB, a Hyper-V virtual machine | Done on 28 December 2026, both pass |
+| E (no UAC prompt, files, registry) | Both | Done, passes in part (#110) |
 
-**B has to pass before work on #83 starts** (the owner's condition for choosing Godot, 27 December 2026).
+**No round is open.** B had to pass before work on #83 starts (the owner's condition for choosing Godot, 27 December 2026), and it did. The steps stay here for another device.
 
-Results go in `docs/intent/engine-choice.md`, which also says what choosing Godot without B and C risks. A Hyper-V virtual machine without a GPU counts as the server, if you reach it over Remote Desktop.
+Results go in `docs/intent/engine-choice.md`. A Hyper-V virtual machine without a GPU counts as the server, if you reach it over Remote Desktop.
 
 Running the script on WIN-48VHO3RF3R4 itself doesn't cover B or C: it has a GPU. That was tried in full on 27 December, and the script reported them as not run.
 
