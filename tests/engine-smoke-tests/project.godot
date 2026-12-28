@@ -1,0 +1,30 @@
+; GdUnit4Net trial for issue #100: tests the project in ../engine-smoke. GdUnit4Net mounts that project's files into res://.
+; This project stays the root one, so settings that Godot reads at startup have to be repeated here.
+config_version=5
+
+[application]
+
+config/name="CimCitySmoke.Tests"
+config/features=PackedStringArray("4.8", "C#")
+config/use_custom_user_dir=true
+config/custom_user_dir_name="CimCitySmokeTests"
+
+[debug]
+
+file_logging/enable_file_logging.pc=false
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+
+[dotnet]
+
+project/assembly_name="CimCitySmoke.Tests"
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
+gl_compatibility/fallback_to_angle=true
+shader_compiler/shader_cache/enabled=false
+rendering_device/pipeline_cache/enable=false

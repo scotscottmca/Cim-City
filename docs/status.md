@@ -1,10 +1,10 @@
 ---
-description: "Where CimCity stands as of December 26, 2026: what's shipped, what's open, and the recommended next steps."
+description: "Where CimCity stands as of December 27, 2026: what's shipped, what's open, and the recommended next steps."
 ---
 
 # Project status
 
-**December 26, 2026.** This repository started fresh on November 24 from the archive repository's main. The archive keeps the full history, the old issue numbers (#1 to #184) and the long status notes with every measurement.
+**December 27, 2026.** This repository started fresh on November 24 from the archive repository's main. The archive keeps the full history, the old issue numbers (#1 to #184) and the long status notes with every measurement.
 
 **The owner's rule for now:** no performance or device testing until feature work is done. Functional suites (smoke, live, zoom, a11y, story) still run on every PR.
 
@@ -15,6 +15,10 @@ December 26:
 - **The real desktop app is tested in CI** (#98, #99): `tests/desktop.mjs` now drives it on both hosted runners and counts as part of the required checks. It opens the debugging port with one policy value and removes it again. With `--input` it also checks F12, right-click, an external link and Save with real keys and clicks, and then that the window closes cleanly.
 - **Milestones:** the rewrite issues have a `rewrite` label and three GitHub milestones: "Explore the city", "v1" and "v1.5".
 - **Issues:** nine older ones closed, with their unfinished checks moved to #92, #95, #101 and #105. #98 to #101 opened for testing, and #102 to #106 for the new decisions.
+- **Engine smoke test on the GPU machine** (#79): tests A and D pass over Remote Desktop on an RTX 2060 SUPER, and this device's half of E passes in part (#109, #110). Results are in `docs/intent/engine-choice.md`.
+- **The engine is Godot 4 with C#** (#79, decided December 27), on one condition: test B, the 2D city over Remote Desktop on a server with no GPU, has to pass before the city layout (#83) starts. Tests B and C and half of E are still open.
+- **How the rewrite is tested** (#100, decided December 27): GdUnit4Net, the engine's own test runner, plus a small check that starts and closes the exported app from outside. Both were tried on the smoke app in CI, with Godot 4.8 and .NET 10. The plan, the results and the manual checks are in `docs/test-plan.md`.
+- **Two flaky checks fixed:** the live suite's poll overlap check (#113, whose other half, publishing the site again, is the owner's call) and the desktop self-test's count of open subscriptions. Both were races in the tests, not in the app.
 
 December 16:
 - **What CimCity was meant to be** (`docs/intent/INTENT.md`): 66 numbered statements from an interview with the owner, each one checkable against the code.
@@ -74,28 +78,28 @@ The machine this is developed on is a ConfigMgr site server with the client inst
 
 The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`, statement 42). Today's app gets fixes only. New features go into the rewrite, using the drift report as its checklist.
 
-1. **Run the engine smoke test (#79)** on the test devices, including an RDP session to a server with no GPU. It decides between Godot and MonoGame. A GitHub runner with no GPU has already passed the 2D and WMI parts. The app, its results and the device steps are on the branch `Scott/engine-smoke-79`, which goes to main with the device results.
-2. **Decide how a test drives the real app (#100)**, ideally in the same smoke test app. The rewrite is test driven, so this comes before the skeleton.
+1. **Run test B before #83 (#79).** It needs a server with no GPU, reached over RDP, and none is available. A Hyper-V virtual machine without a GPU would do. Tests C and half of E run in the same round. It's one script, about 10 minutes (`docs/intent/smoke-rounds.md`), and its build expires on 1 January 2027. If B fails, the engine is open again. Nothing holds up #80, and #81 and #82 follow it.
+2. **Carry the tests into the skeleton (#100, #80).** The choice is made and tried. What's left of #100 is the same tests against the real rewritten app, as a required check.
 3. **Start the first milestone, "Explore the city":** the app skeleton (#80), the renderer switch (#81), every namespace (#82) and the city layout (#83), then buildings (#84), interiors and queries (#85) and search with the taxi tour (#86). Record each Kenney model as it's used (#103).
 4. **On today's app:** decide on the browser opening after a script navigation (#111). Fixes only.
 
 **Waiting on the owner:**
-- **#79:** the session that runs the device rounds, with Remote Control on.
+- **#79:** a server or virtual machine with no GPU for test B.
 - **#6:** the signing choice and its secrets.
 
 ## Open issues
 
 | # | Priority | Milestone | Issue | Left |
 |---|---|---|---|---|
-| #79 | P1 | Explore the city | Engine smoke test on the test devices | The device rounds. The runner results are in; blocks the rewrite. |
-| #80 | P1 | Explore the city | Rewrite: app skeleton, portable and unelevated | Waits on #79 and #100. |
-| #81 | P1 | Explore the city | Rewrite: choose 3D or 2D from the graphics adapter | Waits on #79. |
-| #82 | P1 | Explore the city | Rewrite: read every namespace, fence what can't be read | Waits on #79. |
-| #83 | P1 | Explore the city | Rewrite: city layout | Waits on #79. |
+| #79 | P1 | Explore the city | Engine smoke test on the test devices | Godot chosen. Tests B and C, and half of E, are open: no server without a GPU. B blocks #83. |
+| #80 | P1 | Explore the city | Rewrite: app skeleton, portable and unelevated | Can start. Brings the tests from #100. |
+| #81 | P1 | Explore the city | Rewrite: choose 3D or 2D from the graphics adapter | Waits on #80. |
+| #82 | P1 | Explore the city | Rewrite: read every namespace, fence what can't be read | Waits on #80. |
+| #83 | P1 | Explore the city | Rewrite: city layout | Waits on test B in #79 (the owner's condition). |
 | #84 | P2 | Explore the city | Rewrite: buildings, size and names | Waits on #83. |
 | #85 | P2 | Explore the city | Rewrite: building interiors and read-only queries | Waits on #80. |
 | #86 | P2 | Explore the city | Rewrite: search, go direct, and the taxi tour | Waits on #83. |
-| #100 | P2 | Explore the city | Rewrite: test the real app with no manual steps | Choose how a test drives the real app, before #80. |
+| #100 | P2 | Explore the city | Rewrite: test the real app with no manual steps | Chosen and tried on the smoke app. Left: the same tests on the real app, as a required check, with #80. |
 | #103 | P2 | Explore the city | Rewrite: document every Kenney model used | Starts with the first Kenney model used. |
 | #109 | P3 | Explore the city | Rewrite: Godot leaves renderer caches in %APPDATA%\CimCity | ANGLE's cache, or a change to statement 54. |
 | #110 | P3 | Explore the city | Rewrite: Godot's controller support adds DirectInput registry keys | Find a switch, or a change to statement 54. |

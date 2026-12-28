@@ -989,8 +989,13 @@ def main():
         h.r['Win32_Service'] = ok({'c': 2, 'cx': False, 'i': [{'Name': 'BITS'}, {'Name': 'Dnscache'}]})
         until(pg, "() => document.querySelectorAll('#interior .floor[data-r]:not(.lobby)').length === 2", 'poll: Spooler leaves')
         check('poll: picked resident and focus follow the move', pg.evaluate("document.activeElement?.dataset.r") == '0' and 'Resident on floor 2' in text(pg, '#interior') and 'BITS' in text(pg, '#interior .in-info h2'))
-        h.hold.add('Win32_Service'); pg.wait_for_timeout(300); n = h.count('Win32_Service'); pg.wait_for_timeout(600)
-        check('poll: never overlaps a request in flight', h.count('Win32_Service') == n)
+        # Count only once a poll is held: on a slow runner the next one can start later than any fixed wait (issue 113).
+        h.hold.add('Win32_Service'); held = lambda: sum(1 for k, _ in h.held if k == 'Win32_Service')
+        for _ in range(100):
+            if held(): break
+            pg.wait_for_timeout(50)
+        pg.wait_for_timeout(600)
+        check('poll: never overlaps a request in flight', held() == 1)
         h.release('Win32_Service')
         h.r['Win32_Service'] = problem('timeout', 504)
         until(pg, "() => WATCH && WATCH.delay >= 600", 'poll: backs off on errors')
