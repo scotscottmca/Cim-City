@@ -100,7 +100,7 @@ jobs:
           if ($LASTEXITCODE) { throw "selftest exited $LASTEXITCODE" }
 
       # The real app, window and WebView2 included, driven over CDP: Node's own fetch and WebSocket, no packages.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7
         with:
           node-version: '24'
       # The windows-11-arm image signs in with Windows' first-run privacy page still open. It covers the whole screen, so real
