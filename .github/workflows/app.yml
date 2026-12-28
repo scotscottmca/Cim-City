@@ -99,3 +99,30 @@ jobs:
             app-results
             app/CimCity.Tests/**/*.trx
             app/CimCity.Tests/out/*
+
+  # The same export on Windows 11, which GitHub only has on arm64: Windows runs the x64 app there under emulation.
+  windows-11:
+    name: app-windows-11
+    needs: windows
+    runs-on: windows-11-arm
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
+          name: CimCity-beta-win-x64
+          path: build/CimCity
+      - name: Check the exported app from outside, as a new standard user, from a read-only folder
+        run: |
+          # The image signs in with Windows' first-run privacy page over the whole screen (see desktop.yml).
+          for ($i = 0; $i -lt 10; $i++) { Get-Process WWAHost, UserOOBEBroker -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 1 }
+          pwsh -NoProfile -File app/check-app.ps1 -Exe build/CimCity/CimCity.exe -Out app-results/check -AsNewUser
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        if: always()
+        with:
+          name: app-results-windows-11
+          path: app-results
