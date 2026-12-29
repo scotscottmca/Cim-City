@@ -1,21 +1,21 @@
 # CIM City, the rewrite
 
-The rewrite on Godot 4 with C# (`docs/intent/INTENT.md`, `docs/intent/engine-choice.md`). Read `docs/godot-notes.md` before changing the code. Today's app is in `desktop/`. For now it's one window with the device as a city, a building for every class (#83, #84), beside a list of every WMI namespace and its classes (#80, #82). It chooses 3D or 2D (#81). There are no interiors, search or vehicles yet.
+The rewrite on Godot 4 with C# (`docs/intent/INTENT.md`, `docs/intent/engine-choice.md`). Read `docs/godot-notes.md` before changing the code. Today's app is in `desktop/`. For now it's one window with the device as a city, a building for every class (#83, #84), beside a list of every WMI namespace and its classes (#80, #82). It chooses 3D or 2D (#81). There are no interiors, search or traffic yet, only the crews that change a building's size.
 
 | Path | What it is |
 |---|---|
-| `CimCity/` | The Godot project. `Main.cs` is the window, `Wmi.cs` reads WMI, `Region.cs` walks every namespace, `Unreadable.cs` says why something can't be read, `Drawing.cs` chooses 3D or 2D, `Settings.cs` keeps the user's choice, `CityMap.cs` lays the city out with `Streets.cs`, `Subjects.cs` and `Dice.cs`, `CityView.cs` draws it, `Scenery.cs` says which model stands where, `Art.cs` knows the models, `Census.cs` counts the instances, `AppLog.cs` writes the log, `Caches.cs` removes the renderer caches that Godot leaves in `%APPDATA%\CimCity` (#109) |
+| `CimCity/` | The Godot project. `Main.cs` is the window, `Wmi.cs` reads WMI, `Region.cs` walks every namespace, `Unreadable.cs` says why something can't be read, `Drawing.cs` chooses 3D or 2D, `Settings.cs` keeps the user's choice, `CityMap.cs` lays the city out with `Streets.cs`, `Subjects.cs` and `Dice.cs`, `CityView.cs` draws it, `Scenery.cs` says which model stands where, `Art.cs` knows the models, `Census.cs` counts the instances, `Crews.cs` drives the crews that change a building's size, `Names.cs` gives each class its friendly name, `AppLog.cs` writes the log, `Caches.cs` removes the renderer caches that Godot leaves in `%APPDATA%\CimCity` (#109) |
 | `CimCity/art/` | The Kenney models and what's recorded about each in `models.json` (#103). `docs/kenney-models.md` is the same record with pictures |
 | `CimCity.Tests/` | The tests, run by GdUnit4Net |
 | `check-app.ps1` | Checks the exported app from outside |
 | `walk-namespaces.ps1` | Finds every namespace with PowerShell, for `check-app.ps1` to compare the app with |
 
-What can't be read stays in the list, and hovering over it shows the full reason:
+What can't be read stays in the list and on the map, and hovering over it in either place shows the full reason:
 
-- **Fenced off:** you don't have permission. As a standard user that's about a dozen namespaces.
-- **Roadworks:** anything else, such as a timeout or a provider that failed.
+- **Fenced off:** you don't have permission. As a standard user that's about a dozen namespaces. On the map there's a wooden fence round the plot, or round each group of plots of a namespace.
+- **Roadworks:** anything else, such as a timeout or a provider that failed. On the map there are concrete barriers, striped lights and cones instead of the fence.
 
-Double-click a class, or press Enter, to check whether it can be read. Counting tries the classes by itself too (see below), but a class it couldn't count is only marked on the map's sign, not in the list. It never reads a Windows Installer class such as `Win32_Product`, because that makes Windows check, and perhaps repair, every installed program.
+Double-click a class, or press Enter, to check whether it can be read. Counting tries the classes by itself too (see below), but a class it couldn't count is only marked on the map, not in the list. It never reads a Windows Installer class such as `Win32_Product`, because that makes Windows check, and perhaps repair, every installed program.
 
 It writes `%LOCALAPPDATA%\CimCity\app.log`, which holds the last launch only, and, once you change something in Settings, `%APPDATA%\CimCity\settings.json`.
 
@@ -39,9 +39,13 @@ Once every namespace has been read, `CityMap.Lay` places all of it on a grid of 
 
 - **Moving around:** drag, or use the arrow keys. Zoom with the wheel or with + and -. Choosing a row in the list goes to that namespace or class.
 - **Pointing at a building** shows its class, namespace, district and number of instances.
+- **Names:** every class has a friendly name, with the raw one underneath: "Signed Drivers Depot" over `Win32_PnPSignedDriver`. `Names.cs` works it out from the raw name: it drops the prefix, splits the words, spells out common abbreviations, and adds a kind of building for the class's district.
 - **Size:** a class's number of instances gives its building one of eight sizes: 0, 1, 2 to 4, 5 to 19, 20 to 99, 100 to 499, 500 to 1,999, and 2,000 or more. Its name chooses between the two models of that size.
-- **Counting** goes on in the background, the classes nearest the middle of the view first, and stops while the window is minimised. After each read it rests long enough to keep reading to 2% of the processor's time, so a device with 8,500 classes takes about 8 minutes on an 8-core PC. It stops at 2,000 instances and gives up on a class after 5 seconds. Until a class is counted, its building has the smallest size.
+- **Counting** goes on in the background, the classes nearest the middle of the view first, and stops while the window is minimised. After each read it rests long enough to keep reading to 2% of the processor's time, so a device with 8,500 classes takes about 8 minutes on an 8-core PC. Then it goes round again for as long as the app is open, at the same pace, and every other class it counts is one near the middle of the view. No class is counted more often than every 30 seconds. It stops at 2,000 instances and gives up on a class after 5 seconds. Until a class is counted, its building has the smallest size.
 - **Never counted:** abstract classes, associations, Windows Installer's classes, and the slow ones that today's app also leaves out, such as `CIM_DataFile`, the event log and the performance counters. They keep the smallest size.
+- **Crews:** the first count sets a building's size at once. When a later count puts the class in another band, a truck drives over from the middle of its town, closes half the road for 8 seconds while the building changes, and drives back. At most six are out at a time, nearest the middle of the view first.
+- **A count that hovers on a band's edge** doesn't keep calling crews. A building shrinks only once its count is a tenth below the band's edge, and has one crew in ten minutes at most. The sign always shows the real count.
+- **A read that fails later on** closes the building off and leaves its size alone.
 - **Drawing:** the city is drawn into a picture of its own, only when something in it changes. In 3D each model is one `MultiMesh` in each block of 16 by 16 tiles. In 2D the same models are pictures from straight above, at half resolution on a software adapter.
 
 ### The models

@@ -28,7 +28,7 @@ Statement 59 (the ping fails silently) is counted as contradicted only because t
 | 3 | 70% explorer, 30% tool | Done | The tool side is thin (see 40), but exploring clearly leads |
 | 4 | Free and open source | Done | `LICENSE` is MIT, and the GitHub repository is public (#106) |
 | 5 | Serves WMI experts and newcomers equally | Done | `README.md:3`, intro and zoning text. Newcomers still miss friendly names (6) |
-| 6 | Friendly name first, raw name underneath | Missing | Raw names only: `index.html:3643`, `4754`, `1068-1070` |
+| 6 | Friendly name first, raw name underneath | Missing | Raw names only: `index.html:3643`, `4754`, `1068-1070`. The rewrite shows both in its list and on its signs (#84): `app/CimCity/Names.cs` |
 
 ### The city
 
@@ -40,11 +40,11 @@ Statement 59 (the ping fails silently) is counted as contradicted only because t
 | 10 | Looks like a real city, not a grid of boxes | Partial | Blocks, closes and bends on a lattice: `index.html:1078-1188`. Accepted in the drift report. The rewrite's streets grow out from a centre (#83): `app/CimCity/Streets.cs` |
 | 11 | Every building reachable by road | Done | `index.html:1205`, `1440`, `2088`, `4746-4747` |
 | 12 | Building size follows instance count | Partial | `floorsOf` with family overrides: `index.html:2073-2079`; sprites stretched: `2541-2550`. The rewrite has eight sizes, each with its own models (#84): `app/CimCity/Art.cs` |
-| 13 | Size changes live, with a crew when it crosses a band | Partial | Floors change live (`index.html:4117-4141`, `5110-5118`); no bands, no crew, `crane()` is empty (`5024`). The rewrite has the bands, but counts each class once and has no crew yet (#84) |
+| 13 | Size changes live, with a crew when it crosses a band | Partial | Floors change live (`index.html:4117-4141`, `5110-5118`); no bands, no crew, `crane()` is empty (`5024`). The rewrite has the bands, keeps counting, and sends a crew (#84): `app/CimCity/Crews.cs` |
 | 14 | Different devices give visibly different cities | Partial | Seeds are name hashes only (`index.html:1322`, `1907-1916`), so same-build machines share a layout. The rewrite's seed has the hashed machine ID in it (#83): `app/CimCity/Dice.cs` |
 | 15 | Same device gives the same city on every launch | Partial | Deterministic (`index.html:1192-1194`), but no machine key, and live growth is laid out differently after a relaunch (`4741-4756`). The rewrite has the key (#83) |
 | 16 | Save and load a city | Missing | Only theme and counts persist: `index.html:3512`, `4164-4171` |
-| 17 | Unreadable areas fenced off; failed reads as roadworks; emergency services not used for read errors | Contradicted | Denied namespaces dropped (`Program.cs:974-986`, `index.html:3996-4011`); read errors go to police and ambulances (`index.html:5072`). The rewrite marks them in its list (#82), `app/CimCity/Unreadable.cs`; fences, barriers and cones are drawn with the city (#83, #84) |
+| 17 | Unreadable areas fenced off; failed reads as roadworks; emergency services not used for read errors | Contradicted | Denied namespaces dropped (`Program.cs:974-986`, `index.html:3996-4011`); read errors go to police and ambulances (`index.html:5072`). The rewrite marks them in its list (#82), `app/CimCity/Unreadable.cs`, and with fences, barriers and cones on the map (#84), `app/CimCity/Scenery.cs` |
 
 ### Making it feel alive
 
