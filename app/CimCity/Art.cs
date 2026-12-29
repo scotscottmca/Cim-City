@@ -34,7 +34,9 @@ static class Art
     public const int Top = 2000;   // counting further changes nothing
     public static int Band(int instances) => Array.FindLastIndex(From, n => instances >= n);
 
-    public static int Band(int instances, int now) => Band(instances);
+    // The band for a building that stands in one already. It shrinks only once the count is a tenth below its band's edge, so that a
+    // count that hovers there leaves it alone.
+    public static int Band(int instances, int now) => Band(instances) is var band && band < now && instances >= From[now] * .9 ? now : band;
 
     // A band's models. A class keeps its own of them in every band: its name chooses.
     static readonly int[][] Buildings = Enumerable.Range(0, From.Length).Select(b => Enumerable.Range(0, Models.Count).Where(n => Models[n].Band == b).ToArray()).ToArray();

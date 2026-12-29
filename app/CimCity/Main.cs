@@ -23,7 +23,7 @@ public partial class Main : Control
     internal static Settings Settings = new(Folder(Env.SpecialFolder.ApplicationData));
     internal static Func<Main, string[], bool> Restart = StartAgain;
     internal static Func<string> MachineId = ReadMachineId;
-    internal static TimeSpan Fresh = TimeSpan.FromSeconds(30);
+    internal static TimeSpan Fresh = TimeSpan.FromSeconds(30);   // see Census
 
     // Windows' own ID for this machine. It goes straight into Dice.Device, which hashes it, and nowhere else (statement 15).
     internal static string ReadMachineId()
@@ -41,6 +41,8 @@ public partial class Main : Control
     readonly Dictionary<Building, (Settlement place, District district)> _homes = [];
     CityView _city = null!;
     Census? _census;
+    Crews? _crews;
+    readonly HashSet<Building> _sized = [];   // counted at least once
     bool _threeD;
 
     static string Folder(Env.SpecialFolder parent) => Path.Combine(Env.GetFolderPath(parent), "CimCity");
@@ -137,7 +139,8 @@ public partial class Main : Control
     // Counts each class's instances, which decides the size of its building (statement 12).
     async Task Count()
     {
-        _census = new Census(_reader, _homes.Select(h => (h.Value.place.Town.Path, h.Key)).ToList());
+        _census = new Census(_reader, _homes.Select(h => (h.Value.place.Town.Path, h.Key)).ToList()) { Fresh = Fresh };
+        _crews = new Crews(City!);
         Follow();
         try
         {
@@ -147,37 +150,50 @@ public partial class Main : Control
             if (_stop.IsCancellationRequested) return;
             TakeCounts();
             _log.Write($"counting took {time.Elapsed.TotalSeconds:F0} s: {_tallies.Values.Count(t => t.Count != null):N0} classes counted, {_tallies.Values.Count(t => t.Problem != null):N0} couldn't be, and {_tallies.Values.Count(t => t is { Count: null, Problem: null }):N0} never are");
+            await Task.Run(() => _census.Again((building, tally) => _counted.Enqueue((building, tally)), _stop.Token));
         }
         catch (OperationCanceledException) { }   // the window has closed
     }
 
-    void Follow() { if (_census != null) _census.Middle = (_city.Middle.X, _city.Middle.Y); }
+    void Follow()
+    {
+        if (_census != null) _census.Middle = (_city.Middle.X, _city.Middle.Y);
+        if (_crews != null) _crews.Middle = (_city.Middle.X, _city.Middle.Y);
+    }
 
     void TakeCounts()
     {
         while (_counted.TryDequeue(out var c))
         {
             _tallies[c.building] = c.tally;
-            _city.Resize(c.building, Art.Band(c.tally.Count ?? 0));
+            _city.Close(c.building, c.tally.Problem?.Mark);
+            if (c.tally.Count is not { } n) continue;   // a read that fails later on leaves the building as it is
+            // The first count is the size it has. After that, a crew changes it.
+            if (_sized.Add(c.building)) _city.Resize(c.building, Art.Band(n));
+            else _crews!.Call(c.building, _city.BandOf(c.building), Art.Band(n, _city.BandOf(c.building)));
         }
     }
 
     public override void _Process(double delta)
     {
         TakeCounts();
-        if (_census != null) _census.Paused = GetWindow().Mode == Window.ModeEnum.Minimized;
+        if (_census == null || _crews == null) return;
+        if (_census.Paused = GetWindow().Mode == Window.ModeEnum.Minimized) return;
+        _crews.Advance(delta, _city.Resize);
+        _city.Move(_crews.Pieces.ToList(), delta);
     }
 
-    // The sign over the city: the class whose building is under the pointer.
-    void PutUpSign(Building? b)
+    // The sign over the city: the class whose building is under the pointer, or the namespace whose ground is closed off.
+    void PutUpSign(Building? b, Settlement? closed)
     {
         var sign = GetNode<Control>("%Sign");
-        sign.Visible = b != null;
-        if (b != null) sign.GetNode<Label>("Text").Text = $"{b.Class}\n{_homes[b].place.Town.Path}, {_homes[b].district.Name}\n{Residents(b)}";
+        sign.Visible = b != null || closed != null;
+        if (b != null) sign.GetNode<Label>("Text").Text = $"{Named(b.Class)}\n{_homes[b].place.Town.Path}, {_homes[b].district.Name}\n{Residents(b)}";
+        else if (closed?.Town.Problem is { } p) sign.GetNode<Label>("Text").Text = $"{closed.Town.Path}\n{Whole(p)}";
     }
 
     internal string Residents(Building b) => !_tallies.TryGetValue(b, out var t) ? "Not counted yet"
-        : t.Problem is { } p ? Text(p)
+        : t.Problem is { } p ? Whole(p)
         : t.Count is not { } n ? "Never counted: it's abstract, it links other classes, or reading it is slow or has side effects"
         : n >= Art.Top ? $"{Art.Top:N0} instances or more" : Count(n, "instance", "instances");
 
@@ -187,7 +203,7 @@ public partial class Main : Control
         if (City == null || _region.GetSelected() is not { } row) return;
         var town = row.GetParent() == _region.GetRoot();
         var place = City.Settlements.FirstOrDefault(s => s.Town.Path == (town ? row : row.GetParent()).GetText(0));
-        var at = town ? place?.Centre : place?.Districts.SelectMany(d => d.Buildings).FirstOrDefault(b => b.Class == row.GetText(0))?.At;
+        var at = town ? place?.Centre : place?.Districts.SelectMany(d => d.Buildings).FirstOrDefault(b => b.Class == row.GetMetadata(0).AsString())?.At;
         if (at is { } c) _city.Look(new Vector2(c.X, c.Y), town ? 50 : 14);
     }
 
@@ -272,7 +288,8 @@ public partial class Main : Control
         foreach (var name in town.Classes)
         {
             var c = _region.CreateItem(row);
-            c.SetText(0, name);
+            c.SetText(0, Named(name));
+            c.SetMetadata(0, name);
         }
         _log.Write($"{town.Path}: {(town.Problem is { } x ? $"{Text(x)} ({x.Reason})" : $"{town.Classes.Count} classes listed")}");
         if (town.InsideProblem is { } y && town.Problem == null) _log.Write($"{town.Path}, namespaces inside: {Text(y)} ({y.Reason})");
@@ -285,7 +302,7 @@ public partial class Main : Control
         var row = _region.GetSelected();
         if (row == null) return;
         if (row.GetParent() == _region.GetRoot()) { row.Collapsed = !row.Collapsed; return; }
-        string ns = row.GetParent().GetText(0), name = row.GetText(0);
+        string ns = row.GetParent().GetText(0), name = row.GetMetadata(0).AsString();
         row.SetText(1, "Reading...");
         Hover(row, "");
         try
@@ -296,6 +313,22 @@ public partial class Main : Control
             else { Show(row, problem); _log.Write($@"{ns}:{name}: {Text(problem)} ({problem.Reason})"); }
         }
         catch (OperationCanceledException) { }   // the window has closed
+    }
+
+    // Both names of a class, wherever one is shown (statement 6).
+    static string Named(string name) => $"{Names.Friendly(name)}\n{name}";
+
+    // The sign and the full reason, in lines short enough for the sign over the city.
+    static string Whole(Unreadable u)
+    {
+        var (text, line) = ($"{Text(u)}\n", 0);
+        foreach (var word in u.Reason.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (line > 0 && line + word.Length > 60) (text, line) = (text + "\n", 0);
+            text += (line > 0 ? " " : "") + word;
+            line += word.Length + 1;
+        }
+        return text.TrimEnd();
     }
 
     static string Text(Unreadable u) => u.Mark == Mark.Fence ? u.Sign : $"Roadworks. {u.Sign}";

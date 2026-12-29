@@ -22,6 +22,8 @@ public class NamesTest
     [TestCase("Win32_PerfFormattedData_PerfOS_Processor", "Processor Meters")]
     [TestCase("Win32_PerfRawData_PerfOS_Processor", "Raw Processor Meters")]
     [TestCase("Win32_PingStatus", "Ping Status Exchange")]
+    [TestCase("Msvm_VirtualEthernetSwitch", "Hyper-V Virtual Ethernet Switches Exchange")]
+    [TestCase("MSiSCSIInitiator_TargetClass", "iSCSI Initiator Target Classes Warehouse")]
     [TestCase("CIM_ComputerSystem", "Computer Systems Office")]
     [TestCase("StdRegProv", "Standard Registry Providers Hall")]
     public void AFriendlyNameSaysWhatIsInTheBuilding(string name, string friendly) => AssertThat(Names.Friendly(name)).IsEqual(friendly);
@@ -33,7 +35,7 @@ public class NamesTest
         var towns = await Region.Read(Wmi.Reader, _ => { }, TimeSpan.FromSeconds(60), CancellationToken.None);
         var names = towns.SelectMany(t => t.Classes).Distinct().ToList();
         AssertThat(names.Count).IsGreater(1000);
-        var bad = names.Where(n => Names.Friendly(n) is var f && (f != f.Trim() || f.Length is < 3 or > 120 || f.Contains('_') || f.Contains("  ") || !char.IsUpper(f[0]) && !char.IsDigit(f[0]))).ToList();
+        var bad = names.Where(n => Names.Friendly(n) is var f && (f != f.Trim() || f.Length is < 3 or > 120 || f.Contains('_') || f.Contains("  ") || !char.IsUpper(f[0]) && !char.IsDigit(f[0]) && !f.StartsWith("iSCSI "))).ToList();
         AssertThat(string.Join(", ", bad.Take(10).Select(n => $"{n}: '{Names.Friendly(n)}'"))).IsEqual("");
     }
 }
