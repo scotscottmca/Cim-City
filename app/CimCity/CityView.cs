@@ -305,7 +305,7 @@ public partial class CityView : TextureRect
     readonly Dictionary<string, ImageTexture> _textures = [];
 
     // The kit's own mesh, with simpler ones for when it's far away.
-    Mesh MeshOf(int model)
+    internal Mesh MeshOf(int model)
     {
         if (_meshes.TryGetValue(model, out var mesh)) return mesh;
         var m = Art.Models[model];

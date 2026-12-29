@@ -8,12 +8,15 @@
     <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1901;NU1902;NU1903;NU1904</WarningsNotAsErrors>
     <!-- Every release of the rewrite before version 1 is a beta (docs/intent/INTENT.md, statement 60). -->
     <Version>1.0.0-beta.0</Version>
+    <!-- The folder of models. The one in here is free to share. CIMCITY_ART, in the environment, names another with the same
+         files: models that may be in the app, but not in a public repository (app/README.md). -->
+    <CIMCITY_ART Condition="'$(CIMCITY_ART)' == ''">art</CIMCITY_ART>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Management.Infrastructure" Version="3.0.0" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Kenney's models and their sheets, inside the app: no import by Godot, and the same in the tests and the export. -->
-    <EmbeddedResource Include="art/*.glb;art/*.png;art/models.json" LogicalName="art/%(Filename)%(Extension)" />
+    <!-- The models and their sheets, inside the app: no import by Godot, and the same in the tests and the export. -->
+    <EmbeddedResource Include="$(CIMCITY_ART)/*.glb;$(CIMCITY_ART)/*.png;$(CIMCITY_ART)/models.json" LogicalName="art/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

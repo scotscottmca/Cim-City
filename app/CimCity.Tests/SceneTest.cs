@@ -250,7 +250,7 @@ public class SceneTest
         AssertThat(worst).IsLess(.04f);
     }
 
-    // Kenney's grass is the same green in 3D as in 2D and in either renderer, give or take: not washed out by the light.
+    // The grass is the same green in 3D as in 2D and in either renderer, give or take: not washed out by the light.
     [TestCase("TwoD")]
     [TestCase("ThreeD")]
     public async Task TheGrassIsAsGreenAsItsPaint(string choice)
@@ -259,8 +259,26 @@ public class SceneTest
         var (_, city) = await OpenCity();
         city.Look(new Vector2(-1000, -1000), 10);
         await _runner!.AwaitMillis(300);
-        var (seen, paint) = (city.Texture.GetImage().GetPixel(3, 3), new Color("#5FA047"));
+        var (seen, paint) = (city.Texture.GetImage().GetPixel(3, 3), new Color(Art.Models[Art.Of("grass")].Paint?["grass"] ?? Biggest("grass")));
         AssertThat(Math.Max(Math.Max(Math.Abs(seen.R - paint.R), Math.Abs(seen.G - paint.G)), Math.Abs(seen.B - paint.B))).IsLess(.06f);
+    }
+
+    // The biggest colour of a model that wears a picture, from its record.
+    static string Biggest(string model) => System.Text.Json.JsonDocument.Parse(Art.File("models.json")).RootElement.EnumerateArray()
+        .First(m => m.GetProperty("name").GetString() == model).GetProperty("colours")[0].GetProperty("hex").GetString()!;
+
+    // Leaves are pictures on flat squares: what isn't leaf has to be see-through, from both sides. Kenney's trees have none.
+    [TestCase]
+    public async Task LeavesAreCutOut()
+    {
+        Main.Settings.Save(Choice.ThreeD);
+        var (_, city) = await OpenCity();
+        foreach (var n in Enumerable.Range(0, Art.Models.Count))
+        {
+            var paint = (BaseMaterial3D)city.MeshOf(n).SurfaceGetMaterial(0);
+            AssertThat(paint.Transparency == BaseMaterial3D.TransparencyEnum.AlphaScissor).IsEqual(Art.Models[n].Cut);
+            if (Art.Models[n].Cut) AssertThat(paint.CullMode == BaseMaterial3D.CullModeEnum.Disabled).IsTrue();
+        }
     }
 
     [TestCase]

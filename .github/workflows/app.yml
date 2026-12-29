@@ -2,8 +2,15 @@ name: App
 
 # The rewrite (app/): GdUnit4Net's tests, then the export, then the exported app checked from outside (docs/test-plan.md).
 # desktop.yml calls this and puts the result into the required check desktop-windows.
+# A private repository can call it too, to build the app with models that may not be public (app/README.md): then it runs there,
+# with the code from here and the art from there, and what it uploads stays there.
 on:
   workflow_call:
+    inputs:
+      code:
+        description: The branch of this repository to build, when another one calls this
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -15,11 +22,21 @@ jobs:
     timeout-minutes: 30
     env:
       GODOT: '4.8-stable'
+      # art/ of the calling repository, or nothing: the app's own
+      CIMCITY_ART: ${{ inputs.code && format('{0}/licensed/art', github.workspace) || '' }}
     defaults:
       run:
         shell: pwsh
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          repository: ${{ inputs.code && 'scotscottmca/Cim-City' || github.repository }}
+          ref: ${{ inputs.code }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        if: inputs.code
+        with:
+          path: licensed
+          persist-credentials: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6
         with:
           dotnet-version: |
@@ -112,6 +129,7 @@ jobs:
   windows-11:
     name: app-windows-11
     needs: windows
+    if: ${{ !inputs.code }}   # the same export, and a private repository pays for its runs
     runs-on: windows-11-arm
     timeout-minutes: 15
     defaults:
