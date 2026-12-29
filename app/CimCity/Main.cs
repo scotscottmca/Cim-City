@@ -221,7 +221,7 @@ public partial class Main : Control
             if (problem != null) { _inside.Say(Whole(problem)); _log.Write($"{_homes[b].place.Town.Path}:{b.Class}, inside: {Text(problem)} ({problem.Reason})"); }
             else if (residents!.Count == 0) _inside.Say("Nobody lives here any more: the class has no instances now.");
             else if (!House.Fits(residents.Count)) _inside.Say($"The class has more than {House.Most} instances now, so it's moving to a bigger building. There's no way into those yet.");
-            else _inside.Furnish(Art.Models[Art.Building(b.Class, _city.BandOf(b))].Name, residents);
+            else _inside.Furnish(Art.Models[Art.Building(b.Class, _city.BandOf(b))].Name, residents, $"{Named(b.Class)}\n{Count(residents.Count, "instance", "instances")}");
         }
         catch (OperationCanceledException) { }   // the window has closed
         catch (Exception e)

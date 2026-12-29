@@ -494,9 +494,11 @@ public class SceneTest
     public async Task ASmallerHouseHasFewerRooms(int residents)
     {
         Main.Settings.Save(Choice.ThreeD);
-        var (_, city, _, at) = await OpenAtTheDisks(WithDisks(residents, () => Disks[..residents]));
+        // For the one with three, the last count said something else.
+        var (_, city, _, at) = await OpenAtTheDisks(WithDisks(residents == 3 ? 4 : residents, () => Disks[..residents]));
         Click(city, at);
-        await WaitInside(residents);
+        var inside = await WaitInside(residents);
+        AssertThat(inside.GetNode<Label>("%Class").Text).EndsWith(residents == 1 ? "\n1 instance" : $"\n{residents} instances");
         ShotOfAll($"house-of-{residents}");
     }
 

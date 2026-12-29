@@ -81,9 +81,10 @@ public partial class Inside : VBoxContainer
         _picture.Visible = text == "";
     }
 
-    // model is the building on the map.
-    internal void Furnish(string model, IReadOnlyList<Resident> residents)
+    // model is the building on the map. named is said again, because the count can be older than what was read just now.
+    internal void Furnish(string model, IReadOnlyList<Resident> residents, string named)
     {
+        _class.Text = named;
         (_house, _residents) = (new House(_name, model, residents), residents);
         var grass = Art.Of("grass");
         var (size, scale) = (Art.Models[grass].Size, 80f);
