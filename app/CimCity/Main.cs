@@ -120,6 +120,8 @@ public partial class Main : Control
             _city.Build(city, _threeD, Drawing.IsSoftware(RenderingServer.GetVideoAdapterName()));
             var biggest = city.Settlements.MaxBy(s => s.Town.Classes.Count)!;
             _city.Look(new Vector2(biggest.Centre.X, biggest.Centre.Y), 50);
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            if (_stop.IsCancellationRequested) return false;
             _log.Write($"city drawn in {(_threeD ? "3D" : "2D")} in {time.Elapsed.TotalSeconds:F1} s: {_city.Pieces:N0} models");
             return true;
         }

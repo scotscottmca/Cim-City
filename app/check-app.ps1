@@ -125,11 +125,17 @@ try {
     $h = $p.MainWindowHandle
     [void][Wn]::SetWindowPos($h, [IntPtr]-1, 0, 0, 0, 0, 0x13); Start-Sleep 1
     $r = New-Object Wn+Rc; [void][Wn]::GetClientRect($h, [ref]$r); $o = New-Object Wn+Rc; [void][Wn]::ClientToScreen($h, [ref]$o)
-    $b = New-Object Drawing.Bitmap $r.R, $r.B; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($o.L, $o.T, 0, 0, $b.Size); $g.Dispose()
+    # A software adapter can take seconds over the first picture of the city, so look again until its grass shows.
+    $looked = [Diagnostics.Stopwatch]::StartNew()
+    do {
+      if ($looked.Elapsed.TotalSeconds -gt 1) { Start-Sleep 1 }
+      $b = New-Object Drawing.Bitmap $r.R, $r.B; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($o.L, $o.T, 0, 0, $b.Size); $g.Dispose()
+      $colours = [Collections.Generic.HashSet[int]]::new(); $green = 0; $all = 0
+      for ($y = 0; $y -lt $b.Height; $y += 4) { for ($x = 0; $x -lt $b.Width; $x += 4) { $c = $b.GetPixel($x, $y); [void]$colours.Add($c.ToArgb()); $all++; if ($c.G - $c.R -gt 25 -and $c.G - $c.B -gt 25) { $green++ } } }
+      $b.Save("$Out\app.png"); $b.Dispose()
+    } until ($green -gt $all * .1 -or $looked.Elapsed.TotalSeconds -gt 30)
     [void][Wn]::SetWindowPos($h, [IntPtr]-2, 0, 0, 0, 0, 0x13)
-    $colours = [Collections.Generic.HashSet[int]]::new()
-    for ($y = 0; $y -lt $b.Height; $y += 2) { for ($x = 0; $x -lt $b.Width; $x += 2) { [void]$colours.Add($b.GetPixel($x, $y).ToArgb()) } }
-    $b.Save("$Out\app.png"); $b.Dispose()
+    Check 'the city can be seen' ($green -gt $all * .1) "$([int](100 * $green / $all))% of the window is grass or roofs, $([int]$looked.Elapsed.TotalSeconds) s after the log said so"
     Check 'the window isn''t blank' ($colours.Count -gt 20) "$($colours.Count) colours sampled, $($r.R)x$($r.B)"
 
     # "Nothing installed first": every library comes with the app or with Windows (its Defender looks into every .NET
