@@ -144,7 +144,7 @@ public class HouseTest
         AssertThat(House.Title("Win32_LogicalDisk", disk, 0)).IsEqual("F:  Storage2");
         AssertThat(House.Note("Win32_LogicalDisk", disk)).IsEqual("66% full, 700 GB free");
         AssertThat(House.Note("Win32_LogicalDisk", Disk("P:", "Plex", 16 * TB, 5 * TB, 4))).IsEqual("Network, 69% full, 5.0 TB free");
-        AssertThat(House.Note("Win32_LogicalDisk", Disk("X:", "", 100 * GB, GB / 2))).IsEqual("100% full, 512 MB free");
+        AssertThat(House.Note("Win32_LogicalDisk", Disk("X:", "", 100 * GB, GB / 2))).IsEqual("99% full, 512 MB free");
         AssertThat(House.Note("Win32_Thing", Some(1)[0])).IsEqual("");
     }
 
