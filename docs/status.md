@@ -11,6 +11,8 @@ description: "Where CimCity stands as of December 28, 2026: what's shipped, what
 ## Shipped
 
 December 28:
+- **The repository is public** (#106), so its CI runs are free. The full history, issues, pull requests, CI logs and stored test results were checked first: no secrets, and nothing personal beyond the commit authors' email addresses and two test machines' names. Secret scanning, push protection and private vulnerability reporting are on, and an outside contributor's CI run needs approval.
+- **The v0.9.0 release is deleted.** Its tag stays. Until the next release, today's app comes from the zips of a Desktop run.
 - **The rewrite chooses 3D or 2D by itself** (#81, still open): it starts in the 3D renderer, and on a software adapter it starts itself again once in the 2D one. Settings can override that, and keeps the choice in `%APPDATA%\CimCity\settings.json`. It only chooses the renderer for now: there is no city to draw until #83.
 - **Test B passes, so the city layout can start** (#79, closed). On a Hyper-V virtual machine with no GPU, over Remote Desktop, the 2D city runs at 30 frames per second on 9.2% CPU, against a target of 10% and a ceiling of 20%. That needs buildings drawn once and kept, and half resolution. Forced 3D works there too, at 60.5% CPU. The registry keys (#110) are what's left of test E. Results are in `docs/intent/engine-choice.md`.
 - **The rewrite reads every namespace** (#82): `root` and everything under it, 101 namespaces in about 10 seconds on the development machine as a standard user. The 13 that user can't open are fenced off, any other failure is roadworks with its reason, and hovering shows the reason in full. Opening a class reads it and marks it the same way. Windows Installer classes are never read. It's still a list: the fences and cones are drawn with the city. CI compares every namespace with PowerShell's own walk, as a new standard user.
@@ -34,7 +36,7 @@ December 16:
 - **Drift report** (`2026-12-16_DRIFT_REPORT.md`): 45 findings comparing the code with the intent. Every finding is settled. Some were settled by amending the intent: the Services desk is allowed behind its safeguards, the browser viewer stays until the rewrite can do everything it does, the renderer is chosen from the graphics adapter the app actually gets, and the app writes only to `%LOCALAPPDATA%\CimCity`. Four were accepted as they are. The rest go to the rewrite.
 - **Where the code stands** (`docs/intent/STATUS.md`): each of the 66 statements rated done (18), partial (21), missing (12) or contradicted (15), with file references, the code no statement covers, and the five decisions the owner needs to make.
 - **Rewrite issues #78 to #97:** one issue per gap, drafted in `docs/intent/TICKETS-DRAFT.md`.
-- **Version 0.9.0** (#78): today's app is relabelled pre-1.0, because the engine rewrite will be v1 (statement 60). The csproj says `0.9.0`, `v0.9.0` is released from the same commit as the old `v1.0.0`, and the `v1.0.0` tag and release are deleted.
+- **Version 0.9.0** (#78): today's app is relabelled pre-1.0, because the engine rewrite will be v1 (statement 60). The csproj says `0.9.0`, `v0.9.0` tags the same commit as the old `v1.0.0`, and the `v1.0.0` tag and release are deleted.
 - **The rewrite:** the owner decided to rebuild CimCity on a C# game engine, with 3D on a hardware graphics adapter and 2D without one. Today's app gets fixes only, and the drift report is the rewrite's checklist. `docs/intent/engine-choice.md` recommends Godot 4 with C#, with MonoGame as the runner-up, pending a smoke test on Windows.
 
 November 27 to 30:
@@ -117,7 +119,6 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 | #95 | P3 | v1 | Rewrite: carry over what's kept | Can start. |
 | #96 | P3 | v1 | Rewrite: Kenney art for the beta | Runs through the whole beta. |
 | #104 | P3 | v1 | Rewrite: CIM City's own models, scripted in Blender | Waits on #103; gates version 1. |
-| #106 | P3 | v1 | Go public with v1: check the history first | All of it, before version 1 ships. |
 | #97 | P4 | v1 | Retire the browser viewer, export script and site | Blocked until the rewrite catches up. |
 | #105 | P3 | v1.5 | Rewrite: ConfigMgr city | After version 1. |
 | #11 | P4 | v1.5 | ConfigMgr: review of the neighborhood grouping by a product expert | Needs an expert. |
@@ -129,4 +130,4 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 | #101 | P4 |  | Device testing: run rounds unattended when device testing starts again | Parked until device testing starts again. |
 | #102 | P4 |  | Usage ping: consider a hosted analytics service | An idea for later. |
 
-30 open. Closed since the move: #79 (engine smoke test), #82 (every namespace), #80 (the app skeleton), #100 (the real app tested in CI), #109 (renderer caches) and #113 (the flaky check and the site deploy), #98 and #99 (the desktop app tested in CI, with real input), #5, #13, #14, #16, #19, #24, #50, #51 and #53 (built, or carried into the rewrite by #92, #95, #101 and #105), #78 (relabel as 0.9.0), #55, #61, #10, #7, #74, #75, #58, #62, #64 and #8 (replaced by rewrite issues #86, #88, #90, #92 and #96), #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).
+29 open. Closed since the move: #106 (going public), #79 (engine smoke test), #82 (every namespace), #80 (the app skeleton), #100 (the real app tested in CI), #109 (renderer caches) and #113 (the flaky check and the site deploy), #98 and #99 (the desktop app tested in CI, with real input), #5, #13, #14, #16, #19, #24, #50, #51 and #53 (built, or carried into the rewrite by #92, #95, #101 and #105), #78 (relabel as 0.9.0), #55, #61, #10, #7, #74, #75, #58, #62, #64 and #8 (replaced by rewrite issues #86, #88, #90, #92 and #96), #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).

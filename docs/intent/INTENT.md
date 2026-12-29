@@ -9,7 +9,7 @@ Where this file and the code disagree, the disagreement is the finding. Don't qu
 1. CIM City is a live, explorable model of the Windows CIM/WMI repository on the device it runs on. It looks and plays like a city-building game in the style of SimCity.
 2. It exists because WMI Explorer is widely used but unmaintained and no fun to use. CIM City should do its job and be enjoyable while doing it.
 3. It is roughly 70% explorer and 30% tool. When understanding and exploring the device conflicts with getting a task done fast, exploring wins, except for the "go direct" route in statement 34.
-4. It is a free, open-source community tool. The repository goes public with the version 1 release, once its history has been checked for secrets and machine names.
+4. It is a free, open-source community tool. The repository has been public since 28 December 2026, after a check of its history for secrets and machine names.
 
 ## Who it's for
 
