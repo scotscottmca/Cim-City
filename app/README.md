@@ -23,7 +23,7 @@ It writes `%LOCALAPPDATA%\CimCity\app.log`, which holds the last launch only, an
 
 The app always starts in Godot's 3D renderer (Forward+) and looks at the graphics adapter it got. With a graphics card it stays there. With a software adapter, such as Microsoft Basic Render Driver, or none, it starts itself again once in the 2D renderer (Compatibility), because Godot can only change renderer at start. The line at the bottom of the window says which it is and why.
 
-**Settings** offers Automatic, 3D and 2D, and restarts the app when you change it. 3D without a graphics card works, but it's slow.
+**Settings** offers Automatic, 3D and 2D, and restarts the app when you change it. 3D without a graphics card works, but it's slow. On a Windows on Arm machine without one it crashes once the city is drawn (exit code `0xC0000409`, seen on GitHub's runner, where the x64 app is emulated). To get out of that, delete `%APPDATA%\CimCity\settings.json`.
 
 ## The layout
 
