@@ -79,6 +79,10 @@ jobs:
 
       - name: Export
         if: ${{ !cancelled() }}
+        env:
+          # .NET's build helpers wait 15 minutes for more work, with this step's output still open, and the step waits for them.
+          MSBUILDDISABLENODEREUSE: 1
+          UseSharedCompilation: false
         run: |
           & $env:GODOT_CONSOLE --headless --path app/CimCity --import
           $out = Join-Path $PWD 'build/CimCity/CimCity.exe'
