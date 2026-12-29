@@ -56,7 +56,6 @@ public partial class CityView : TextureRect
     // half draws a quarter of the pixels, for when the processor has to draw.
     internal void Build(CityMap map, bool threeD, bool half)
     {
-        if (map.Roads.Count >= 0) return;
         _sharp = GetWindow().ContentScaleFactor / (half ? 2 : 1);
         if (threeD) SetUp3D(); else SetUp2D();
 
@@ -106,7 +105,7 @@ public partial class CityView : TextureRect
         _changed.Add(BlockAt(b.At.X, b.At.Y));
     }
 
-    internal int BandOf(Building b) => _bands.GetValueOrDefault(b);
+    internal int BandOf(Building b) => _bands[b];
 
     // Not for every building that changes: counting goes on for minutes.
     public override void _Process(double delta)

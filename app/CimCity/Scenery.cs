@@ -18,12 +18,19 @@ static class Scenery
     }
 
     // The front faces the street. Town blocks stand on pavement, houses on grass.
-    public static Piece House(Building b, int band) => new(Art.Building(b.Class, band), 0, 0, 0);
+    public static Piece House(Building b, int band) => new(Art.Building(b.Class, band), System.Array.IndexOf(Cell.Ways, b.Front - b.At), b.At.X, b.At.Y);
     public static Piece? Ground(Building b, int band) => band < 4 ? null : new Piece(Pavement, 0, b.At.X, b.At.Y);
 
     // A few trees and a bush, a corner of the plot each, and always the same ones in the same park.
     public static IEnumerable<Piece> Park(Cell c)
     {
-        yield break;
+        var dice = new Dice(Dice.Seed(2, c.ToString()));
+        var free = dice.Next(4);
+        for (var n = 0; n < 4; n++)
+        {
+            if (n == free) continue;
+            float x = (n % 2 == 0 ? -.24f : .24f) + (float)(dice.Share() - .5) * .08f, y = (n < 2 ? -.24f : .24f) + (float)(dice.Share() - .5) * .08f;
+            yield return new Piece(n == (free + 1) % 4 ? Bush : Trees[dice.Next(3)], dice.Next(4), c.X + x, c.Y + y);
+        }
     }
 }

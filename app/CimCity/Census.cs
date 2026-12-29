@@ -18,10 +18,11 @@ sealed class Census(Reader reader, IReadOnlyList<(string ns, Building building)>
     // Slow to read, or with side effects: today's app leaves out the same ones (Skip in desktop/CimCity.Desktop/Program.cs).
     static readonly Regex Skipped = new(@"^(Win32_Product|CIM_DataFile|CIM_Directory|Win32_Directory|CIM_LogicalFile|Win32_ShortcutFile|Win32_CodecFile|"
         + @"Win32_NTLogEvent|Win32_ReliabilityRecords|Win32_Perf.*|SMS_StatusMessage|SMS_StatMsg.*|SMS_StatInsStr|SMS_StatAttr|__.*)$", RegexOptions.IgnoreCase);
-    public static bool Skips(string name) => false;
+    public static bool Skips(string name) => Skipped.IsMatch(name);
 
     // How long to rest after a read that took this long, on this many processors.
-    public static TimeSpan Rest(TimeSpan took, int processors) => TimeSpan.Zero;
+    public static TimeSpan Rest(TimeSpan took, int processors) =>
+        TimeSpan.FromMilliseconds(Math.Clamp(took.TotalMilliseconds * Math.Max(1 / (Share * processors) - 1, 0), 20, 10000));
 
     // Set by the window: where the user looks, and whether it's minimised, when nobody sees a building change.
     public (float x, float y) Middle { get => _middle; set { lock (_lock) _middle = value; } }
@@ -32,7 +33,19 @@ sealed class Census(Reader reader, IReadOnlyList<(string ns, Building building)>
     // Calls found for every class, on the thread it's started from.
     public async Task Run(Action<Building, Tally> found, CancellationToken stop)
     {
-        await Task.FromResult((reader, all));
+        var left = new List<(string ns, Building building)>();
+        foreach (var c in all) if (Skips(c.building.Class)) found(c.building, default); else left.Add(c);
+        while (left.Count > 0)
+        {
+            while (Paused) await Task.Delay(500, stop);
+            var (ns, building) = Take(left);
+            var time = Stopwatch.StartNew();
+            var (count, problem) = await Region.Get(t => reader.Count(ns, building.Class, Art.Top, t), Limit, stop);
+            stop.ThrowIfCancellationRequested();
+            var rest = Rest(time.Elapsed, Environment.ProcessorCount);
+            found(building, new Tally(count, problem));
+            await Task.Delay(rest, stop);
+        }
     }
 
     (string ns, Building building) Take(List<(string ns, Building building)> left)

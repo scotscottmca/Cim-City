@@ -32,17 +32,17 @@ static class Art
     // The eight size bands (statement 13), by number of instances.
     static readonly int[] From = [0, 1, 2, 5, 20, 100, 500, 2000];
     public const int Top = 2000;   // counting further changes nothing
-    public static int Band(int instances) => -1;
+    public static int Band(int instances) => Array.FindLastIndex(From, n => instances >= n);
 
     // A band's models. A class keeps its own of them in every band: its name chooses.
     static readonly int[][] Buildings = Enumerable.Range(0, From.Length).Select(b => Enumerable.Range(0, Models.Count).Where(n => Models[n].Band == b).ToArray()).ToArray();
-    public static int Building(string name, int band) => 0;
+    public static int Building(string name, int band) => Buildings[band][Dice.Seed(1, name) % (ulong)Buildings[band].Length];
 
     // The road piece that opens exactly these ways (bit 0 north, then east, south and west), and its quarter turns clockwise.
     static readonly (int model, int turn)[] Roads = Enumerable.Range(0, 16).Select(ways =>
         (from n in Enumerable.Range(0, Models.Count) where Models[n].Joins != null from turn in Enumerable.Range(0, 4) where Opens(n, turn) == ways select (n, turn))
             .DefaultIfEmpty((Index["road-end"], 0)).First()).ToArray();
-    public static (int model, int turn) Road(int ways) => (0, 0);
+    public static (int model, int turn) Road(int ways) => Roads[ways];
 
-    public static int Opens(int model, int turn) => 0;
+    public static int Opens(int model, int turn) => Models[model].Joins!.Sum(c => 1 << ("NESW".IndexOf(c) + turn) % 4);
 }

@@ -1,5 +1,5 @@
 # Runs the exported app from outside, with no test code in it (docs/test-plan.md): from a read-only copy of its folder it
-# asks for no elevation, draws in 3D or 2D as the graphics adapter or the settings say, shows a window, lists every namespace or fences it off, isn't blank, uses nothing installed on the
+# asks for no elevation, draws in 3D or 2D as the graphics adapter or the settings say, shows a window, draws the city, lists every namespace or fences it off, isn't blank, uses nothing installed on the
 # machine, closes when asked with exit code 0, leaves no process, and writes only where statement 54 allows.
 #   pwsh app/check-app.ps1 -Exe <CimCity.exe> [-Out <dir>] [-View 3d|2d] [-AsNewUser]
 # -View puts that choice in settings.json first, as the app's Settings do, and removes the file again. Without -AsNewUser it
@@ -94,7 +94,7 @@ try {
   # The app may start itself again to change renderer, so every copy is followed, with its handle open: only that tells the
   # exit code later. The one that says how it draws is the app.
   $log = ''; $shownAfter = $null
-  while ((Get-Date) -lt $end -and $log -notmatch 'city laid out in|be laid out:|read failed') {
+  while ((Get-Date) -lt $end -and $log -notmatch 'city drawn in|be drawn:|be laid out:|read failed') {
     foreach ($q in Mine) { if (-not $seen[$q.Id]) { try { $null = $q.Handle; $seen[$q.Id] = $q } catch { } } }
     $live = @($seen.Values | Where-Object { -not $_.HasExited } | Sort-Object StartTime)
     if ($live) { $p = $live[-1] } elseif (-not (Mine)) { break }
@@ -115,6 +115,7 @@ try {
   $ended = @($seen.Values | Where-Object { $_.Id -ne $p.Id })
   Check 'it draws as the adapter or the settings say' ($drawn.view -eq $wantView -and $drawn.method -eq $wantMethod -and $drawn.why -eq $(if ($View) { 'chosen in Settings' } else { 'automatic' }) -and
     $ended.Count -eq [int]($wantView -eq '2D') -and -not ($ended | Where-Object { -not $_.HasExited -or $_.ExitCode })) "$($drawn.view ?? 'nothing') ($($drawn.why)), $($drawn.method) on $($drawn.driver), $($drawn.adapter); $($ended.Count) restarts, exit codes $(($ended | Where-Object HasExited | ForEach-Object { '0x{0:X8}' -f $_.ExitCode }) -join ', ')"
+  Check 'it draws its city that way' ($log -match 'city drawn in (2D|3D) in \S+ s: ([\d,. ]+) models' -and $Matches[1] -eq $wantView -and [int]($Matches[2] -replace '\D') -gt 1000) $(if ($log -match 'city drawn in.*|the city couldn.*') { $Matches[0].Trim() } else { 'no word of it' })
   $listed = @{}
   foreach ($l in $log -split '\r?\n') {
     if ($l -match '^\S+ \S+ (root.*?): (?:(\d+) classes listed$|(Fenced off)|(Roadworks))') { $listed[$Matches[1]] = if ($Matches[2]) { $Matches[2] } elseif ($Matches[3]) { 'denied' } else { 'error' } }

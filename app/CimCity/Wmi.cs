@@ -60,7 +60,11 @@ static class Wmi
             if (IsInstaller(c) || c.CimClassQualifiers["Abstract"] != null || c.CimClassQualifiers["Association"] != null) return null;
         options.KeysOnly = true;
         options.Flags = CimOperationFlags.PolymorphismShallow;
-        return 0;
+        var n = 0;
+        foreach (var i in session.EnumerateInstances(ns, name, options))
+            using (i) if (++n >= most) break;
+        stop.ThrowIfCancellationRequested();
+        return n;
     }
 
     // Windows Installer's provider checks every installed product when any of its classes is read, and may repair them.
