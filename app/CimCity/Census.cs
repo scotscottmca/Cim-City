@@ -34,7 +34,7 @@ sealed class Census(Reader reader, IReadOnlyList<(string ns, Building building)>
     readonly object _lock = new();
     (float x, float y) _middle;
 
-    // What's worth counting again: not what's closed to this user, or never counted.
+    // What could be counted, which is all that's counted again: Windows logs every read that fails.
     readonly List<(string ns, Building building, long last)> _again = [];
 
     // Calls found for every class, on the thread it's started from.
@@ -77,7 +77,7 @@ sealed class Census(Reader reader, IReadOnlyList<(string ns, Building building)>
         return best;
     }
 
-    // Counts one class, and rests. Whether it's worth counting again.
+    // Counts one class, and rests. Whether it could be counted.
     async Task<bool> Count(string ns, Building building, Action<Building, Tally> found, CancellationToken stop)
     {
         var time = Stopwatch.StartNew();
@@ -86,7 +86,7 @@ sealed class Census(Reader reader, IReadOnlyList<(string ns, Building building)>
         var rest = Rest(time.Elapsed, Environment.ProcessorCount);
         found(building, new Tally(count, problem));
         await Task.Delay(rest, stop);
-        return count != null || problem?.Mark == Mark.Roadworks;
+        return count != null;
     }
 
     (string ns, Building building) Take(List<(string ns, Building building)> left)

@@ -48,10 +48,10 @@ public class CensusTest
         var census = new Census(Counting((_, name, _, _) =>
         {
             lock (asked) asked.Add(name);
-            return name switch { "Denied" => throw new UnauthorizedAccessException("no"), "Abstract" => null, "Failed" => throw new InvalidOperationException("no"), _ => Interlocked.Increment(ref n) };
-        }), [At("Denied", 0), At("Abstract", 1), At("Failed", 2), At("Near", 3), At("Far", 900)]) { Fresh = TimeSpan.FromMilliseconds(50) };
+            return name switch { "Denied" => throw new UnauthorizedAccessException("no"), "Abstract" => null, "Failed" => throw new InvalidOperationException("no"), "Later" when asked.Count(a => a == "Later") > 1 => throw new InvalidOperationException("no"), _ => Interlocked.Increment(ref n) };
+        }), [At("Denied", 0), At("Abstract", 1), At("Failed", 2), At("Later", 4), At("Near", 3), At("Far", 900)]) { Fresh = TimeSpan.FromMilliseconds(50) };
         await census.Run((_, _) => { }, stop.Token);
-        AssertThat(asked.Count).IsEqual(5);
+        AssertThat(asked.Count).IsEqual(6);
         var tallies = new List<(string name, Tally tally)>();
         try
         {
@@ -59,8 +59,9 @@ public class CensusTest
         }
         catch (OperationCanceledException) { }
         var names = tallies.Select(t => t.name).ToList();
-        AssertThat(string.Join(" ", names.Distinct().Order())).IsEqual("Failed Far Near");   // what's closed to this user stays closed
+        AssertThat(string.Join(" ", names.Distinct().Order())).IsEqual("Far Later Near");   // Windows logs every failed read, so what never could be read isn't tried again
         AssertThat(names.Count(x => x == "Far")).IsEqual(3);
+        AssertThat(names.Count(x => x == "Later")).IsGreater(1);   // one that could is, although it failed
         AssertThat(tallies.Where(t => t.name == "Far").Select(t => t.tally.Count!.Value).Distinct().Count()).IsEqual(3);
     }
 

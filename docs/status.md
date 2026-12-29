@@ -11,8 +11,9 @@ description: "Where CimCity stands as of December 29, 2026: what's shipped, what
 ## Shipped
 
 December 29:
+- **Friendly names, fences, roadworks and crews in the rewrite** (#84, still open for associations): every class shows a friendly name with the raw one underneath, in the list and on the signs. What the user isn't allowed to read has a fence round it on the map, and what fails for another reason has barriers, lights and cones, with the full reason under the pointer. The app keeps counting while it's open, and when a class changes size a truck drives over, closes half the road while the building changes, and drives back. On the development machine the app takes about 1% of an 8-core processor and 750 MB with the city in view, and WMI's providers took 0.7% on average during the first count.
 - **The rewrite draws the city** (#84, still open): roads, ground, parks and a building for every class, in 3D or as a 2D map from above, with the same layout and controls. Each class is counted slowly in the background, and its building gets one of eight sizes from its number of instances. Pointing at a building shows its class, namespace, district and count, and choosing a row in the list goes there. On the development machine, 8,491 classes take about 8 minutes to count, with WMI's providers at 0.9% of an 8-core processor on average and 11% for a few seconds. On CI's software adapter, a moving 2D view takes 34 to 63 ms a frame, short of 30 frames a second, on a shared 4-core runner. Forced 3D takes about 265 ms there. It uses Godot's Compatibility renderer without a graphics card, because Forward+ took 577 ms and crashed on Windows on Arm.
-- **Every Kenney model in the rewrite is recorded** (#103): 27 so far, from three kits, in `docs/kenney-models.md`, with its file, size, fit, materials, colours and a picture. A test fails if the app has a model with no complete record. CIM City's own models (#104) are designed from it.
+- **Every Kenney model in the rewrite is recorded** (#103): 32 so far, from four kits, in `docs/kenney-models.md`, with its file, size, fit, materials, colours and a picture. A test fails if the app has a model with no complete record. CIM City's own models (#104) are designed from it.
 - **The rewrite lays the device out as a region** (#83): every namespace is a city, town or village by its class count, with districts by subject, streets that grow out from a centre, and roads that reach every building. The development machine's 101 namespaces and 8,491 classes take under a second. The same device gives the same city on every launch, and another device gives a different one, from a hash of Windows' machine ID. The layout is plain C#.
 
 December 28:
@@ -94,12 +95,13 @@ The machine this is developed on is a ConfigMgr site server with the client inst
 
 The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`, statement 42). Today's app gets fixes only. New features go into the rewrite, using the drift report as its checklist.
 
-1. **Finish the buildings (#84):** friendly names above the raw ones, crews when a class changes size, fences and roadworks for what can't be read, and a decision on associations, which the app doesn't count although statement 12 gives every building its size from its count.
+1. **Decide on associations (#84):** the app doesn't count them, because reading one can take minutes, although statement 12 gives every building its size from its count. It's all that's left of the issue.
 2. **Then the rest of the first milestone, "Explore the city":** interiors and queries (#85) and search with the taxi tour (#86).
 3. **Check the city without a GPU (#81):** over Remote Desktop on a server with none, and in a Session Host session.
 4. **On today's app:** decide on the browser opening after a script navigation (#111). Fixes only.
 
 **Waiting on the owner:**
+- **#84:** whether associations may stay uncounted.
 - **#6:** the signing choice and its secrets.
 
 ## Open issues
@@ -107,7 +109,7 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 | # | Priority | Milestone | Issue | Left |
 |---|---|---|---|---|
 | #81 | P1 | Explore the city | Rewrite: choose 3D or 2D from the graphics adapter | The choice and its setting are built. The city is drawn both ways. Left: check it over Remote Desktop with no GPU and in a Remote Desktop Session Host session. |
-| #84 | P2 | Explore the city | Rewrite: buildings, size and names | Drawn, with eight sizes from the counts. Left: friendly names, crews on a size change, fences and roadworks on the map, and associations. |
+| #84 | P2 | Explore the city | Rewrite: buildings, size and names | Built, but for associations, which are never counted and keep the smallest size. |
 | #85 | P2 | Explore the city | Rewrite: building interiors and read-only queries | Can start. |
 | #86 | P2 | Explore the city | Rewrite: search, go direct, and the taxi tour | Can start. |
 | #110 | P3 | Explore the city | Rewrite: Godot's controller support adds DirectInput registry keys | Find a switch, or a change to statement 54. |
