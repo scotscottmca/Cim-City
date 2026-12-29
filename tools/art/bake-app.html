@@ -64,8 +64,8 @@ window.BAKE = async models => {
     const size = box.getSize(new THREE.Vector3()).toArray(), scale = m.width / Math.max(size[0], size[2]);
     // Several parts: each one's share of the whole surface.
     const surface = q => { const g = q.geometry, p = g.attributes.position, ix = g.index, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(); let s = 0; for (let t = 0; t < (ix ? ix.count : p.count); t += 3) { const i = k => ix ? ix.getX(t + k) : t + k; a.fromBufferAttribute(p, i(0)); b.fromBufferAttribute(p, i(1)).sub(a); c.fromBufferAttribute(p, i(2)).sub(a); s += b.cross(c).length(); } return s; };
-    const whole = seen.reduce((s, [q]) => s + surface(q), 0), all = seen.flatMap(([q, cs]) => cs.map(c => ({ hex: c.hex, share: Math.round(c.share * surface(q) / whole) }))).filter(c => c.share).sort((a, b) => b.share - a.share);
-    const facts = { size: size.map(v => +v.toFixed(3)), low: +box.min.y.toFixed(3), scale: +scale.toFixed(4), triangles, materials: names, colours: all, cell: n * 4 };
+    const whole = seen.reduce((s, [q]) => s + surface(q), 0), all = seen.flatMap(([q, cs]) => cs.map(c => ({ hex: c.hex, share: Math.round(c.share * surface(q) / whole) }))).reduce((l, c) => { const same = l.find(o => o.hex === c.hex); if (same) same.share += c.share; else l.push(c); return l; }, []).filter(c => c.share).sort((a, b) => b.share - a.share);
+    const facts = { size: size.map(v => +v.toFixed(3)), low: +box.min.y.toFixed(3), scale: +scale.toFixed(4), triangles, materials: [...new Set(names)], colours: all, cell: n * 4 };
     const stand = () => { const g = group.clone(), h = new THREE.Group(); g.scale.setScalar(scale); g.position.y = -box.min.y * scale; h.add(g); return h; };
     const made = turn => scene(stand(), turn);
     for (let w = 0; w < 4; w++) {   // facing north, as in the file, then east, south and west
@@ -73,7 +73,7 @@ window.BAKE = async models => {
       top.getContext('2d').drawImage(shot(made(turn), above(-.5, .5, -.5, .5), TILE, TILE), x * TILE, y * TILE);
       const s = made(turn); s.traverse(q => { if (q.isMesh) { q.receiveShadow = false; q.material = Object.assign(q.material.clone(), { colorWrite: false, depthWrite: false }); } });
       const g = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.ShadowMaterial({ opacity: 1 })); g.rotation.x = -Math.PI / 2; g.receiveShadow = true; s.add(g);
-      if (m.band !== undefined || /^(tree|bush)/.test(m.name)) shade.getContext('2d').drawImage(shot(s, above(-.5, REACH - .5, .5 - REACH, .5), SHADE * REACH, SHADE * REACH), x * SHADE * REACH, y * SHADE * REACH);
+      if (size[1] * scale > .05) shade.getContext('2d').drawImage(shot(s, above(-.5, REACH - .5, .5 - REACH, .5), SHADE * REACH, SHADE * REACH), x * SHADE * REACH, y * SHADE * REACH);
     }
     const s = made(-Math.PI / 2 - .0001), shown = size.map(v => v * scale);
     out[m.name] = { facts, picture: shot(s, look(shown), 320, 320).toDataURL('image/webp', .92) };

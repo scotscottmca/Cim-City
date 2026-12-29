@@ -20,6 +20,10 @@ sealed class Census(Reader reader, IReadOnlyList<(string ns, Building building)>
         + @"Win32_NTLogEvent|Win32_ReliabilityRecords|Win32_Perf.*|SMS_StatusMessage|SMS_StatMsg.*|SMS_StatInsStr|SMS_StatAttr|__.*)$", RegexOptions.IgnoreCase);
     public static bool Skips(string name) => Skipped.IsMatch(name);
 
+    // How long a class is left alone before it's counted again, and how near the middle of the view it has to be to go first.
+    public TimeSpan Fresh { get; init; } = TimeSpan.FromSeconds(30);
+    const int Near = 12;
+
     // How long to rest after a read that took this long, on this many processors.
     public static TimeSpan Rest(TimeSpan took, int processors) =>
         TimeSpan.FromMilliseconds(Math.Clamp(took.TotalMilliseconds * Math.Max(1 / (Share * processors) - 1, 0), 5, 10000));
@@ -30,6 +34,9 @@ sealed class Census(Reader reader, IReadOnlyList<(string ns, Building building)>
     readonly object _lock = new();
     (float x, float y) _middle;
 
+    // What could be counted, which is all that's counted again: Windows logs every read that fails.
+    readonly List<(string ns, Building building, long last)> _again = [];
+
     // Calls found for every class, on the thread it's started from.
     public async Task Run(Action<Building, Tally> found, CancellationToken stop)
     {
@@ -39,13 +46,47 @@ sealed class Census(Reader reader, IReadOnlyList<(string ns, Building building)>
         {
             while (Paused) await Task.Delay(500, stop);
             var (ns, building) = Take(left);
-            var time = Stopwatch.StartNew();
-            var (count, problem) = await Region.Get(t => reader.Count(ns, building.Class, Art.Top, t), Limit, stop);
-            stop.ThrowIfCancellationRequested();
-            var rest = Rest(time.Elapsed, Environment.ProcessorCount);
-            found(building, new Tally(count, problem));
-            await Task.Delay(rest, stop);
+            if (await Count(ns, building, found, stop)) _again.Add((ns, building, Stopwatch.GetTimestamp()));
         }
+    }
+
+    // After that, goes on counting until it's stopped. Every other time it's the turn of a class that the user is looking at.
+    public async Task Again(Action<Building, Tally> found, CancellationToken stop)
+    {
+        for (var near = true; ; near = !near)
+        {
+            while (Paused) await Task.Delay(500, stop);
+            var n = near && Oldest(true) is var seen and >= 0 ? seen : Oldest(false);
+            if (n < 0) { await Task.Delay(100, stop); continue; }
+            var (ns, building, _) = _again[n];
+            await Count(ns, building, found, stop);
+            _again[n] = (ns, building, Stopwatch.GetTimestamp());
+        }
+    }
+
+    // The one that was counted longest ago, or -1 when that's too recent for all of them.
+    int Oldest(bool near)
+    {
+        var (x, y) = Middle;
+        var (oldest, best) = (Stopwatch.GetTimestamp() - (long)(Fresh.TotalSeconds * Stopwatch.Frequency), -1);
+        for (var n = 0; n < _again.Count; n++)
+        {
+            var at = _again[n].building.At;
+            if (_again[n].last <= oldest && (!near || Math.Abs(at.X - x) <= Near && Math.Abs(at.Y - y) <= Near)) (oldest, best) = (_again[n].last, n);
+        }
+        return best;
+    }
+
+    // Counts one class, and rests. Whether it could be counted.
+    async Task<bool> Count(string ns, Building building, Action<Building, Tally> found, CancellationToken stop)
+    {
+        var time = Stopwatch.StartNew();
+        var (count, problem) = await Region.Get(t => reader.Count(ns, building.Class, Art.Top, t), Limit, stop);
+        stop.ThrowIfCancellationRequested();
+        var rest = Rest(time.Elapsed, Environment.ProcessorCount);
+        found(building, new Tally(count, problem));
+        await Task.Delay(rest, stop);
+        return count != null;
     }
 
     (string ns, Building building) Take(List<(string ns, Building building)> left)

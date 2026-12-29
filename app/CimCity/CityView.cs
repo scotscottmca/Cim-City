@@ -19,6 +19,13 @@ public partial class CityView : TextureRect
     readonly Dictionary<Cell, Building> _plots = [];
     readonly Dictionary<Building, int> _bands = [];
     readonly HashSet<(int, int)> _changed = [];
+    readonly Dictionary<Building, Mark> _marks = [];
+    readonly Dictionary<Cell, Settlement> _closed = [];   // the ground of the namespaces that can't be read
+    // What moves: a MultiMesh for each model in 3D, or one for the sprites (true: for their shadows) in 2D
+    readonly Dictionary<int, MultiMesh> _movers = [];
+    readonly Dictionary<bool, MultiMesh> _sprites = [];
+    bool _shown, _half;
+    double _beat;
     // 3D
     Camera3D? _camera;
     DirectionalLight3D? _light;
@@ -38,7 +45,8 @@ public partial class CityView : TextureRect
     public Vector2 Middle { get; private set; }
     public float Wide { get; private set; } = 60;
     internal int Pieces { get; private set; }
-    internal event Action<Building?>? Pointed;
+    internal int Moving { get; private set; }
+    internal event Action<Building?, Settlement?>? Pointed;
     internal event Action? Moved;
 
     public override void _Ready()
@@ -48,18 +56,26 @@ public partial class CityView : TextureRect
         StretchMode = StretchModeEnum.Scale;
         FocusMode = FocusModeEnum.Click;
         Resized += Fit;
-        MouseExited += () => Pointed?.Invoke(null);
+        MouseExited += () => Pointed?.Invoke(null, null);
     }
 
     // half draws a quarter of the pixels, for when the processor has to draw.
     internal void Build(CityMap map, bool threeD, bool half)
     {
+        _half = half;
         _sharp = GetWindow().ContentScaleFactor / (half ? 2 : 1);
         if (threeD) SetUp3D(); else SetUp2D();
 
         var still = new Dictionary<(int, int), List<Piece>>();
         void Put(Piece p) { var at = BlockAt(p.X, p.Y); if (!still.TryGetValue(at, out var l)) still[at] = l = []; l.Add(p); }
         foreach (var c in map.Roads) Put(Scenery.Road(map, c));
+        foreach (var s in map.Settlements)
+        {
+            if (s.Town.Problem is not { } problem) continue;
+            var ground = s.Districts.SelectMany(d => d.Parks.Concat(d.Buildings.Select(b => b.At))).ToHashSet();
+            foreach (var c in ground) _closed[c] = s;
+            foreach (var p in Scenery.Around(ground, problem.Mark)) Put(p);
+        }
         foreach (var d in map.Settlements.SelectMany(s => s.Districts))
         {
             foreach (var c in d.Parks) foreach (var p in Scenery.Park(c)) Put(p);
@@ -93,10 +109,11 @@ public partial class CityView : TextureRect
     {
         foreach (var n in block.Houses) n.QueueFree();
         block.Houses = [.. Stand(block.Buildings.Select(b => Scenery.Ground(b, _bands[b])).OfType<Piece>(), 1),
-            .. Stand(block.Buildings.Select(b => Scenery.House(b, _bands[b])), 3)];
+            .. Stand(block.Buildings.Select(b => Scenery.House(b, _bands[b])), 3),
+            .. Stand(block.Buildings.Where(_marks.ContainsKey).SelectMany(b => Scenery.Around([b.At], _marks[b])), 3)];
     }
 
-    // The building grows or shrinks to its size band.
+    // The building grows or shrinks to its size band, at once.
     internal void Resize(Building b, int band)
     {
         if (!_bands.TryGetValue(b, out var old) || old == band) return;
@@ -105,6 +122,42 @@ public partial class CityView : TextureRect
     }
 
     internal int BandOf(Building b) => _bands[b];
+    internal Mark? MarkOf(Building b) => _marks.TryGetValue(b, out var m) ? m : null;
+
+    // A fence or roadworks round the building, or nothing any more.
+    internal void Close(Building b, Mark? mark)
+    {
+        if (!_plots.ContainsKey(b.At) || MarkOf(b) == mark) return;
+        if (mark is { } m) _marks[b] = m; else _marks.Remove(b);
+        _changed.Add(BlockAt(b.At.X, b.At.Y));
+    }
+
+    // Where the crews are now. It's drawn only when there's one in view, and less often when the processor has to draw.
+    internal void Move(IReadOnlyList<Piece> pieces, double delta)
+    {
+        Moving = pieces.Count;
+        var seen = Wide < 150 && pieces.Any(p => Math.Abs(p.X - Middle.X) < Wide && Math.Abs(p.Y - Middle.Y) < Wide * 1.5f);
+        if (!seen && !_shown || (_beat += delta) < (_half ? .1 : 0)) return;
+        (_beat, _shown) = (0, seen);
+        if (_camera != null)
+        {
+            foreach (var many in _movers.Values) many.VisibleInstanceCount = 0;
+            foreach (var g in pieces.GroupBy(p => p.Model))
+            {
+                if (!_movers.TryGetValue(g.Key, out var many)) _port.AddChild(In3D(g.Key, _movers[g.Key] = many = Many3D(g.Key, Most)));
+                foreach (var p in g.Take(Most)) Put3D(many, many.VisibleInstanceCount++, p, 1);
+            }
+        }
+        else
+            foreach (var shadow in new[] { false, true })
+            {
+                if (!_sprites.TryGetValue(shadow, out var many)) _layers[shadow ? 2 : 4].AddChild(In2D(shadow, _sprites[shadow] = many = Many2D(Most * 5)));
+                many.VisibleInstanceCount = Math.Min(pieces.Count, Most * 5);
+                for (var n = 0; n < many.VisibleInstanceCount; n++) Put2D(many, n, pieces[n], shadow, 1);
+            }
+        Redraw();
+    }
+    const int Most = Crews.AtOnce * 3;   // of one model: a crew puts out three cones
 
     // Not for every building that changes: counting goes on for minutes.
     public override void _Process(double delta)
@@ -130,34 +183,47 @@ public partial class CityView : TextureRect
 
     Node Draw3D(int model, List<Piece> pieces, float stretch)
     {
-        var m = Art.Models[model];
-        var many = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = MeshOf(model), InstanceCount = pieces.Count };
-        var size = (float)m.Scale;
-        for (var n = 0; n < pieces.Count; n++)
-        {
-            var basis = new Basis(Vector3.Up, -pieces[n].Turn * MathF.PI / 2).Scaled(new Vector3(size * stretch, size, size * stretch));
-            // The grass a little lower, so that it never shows through a road.
-            many.SetInstanceTransform(n, new Transform3D(basis, new Vector3(pieces[n].X, stretch > 1 ? -.03f : -(float)m.Low * size, pieces[n].Y)));
-        }
-        var node = new MultiMeshInstance3D { Multimesh = many, CastShadow = m.Joins != null || stretch > 1 ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On };
+        var many = Many3D(model, pieces.Count);
+        for (var n = 0; n < pieces.Count; n++) Put3D(many, n, pieces[n], stretch);
+        var node = In3D(model, many);
+        if (stretch > 1) node.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
         _port.AddChild(node);
         return node;
     }
 
+    MultiMesh Many3D(int model, int count) => new() { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = MeshOf(model), InstanceCount = count };
+
+    static MultiMeshInstance3D In3D(int model, MultiMesh many) => new()
+        { Multimesh = many, CastShadow = Art.Models[model].Joins != null ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On };
+
+    static void Put3D(MultiMesh many, int n, Piece p, float stretch)
+    {
+        var m = Art.Models[p.Model];
+        var size = (float)m.Scale;
+        var basis = new Basis(Vector3.Up, -p.Turn * MathF.PI / 2).Scaled(new Vector3(size * stretch, size, size * stretch));
+        // The grass a little lower, so that it never shows through a road.
+        many.SetInstanceTransform(n, new Transform3D(basis, new Vector3(p.X, stretch > 1 ? -.03f : -(float)m.Low * size, p.Y)));
+    }
+
     Node Draw2D(List<Piece> pieces, int layer, bool shadow, float stretch)
     {
-        var many = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform2D, UseCustomData = true, Mesh = _quad, InstanceCount = pieces.Count };
-        for (var n = 0; n < pieces.Count; n++)
-        {
-            var p = pieces[n];
-            // A shadow's cell has the plot at its south-west.
-            var at = new Vector2(p.X, p.Y) + (shadow ? new Vector2(1, -1) * (Reach - 1) / 2f : Vector2.Zero);
-            many.SetInstanceTransform2D(n, new Transform2D(0, Vector2.One * (shadow ? Reach : stretch), 0, at * Tile));
-            many.SetInstanceCustomData(n, new Color(Art.Models[p.Model].Cell + p.Turn, 0, 0));
-        }
-        var node = new MultiMeshInstance2D { Multimesh = many, Material = shadow ? _shadows : _top };
+        var many = Many2D(pieces.Count);
+        for (var n = 0; n < pieces.Count; n++) Put2D(many, n, pieces[n], shadow, stretch);
+        var node = In2D(shadow, many);
         _layers[layer].AddChild(node);
         return node;
+    }
+
+    MultiMesh Many2D(int count) => new() { TransformFormat = MultiMesh.TransformFormatEnum.Transform2D, UseCustomData = true, Mesh = _quad, InstanceCount = count };
+
+    MultiMeshInstance2D In2D(bool shadow, MultiMesh many) => new() { Multimesh = many, Material = shadow ? _shadows : _top };
+
+    static void Put2D(MultiMesh many, int n, Piece p, bool shadow, float stretch)
+    {
+        // A shadow's cell has the plot at its south-west.
+        var at = new Vector2(p.X, p.Y) + (shadow ? new Vector2(1, -1) * (Reach - 1) / 2f : Vector2.Zero);
+        many.SetInstanceTransform2D(n, new Transform2D(0, Vector2.One * (shadow ? Reach : stretch), 0, at * Tile));
+        many.SetInstanceCustomData(n, new Color(Art.Models[p.Model].Cell + p.Turn, 0, 0));
     }
 
     void SetUp3D()
@@ -207,7 +273,7 @@ public partial class CityView : TextureRect
         _quad.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, parts);
         _above = new Camera2D();
         _port.AddChild(_above);
-        _layers = Enumerable.Range(0, 4).Select(_ => new Node2D()).ToArray();
+        _layers = Enumerable.Range(0, 5).Select(_ => new Node2D()).ToArray();
         foreach (var l in _layers) _port.AddChild(l);
     }
 
@@ -328,6 +394,13 @@ public partial class CityView : TextureRect
         return null;
     }
 
+    // The namespace that can't be read whose ground is under a point.
+    internal Settlement? ClosedAt(Vector2 on)
+    {
+        var g = Ground(on);
+        return _closed.GetValueOrDefault(new Cell(Mathf.RoundToInt(g.X), Mathf.RoundToInt(g.Y)));
+    }
+
     public override void _GuiInput(InputEvent e)
     {
         if (_camera == null && _above == null) return;
@@ -343,7 +416,7 @@ public partial class CityView : TextureRect
                 break;
             case InputEventMouseMotion m:
                 if (_held is { } held) Look(Middle + held - Ground(m.Position), Wide);
-                Pointed?.Invoke(At(m.Position));
+                Pointed?.Invoke(At(m.Position), ClosedAt(m.Position));
                 return;
             case InputEventKey { Pressed: true } k:
                 Vector2? step = k.Keycode switch { Key.Left => Vector2.Left, Key.Right => Vector2.Right, Key.Up => Vector2.Up, Key.Down => Vector2.Down, _ => null };

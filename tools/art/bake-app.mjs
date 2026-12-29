@@ -3,7 +3,7 @@
 // Nothing to install; Edge (or EDGE=<path to a Chromium>) renders, and three.js comes from a CDN. The pack is the owner's own
 // copy, never downloaded here. app/CimCity/art/models.json says which models the app uses and what for, written by hand. This
 // fills in the rest and writes:
-//   app/CimCity/art/<name>.glb       the kit's model as it is, but for its texture, which every model of a kit shares
+//   app/CimCity/art/<name>.glb       the kit's model with its parts joined, and without its texture, which every model of a kit shares
 //   app/CimCity/art/<kit>.png        that texture
 //   app/CimCity/art/top.png          every model from straight above, facing north, east, south and west, for the 2D city
 //   app/CimCity/art/shadows.png      their shadows, on their own because they fall under the buildings next door
@@ -44,11 +44,27 @@ mkdirSync(PICS, { recursive: true }); for (const f of readdirSync(PICS)) rmSync(
 for (const k of textured) writeFileSync(join(ART, short(k) + '.png'), readFileSync(join(tmp, '3D assets', k, 'Models/GLB format/Textures/colormap.png')));
 
 // A .glb without its pictures: the app gives each model its kit's texture, so the picture isn't in there 20 times over.
-// Its mesh may only be moved: the app and the sheets stand the mesh itself on the ground.
+// Its parts are joined into one mesh, each where its node puts it. They may only be moved, not turned or scaled.
 function bare(b, m) {
-  const len = b.readUInt32LE(12), j = JSON.parse(b.subarray(20, 20 + len)), bin = b.subarray(20 + len);
+  const len = b.readUInt32LE(12), j = JSON.parse(b.subarray(20, 20 + len)), bin = Buffer.from(b.subarray(20 + len));
   const still = n => !n.matrix && (n.rotation ?? [0, 0, 0, 1]).every((v, i) => v === (i === 3 ? 1 : 0)) && (n.scale ?? [1, 1, 1]).every(v => v === 1);
-  if (j.meshes.length !== 1 || !j.nodes.every(still) || j.animations?.length || j.skins?.length) throw new Error(`${m.name}: more than one still, unturned mesh, which the app doesn't expect`);
+  if (!j.nodes.every(still) || j.animations?.length || j.skins?.length) throw new Error(`${m.name}: a part is turned, scaled or animated, which the app doesn't expect`);
+  if (j.meshes.length > 1) {
+    const parts = j.nodes.filter(n => n.mesh !== undefined), moved = new Set();
+    if (j.nodes.some(n => n.children?.some(c => n.translation?.some(v => v) && j.nodes[c].mesh !== undefined))) throw new Error(`${m.name}: a part inside a moved part`);
+    for (const n of parts) for (const p of j.meshes[n.mesh].primitives) {
+      const a = j.accessors[p.attributes.POSITION], view = j.bufferViews[a.bufferView], by = n.translation ?? [0, 0, 0];
+      if (moved.has(a) || a.componentType !== 5126) throw new Error(`${m.name}: two parts share their points`);
+      moved.add(a);
+      for (let v = 0; v < a.count; v++) for (let k = 0; k < 3; k++) {
+        const o = 8 + (view.byteOffset ?? 0) + (a.byteOffset ?? 0) + v * (view.byteStride ?? 12) + k * 4;   // 8: the chunk's own head
+        bin.writeFloatLE(bin.readFloatLE(o) + by[k], o);
+      }
+      a.min = a.min.map((v, k) => Math.fround(v + by[k])); a.max = a.max.map((v, k) => Math.fround(v + by[k]));
+    }
+    j.meshes = [{ name: m.name, primitives: parts.flatMap(n => j.meshes[n.mesh].primitives) }];
+    j.nodes = [{ name: m.name, mesh: 0 }]; j.scenes = [{ nodes: [0] }]; j.scene = 0;
+  }
   if (j.images?.some(i => !i.uri)) throw new Error(`${m.name}: the picture is inside the file`);
   for (const k of ['images', 'textures', 'samplers']) delete j[k];
   for (const mat of j.materials) { delete mat.pbrMetallicRoughness?.baseColorTexture; delete mat.extensions; }

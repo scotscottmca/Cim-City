@@ -32,6 +32,8 @@ public class SceneTest
         Main.HasRestarted = Method != "gl_compatibility";
         if (Main.HasRestarted) Main.Settings.Save(Choice.ThreeD);
         _restarts.Clear();
+        _fine = 150;
+        Main.Fresh = TimeSpan.FromSeconds(30);
         Main.Restart = (_, args) => { _restarts.Add(string.Join(" ", args)); return true; };
     }
 
@@ -57,7 +59,8 @@ public class SceneTest
             if (name == "Denied") throw new UnauthorizedAccessException("not for you");
             if (name == "Failed") throw new InvalidOperationException("the provider said no");
         },
-        (_, name, _, _) => name == "Fine" ? 150 : throw new InvalidOperationException("the provider said no"));
+        (_, name, _, _) => name switch { "Fine" => _fine, "Denied" => throw new UnauthorizedAccessException("not for you"), _ => throw new InvalidOperationException("the provider said no") });
+    static int _fine;   // how many instances of it there are
 
     // Loads the scene and waits until the heading says something other than that it's reading.
     async Task<(string heading, List<TreeItem> towns)> Open(int seconds = 90)
@@ -67,6 +70,9 @@ public class SceneTest
         for (int i = 0; i < seconds * 10 && (heading.Text == "" || heading.Text.StartsWith("Reading")); i++) await _runner.AwaitMillis(100);
         return (heading.Text, List.GetRoot().GetChildren().ToList());
     }
+
+    // A class's row has the friendly name first and the raw one underneath.
+    static string Raw(TreeItem row) => row.GetText(0).Split('\n')[^1];
 
     Tree List => _runner!.Scene().GetNode<Tree>("%Region");
 
@@ -80,7 +86,7 @@ public class SceneTest
             .IsEqual(string.Join("\n", want.Select(t => $"{t.Path} {t.Classes.Count}")));
         AssertThat(heading.StartsWith($"{want.Sum(t => t.Classes.Count):N0} classes in {want.Count:N0} namespaces")).IsTrue();
         var cimv2 = towns.Single(t => t.GetText(0).Equals(@"root\cimv2", StringComparison.OrdinalIgnoreCase));
-        AssertThat(cimv2.GetChildren().Any(c => c.GetText(0) == "Win32_Process")).IsTrue();
+        AssertThat(cimv2.GetChildren().Any(c => c.GetText(0) == "Processes Factory\nWin32_Process")).IsTrue();
     }
 
     // The log gets the plan's fingerprint, and never the machine ID.
@@ -145,8 +151,62 @@ public class SceneTest
         city._GuiInput(new InputEventMouseMotion { Position = at });
         var sign = _runner.Scene().GetNode<Control>("%Sign");
         AssertThat(sign.Visible).IsTrue();
-        AssertThat(sign.GetNode<Label>("Text").Text).StartsWith("Fine\nroot").EndsWith("150 instances");
+        AssertThat(sign.GetNode<Label>("Text").Text).StartsWith($"{Names.Friendly("Fine")}\nFine\nroot").EndsWith("150 instances");
         Shot(city, $"building-{choice}");
+    }
+
+    // Statement 13: a crew comes, the building changes while they work, and they leave.
+    [TestCase("TwoD")]
+    [TestCase("ThreeD")]
+    public async Task ACrewComesWhenItsClassGrows(string choice)
+    {
+        Main.Settings.Save(Enum.Parse<Choice>(choice));
+        Main.Fresh = TimeSpan.FromMilliseconds(200);
+        var (main, city) = await OpenCity();
+        var fine = Homes(main).First(b => b.Class == "Fine");
+        city.Look(new Vector2(fine.At.X, fine.At.Y), 10);
+        AssertThat(city.Moving).IsEqual(0);   // the first count isn't a change
+        _fine = 3000;
+        for (var i = 0; i < 400 && city.Moving < 5; i++) await _runner!.AwaitMillis(100);
+        AssertThat(city.Moving).IsGreaterEqual(5);   // a truck, and what it puts out
+        AssertThat(city.BandOf(fine)).IsEqual(Art.Band(150));
+        await _runner!.AwaitMillis(300);
+        Shot(city, $"crew-{choice}");
+        for (var i = 0; i < 400 && city.Moving > 0; i++) await _runner.AwaitMillis(100);
+        AssertThat(city.Moving).IsEqual(0);
+        AssertThat(city.BandOf(fine)).IsEqual(7);
+        Shot(city, $"after-crew-{choice}");
+    }
+
+    // Statement 17: a fence or roadworks on the map, and the reason under the pointer.
+    [TestCase("TwoD")]
+    [TestCase("ThreeD")]
+    public async Task WhatCannotBeReadIsClosedOffOnTheMap(string choice)
+    {
+        Main.Settings.Save(Enum.Parse<Choice>(choice));
+        var (main, city) = await OpenCity();
+        var text = _runner!.Scene().GetNode<Control>("%Sign").GetNode<Label>("Text");
+        string Sign(Cell c)
+        {
+            city.Look(new Vector2(c.X, c.Y), 10);
+            city._GuiInput(new InputEventMouseMotion { Position = city.On(new Vector2(c.X, c.Y), .05f) });
+            return text.IsVisibleInTree() ? text.Text : "";
+        }
+        AssertThat(Sign(Homes(main).First(b => b.Class == "Denied").At)).EndsWith("Fenced off: you don't have permission\nnot for you");
+        await _runner.AwaitMillis(300);
+        Shot(city, $"fence-{choice}");
+        AssertThat(Sign(Homes(main).First(b => b.Class == "Failed").At)).EndsWith("Roadworks. Couldn't read: an error\nthe provider said no");
+        await _runner.AwaitMillis(300);
+        Shot(city, $"roadworks-{choice}");
+        foreach (var (path, says) in new[] { (@"root\locked", "Fenced off: you don't have permission\nno entry"), (@"root\broken", "Roadworks. Couldn't read: an error\nthe planned reason") })
+        {
+            var place = main.City!.Settlements.First(s => s.Town.Path == path);
+            AssertThat(Sign(place.Districts[0].Parks[0])).IsEqual($"{path}\n{says}");
+            await _runner.AwaitMillis(300);
+            Shot(city, $"{path[5..]}-{choice}");
+        }
+        AssertThat(Homes(main).Count(b => city.MarkOf(b) == Mark.Fence)).IsEqual(2);
+        AssertThat(Homes(main).Count(b => city.MarkOf(b) == Mark.Roadworks)).IsEqual(2);
     }
 
     // Every kind of ground shows its own colour, where the plan says it is.
@@ -224,7 +284,7 @@ public class SceneTest
         city._GuiInput(new InputEventKey { Keycode = Key.Right, Pressed = true });
         AssertThat(city.Middle.X).IsGreater(middle.X);
         // Choosing a class in the list goes to its building.
-        var row = List.GetRoot().GetChildren().First(t => t.GetText(0) == @"root\good").GetChildren().First(c => c.GetText(0) == "Fine");
+        var row = List.GetRoot().GetChildren().First(t => t.GetText(0) == @"root\good").GetChildren().First(c => Raw(c) == "Fine");
         row.Select(0);
         await _runner!.AwaitMillis(200);
         var home = main.City!.Settlements.First(s => s.Town.Path == @"root\good").Districts.SelectMany(d => d.Buildings).First(b => b.Class == "Fine").At;
@@ -254,6 +314,25 @@ public class SceneTest
             await _runner.AwaitMillis(400);
             AssertThat(Colours(Shot(city, $"device-{(wide > 1000 ? "all" : wide)}"))).IsGreater(50);
         }
+    }
+
+    // Statement 6: the friendly name with the raw one underneath, in the list and on the sign, with room for both.
+    [TestCase]
+    public async Task EveryPlaceThatNamesAClassShowsBothNames()
+    {
+        var (main, city) = await OpenCity();
+        var good = List.GetRoot().GetChildren().First(t => t.GetText(0) == @"root\good");
+        good.Collapsed = false;
+        var row = good.GetChildren().First(c => Raw(c) == "Fine");
+        row.Select(0);
+        await _runner!.AwaitMillis(300);
+        AssertThat(row.GetText(0)).IsEqual("Fines Hall\nFine");
+        AssertThat(List.GetItemAreaRect(row).Size.Y).IsGreater(List.GetItemAreaRect(good).Size.Y * 1.5f);
+        var fine = Homes(main).First(b => b.Class == "Fine" && city.Middle.DistanceTo(new Vector2(b.At.X, b.At.Y)) < .1f);
+        city._GuiInput(new InputEventMouseMotion { Position = city.On(new Vector2(fine.At.X, fine.At.Y), .3f) });
+        await _runner.AwaitMillis(300);
+        AssertThat(_runner.Scene().GetNode<Control>("%Sign").GetNode<Label>("Text").Text).IsEqual("Fines Hall\nFine\nroot\\good, Civic Centre\n150 instances");
+        _runner.Scene().GetViewport().GetTexture().GetImage().SavePng(Path.Combine(Here(), "out", $"names-{Method}.png"));
     }
 
     [TestCase]
@@ -293,7 +372,7 @@ public class SceneTest
             List.EmitSignal(Tree.SignalName.ItemActivated);   // what a double-click or Enter sends
             for (int i = 0; i < 50 && (c.GetText(1) is "" or "Reading..."); i++) await _runner!.AwaitMillis(100);
         }
-        AssertThat(string.Join("\n", good.GetChildren().Select(c => $"{c.GetText(0)} | {c.GetText(1)} | {c.GetTooltipText(1)}"))).IsEqual(string.Join("\n",
+        AssertThat(string.Join("\n", good.GetChildren().Select(c => $"{Raw(c)} | {c.GetText(1)} | {c.GetTooltipText(1)}"))).IsEqual(string.Join("\n",
             "Denied | Fenced off: you don't have permission | not for you",
             "Failed | Roadworks. Couldn't read: an error | the provider said no",
             "Fine | Can be read | "));
