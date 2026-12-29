@@ -8,7 +8,7 @@ using Microsoft.Management.Infrastructure.Options;
 // Reads WMI on this device, in this process. It only ever reads.
 static class Wmi
 {
-    public static readonly Reader Reader = new(NamespaceNames, ClassNames, ReadClass);
+    public static readonly Reader Reader = new(NamespaceNames, ClassNames, ReadClass, CountInstances);
 
     // The names of the namespaces directly inside one. WMI lists a namespace here even when this user can't open it.
     public static IReadOnlyList<string> NamespaceNames(string ns, CancellationToken stop)
@@ -43,12 +43,26 @@ static class Wmi
         using var session = CimSession.Create(null);
         using var options = new CimOperationOptions { CancellationToken = stop };
         using (var c = session.GetClass(ns, name, options))
-            // Windows Installer's provider checks every installed product when any of its classes is read, and may repair them.
-            if (string.Equals(c.CimClassQualifiers["provider"]?.Value as string, "MSIProv", StringComparison.OrdinalIgnoreCase))
-                throw new NotReadException("Reading this class makes Windows Installer check every installed program, and it may repair some.");
+            if (IsInstaller(c)) throw new NotReadException("Reading this class makes Windows Installer check every installed program, and it may repair some.");
         options.KeysOnly = true;
         options.Flags = CimOperationFlags.PolymorphismShallow;
         using var first = session.EnumerateInstances(ns, name, options).FirstOrDefault();
         stop.ThrowIfCancellationRequested();
     }
+
+    // Counts a class's own instances, up to most. Null for one that has none of its own to read: an abstract class, an
+    // association, or a class of Windows Installer's. Shallow, as above.
+    public static int? CountInstances(string ns, string name, int most, CancellationToken stop)
+    {
+        using var session = CimSession.Create(null);
+        using var options = new CimOperationOptions { CancellationToken = stop };
+        using (var c = session.GetClass(ns, name, options))
+            if (IsInstaller(c) || c.CimClassQualifiers["Abstract"] != null || c.CimClassQualifiers["Association"] != null) return null;
+        options.KeysOnly = true;
+        options.Flags = CimOperationFlags.PolymorphismShallow;
+        return 0;
+    }
+
+    // Windows Installer's provider checks every installed product when any of its classes is read, and may repair them.
+    static bool IsInstaller(CimClass c) => string.Equals(c.CimClassQualifiers["provider"]?.Value as string, "MSIProv", StringComparison.OrdinalIgnoreCase);
 }

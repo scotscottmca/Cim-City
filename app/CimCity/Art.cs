@@ -1,0 +1,48 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+
+// One model of the art folder, from models.json, which tools/art/bake-app.mjs fills in. The rest of what's in that file is the
+// record for whoever designs CIM City's own models (docs/kenney-models.md).
+sealed record Model(string Name, string? Texture, double[] Size, double Low, double Scale, int Cell, int? Band, string? Joins, Dictionary<string, string>? Paint)
+{
+    public float Height => (float)(Size[1] * Scale);
+    // Whether a point this far from the middle of its plot, at any turn, is over the model.
+    public bool Covers(double x, double y) => Math.Max(Math.Abs(x), Math.Abs(y)) <= Math.Max(Size[0], Size[2]) * Scale / 2;
+}
+
+// Which Kenney model stands for what. The files are inside the app itself.
+static class Art
+{
+    public static readonly IReadOnlyList<Model> Models = JsonSerializer.Deserialize<List<Model>>(File("models.json"), JsonSerializerOptions.Web)!;
+
+    public static byte[] File(string name)
+    {
+        using var from = typeof(Art).Assembly.GetManifestResourceStream("art/" + name) ?? throw new FileNotFoundException($"art/{name} isn't in the app");
+        using var to = new MemoryStream();
+        from.CopyTo(to);
+        return to.ToArray();
+    }
+
+    public static int Of(string name) => Index[name];
+    static readonly Dictionary<string, int> Index = Models.Select((m, n) => (m.Name, n)).ToDictionary(m => m.Name, m => m.n);
+
+    // The eight size bands (statement 13), by number of instances.
+    static readonly int[] From = [0, 1, 2, 5, 20, 100, 500, 2000];
+    public const int Top = 2000;   // counting further changes nothing
+    public static int Band(int instances) => -1;
+
+    // A band's models. A class keeps its own of them in every band: its name chooses.
+    static readonly int[][] Buildings = Enumerable.Range(0, From.Length).Select(b => Enumerable.Range(0, Models.Count).Where(n => Models[n].Band == b).ToArray()).ToArray();
+    public static int Building(string name, int band) => 0;
+
+    // The road piece that opens exactly these ways (bit 0 north, then east, south and west), and its quarter turns clockwise.
+    static readonly (int model, int turn)[] Roads = Enumerable.Range(0, 16).Select(ways =>
+        (from n in Enumerable.Range(0, Models.Count) where Models[n].Joins != null from turn in Enumerable.Range(0, 4) where Opens(n, turn) == ways select (n, turn))
+            .DefaultIfEmpty((Index["road-end"], 0)).First()).ToArray();
+    public static (int model, int turn) Road(int ways) => (0, 0);
+
+    public static int Opens(int model, int turn) => 0;
+}

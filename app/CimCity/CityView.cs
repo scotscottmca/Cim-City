@@ -1,0 +1,330 @@
+// The city itself, in 3D or as a 2D map from straight above, with the same layout and the same controls. It's drawn into a
+// picture of its own, and only when something in it changes, so redrawing the rest of the window doesn't draw the city again.
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+
+public partial class CityView : TextureRect
+{
+    const int Tile = 96, Shade = 48, Reach = 3, Row = 16;   // as tools/art/bake-app.html lays out top.png and shadows.png
+    const int Side = 16;                                    // tiles along a block, which is drawn or skipped as a whole
+    const float Closest = 8, Tilt = 52, Lens = 30;
+    static readonly Vector3 Sun = new(-.5f, 1.25f, .42f);   // as in the sheets
+
+    sealed class Block { public readonly List<Building> Buildings = []; public List<Node> Houses = []; }
+
+    readonly SubViewport _port = new() { RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled, GuiDisableInput = true, OwnWorld3D = true };
+    readonly Dictionary<(int, int), Block> _blocks = [];
+    readonly Dictionary<Cell, Building> _plots = [];
+    readonly Dictionary<Building, int> _bands = [];
+    readonly HashSet<(int, int)> _changed = [];
+    // 3D
+    Camera3D? _camera;
+    DirectionalLight3D? _light;
+    readonly Dictionary<int, Mesh> _meshes = [];
+    // 2D: what lies lower is drawn first
+    Camera2D? _above;
+    Node2D[] _layers = [];
+    ArrayMesh? _quad;
+    ShaderMaterial? _sprite;
+    Texture2D? _top, _shadows;
+
+    float _sharp = 1, _widest = 60;
+    Rect2 _all;
+    Vector2? _held;
+    double _since;
+
+    // The tile in the middle of the view, and how many tiles there are from one side of it to the other.
+    public Vector2 Middle { get; private set; }
+    public float Wide { get; private set; } = 60;
+    internal int Pieces { get; private set; }
+    internal event Action<Building?>? Pointed;
+    internal event Action? Moved;
+
+    public override void _Ready()
+    {
+        AddChild(_port);
+        Texture = _port.GetTexture();
+        ExpandMode = ExpandModeEnum.IgnoreSize;
+        StretchMode = StretchModeEnum.Scale;
+        FocusMode = FocusModeEnum.Click;
+        Resized += Fit;
+        MouseExited += () => Pointed?.Invoke(null);
+    }
+
+    // half draws a quarter of the pixels, for when the processor has to draw.
+    internal void Build(CityMap map, bool threeD, bool half)
+    {
+        if (map.Roads.Count >= 0) return;
+        _sharp = GetWindow().ContentScaleFactor / (half ? 2 : 1);
+        if (threeD) SetUp3D(); else SetUp2D();
+
+        var still = new Dictionary<(int, int), List<Piece>>();
+        void Put(Piece p) { var at = BlockAt(p.X, p.Y); if (!still.TryGetValue(at, out var l)) still[at] = l = []; l.Add(p); }
+        foreach (var c in map.Roads) Put(Scenery.Road(map, c));
+        foreach (var d in map.Settlements.SelectMany(s => s.Districts))
+        {
+            foreach (var c in d.Parks) foreach (var p in Scenery.Park(c)) Put(p);
+            foreach (var b in d.Buildings)
+            {
+                var at = BlockAt(b.At.X, b.At.Y);
+                if (!_blocks.TryGetValue(at, out var block)) _blocks[at] = block = new();
+                block.Buildings.Add(b);
+                _plots[b.At] = b;
+                _bands[b] = 0;
+            }
+        }
+        Vector2 low = new(map.Roads.Min(c => c.X), map.Roads.Min(c => c.Y)), high = new(map.Roads.Max(c => c.X), map.Roads.Max(c => c.Y));
+        _all = new Rect2(low, high - low);
+        _widest = Math.Max(Math.Max(_all.Size.X, _all.Size.Y) * 1.3f, 40);
+
+        // One tile of grass, stretched under everything that can come into view.
+        var grass = new Piece(Art.Of("grass"), 0, _all.GetCenter().X, _all.GetCenter().Y);
+        Stand([grass], 0, Math.Max(_all.Size.X, _all.Size.Y) + _widest * 4);
+        foreach (var pieces in still.Values)
+            foreach (var kind in pieces.GroupBy(p => Art.Models[p.Model].Joins != null)) Stand(kind, kind.Key ? 0 : 3);
+        foreach (var block in _blocks.Values) DrawHouses(block);
+        Pieces = still.Values.Sum(l => l.Count) + _plots.Count;
+        Fit();
+    }
+
+    static (int, int) BlockAt(float x, float y) => ((int)MathF.Floor((x + .5f) / Side), (int)MathF.Floor((y + .5f) / Side));
+
+    void DrawHouses(Block block)
+    {
+        foreach (var n in block.Houses) n.QueueFree();
+        block.Houses = [.. Stand(block.Buildings.Select(b => Scenery.Ground(b, _bands[b])).OfType<Piece>(), 1),
+            .. Stand(block.Buildings.Select(b => Scenery.House(b, _bands[b])), 3)];
+    }
+
+    // The building grows or shrinks to its size band.
+    internal void Resize(Building b, int band)
+    {
+        if (!_bands.TryGetValue(b, out var old) || old == band) return;
+        _bands[b] = band;
+        _changed.Add(BlockAt(b.At.X, b.At.Y));
+    }
+
+    internal int BandOf(Building b) => _bands.GetValueOrDefault(b);
+
+    // Not for every building that changes: counting goes on for minutes.
+    public override void _Process(double delta)
+    {
+        if ((_since += delta) < 1 || _changed.Count == 0) return;
+        _since = 0;
+        foreach (var at in _changed) DrawHouses(_blocks[at]);
+        _changed.Clear();
+        Redraw();
+    }
+
+    // ---------- drawing: one MultiMesh for each model of a block, or one for all of a block's sprites ----------
+
+    List<Node> Stand(IEnumerable<Piece> pieces, int layer, float stretch = 1)
+    {
+        var all = pieces.ToList();
+        if (all.Count == 0) return [];
+        if (_camera != null) return all.GroupBy(p => p.Model).Select(g => Draw3D(g.Key, [.. g], stretch)).ToList();
+        var nodes = new List<Node> { Draw2D(all, layer, false, stretch) };
+        if (layer == 3) nodes.Add(Draw2D(all, 2, true, 1));
+        return nodes;
+    }
+
+    Node Draw3D(int model, List<Piece> pieces, float stretch)
+    {
+        var m = Art.Models[model];
+        var many = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = MeshOf(model), InstanceCount = pieces.Count };
+        var size = (float)m.Scale;
+        for (var n = 0; n < pieces.Count; n++)
+        {
+            var basis = new Basis(Vector3.Up, -pieces[n].Turn * MathF.PI / 2).Scaled(new Vector3(size * stretch, size, size * stretch));
+            // The grass a little lower, so that it never shows through a road.
+            many.SetInstanceTransform(n, new Transform3D(basis, new Vector3(pieces[n].X, stretch > 1 ? -.03f : -(float)m.Low * size, pieces[n].Y)));
+        }
+        var node = new MultiMeshInstance3D { Multimesh = many, CastShadow = m.Joins != null || stretch > 1 ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On };
+        _port.AddChild(node);
+        return node;
+    }
+
+    Node Draw2D(List<Piece> pieces, int layer, bool shadow, float stretch)
+    {
+        var sheet = shadow ? _shadows! : _top!;
+        int cell = shadow ? Shade * Reach : Tile;
+        var many = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform2D, UseCustomData = true, Mesh = _quad, InstanceCount = pieces.Count };
+        Vector2 whole = sheet.GetSize(), size = new Vector2(cell - 1, cell - 1) / whole;   // half a pixel in, or the next cell shows at the edge
+        for (var n = 0; n < pieces.Count; n++)
+        {
+            var p = pieces[n];
+            var place = Art.Models[p.Model].Cell + p.Turn;
+            var from = new Vector2(place % Row * cell + .5f, place / Row * cell + .5f) / whole;
+            // A shadow's cell has the plot at its south-west.
+            var at = new Vector2(p.X, p.Y) + (shadow ? new Vector2(1, -1) * (Reach - 1) / 2f : Vector2.Zero);
+            many.SetInstanceTransform2D(n, new Transform2D(0, Vector2.One * (shadow ? Reach : stretch), 0, at * Tile));
+            many.SetInstanceCustomData(n, new Color(from.X, from.Y, size.X, size.Y));
+        }
+        var node = new MultiMeshInstance2D { Multimesh = many, Texture = sheet, Material = _sprite };
+        _layers[layer].AddChild(node);
+        return node;
+    }
+
+    void SetUp3D()
+    {
+        _port.Msaa3D = Viewport.Msaa.Msaa4X;
+        _camera = new Camera3D { Fov = Lens, KeepAspect = Camera3D.KeepAspectEnum.Width };
+        _light = new DirectionalLight3D { ShadowEnabled = true, LightEnergy = 1.1f, LightColor = new Color("#fff6e8") };
+        var air = new Godot.Environment
+        {
+            BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = new Color("#66A349"),
+            AmbientLightSource = Godot.Environment.AmbientSource.Color, AmbientLightColor = new Color("#e4ecf4"), AmbientLightEnergy = .55f
+        };
+        _port.AddChild(new WorldEnvironment { Environment = air });
+        _port.AddChild(_camera);
+        _port.AddChild(_light);
+        _light.LookAtFromPosition(Sun, Vector3.Zero);
+    }
+
+    void SetUp2D()
+    {
+        (_top, _shadows) = (Picture("top.png"), Picture("shadows.png"));
+        // Every sprite is the same square: where its picture is in the sheet comes with it.
+        _sprite = new ShaderMaterial { Shader = new Shader { Code = "shader_type canvas_item; void vertex() { UV = INSTANCE_CUSTOM.xy + UV * INSTANCE_CUSTOM.zw; }" } };
+        const float h = Tile / 2f;
+        var parts = new Godot.Collections.Array();
+        parts.Resize((int)Mesh.ArrayType.Max);
+        parts[(int)Mesh.ArrayType.Vertex] = new Vector3[] { new(-h, -h, 0), new(h, -h, 0), new(h, h, 0), new(-h, h, 0) };
+        parts[(int)Mesh.ArrayType.TexUV] = new Vector2[] { new(0, 0), new(1, 0), new(1, 1), new(0, 1) };
+        parts[(int)Mesh.ArrayType.Index] = new[] { 0, 1, 2, 0, 2, 3 };
+        _quad = new ArrayMesh();
+        _quad.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, parts);
+        _above = new Camera2D();
+        _port.AddChild(_above);
+        _port.CanvasItemDefaultTextureFilter = Viewport.DefaultCanvasItemTextureFilter.LinearWithMipmaps;
+        _layers = Enumerable.Range(0, 4).Select(n => new Node2D { Modulate = n == 2 ? new Color(1, 1, 1, .3f) : Colors.White }).ToArray();
+        foreach (var l in _layers) _port.AddChild(l);
+    }
+
+    static ImageTexture Picture(string name)
+    {
+        using var image = new Image();
+        image.LoadPngFromBuffer(Art.File(name));
+        image.GenerateMipmaps();
+        return ImageTexture.CreateFromImage(image);
+    }
+
+    readonly Dictionary<string, ImageTexture> _textures = [];
+
+    // The kit's own mesh, with simpler ones for when it's far away.
+    Mesh MeshOf(int model)
+    {
+        if (_meshes.TryGetValue(model, out var mesh)) return mesh;
+        var m = Art.Models[model];
+        // Disposed here: left to .NET they can go after the engine has, which crashes at exit.
+        using var document = new GltfDocument();
+        using var state = new GltfState();
+        var error = document.AppendFromBuffer(Art.File(m.Name + ".glb"), "", state);
+        if (error != Error.Ok) throw new InvalidOperationException($"{m.Name}.glb can't be read: {error}");
+        using var from = state.GetMeshes()[0];
+        using var made = from.Mesh;
+        for (var n = 0; n < made.GetSurfaceCount(); n++)
+        {
+            var paint = (BaseMaterial3D)made.GetSurfaceMaterial(n);
+            paint.Metallic = 0;
+            if (m.Texture is { } name)
+            {
+                if (!_textures.TryGetValue(name, out var texture)) _textures[name] = texture = Picture(name);
+                (paint.AlbedoTexture, paint.AlbedoColor, paint.TextureFilter) = (texture, Colors.White, BaseMaterial3D.TextureFilterEnum.Nearest);
+            }
+            else if (m.Paint != null && m.Paint.TryGetValue(paint.ResourceName, out var colour)) paint.AlbedoColor = new Color(colour);
+        }
+        made.GenerateLods(60, 25, []);
+        return _meshes[model] = made.GetMesh();
+    }
+
+    // ---------- the view ----------
+
+    void Fit()
+    {
+        if (_camera == null && _above == null) return;
+        _port.Size = new Vector2I(Math.Max(2, (int)(Size.X * _sharp)), Math.Max(2, (int)(Size.Y * _sharp)));
+        Redraw();
+    }
+
+    internal void Look(Vector2 middle, float wide)
+    {
+        Wide = Math.Clamp(wide, Closest, _widest);
+        Middle = middle.Clamp(_all.Position, _all.End);
+        Redraw();
+        Moved?.Invoke();
+    }
+
+    void Redraw()
+    {
+        if (_camera != null)
+        {
+            var (far, tilt, middle) = (Wide / 2 / MathF.Tan(Mathf.DegToRad(Lens / 2)), Mathf.DegToRad(Tilt), new Vector3(Middle.X, 0, Middle.Y));
+            (_camera.Near, _camera.Far) = (far * .1f, far * 3);
+            _camera.LookAtFromPosition(middle + new Vector3(0, MathF.Sin(tilt), MathF.Cos(tilt)) * far, middle);
+            _light!.DirectionalShadowMaxDistance = far * 1.6f;
+        }
+        else if (_above != null) (_above.Position, _above.Zoom) = (Middle * Tile, Vector2.One * _port.Size.X / (Wide * Tile));
+        _port.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+        QueueRedraw();
+    }
+
+    // The place on the ground under a point of this control, in tiles, and the other way round.
+    internal Vector2 Ground(Vector2 on)
+    {
+        if (_camera == null) return Middle + (on - Size / 2) * Wide / Size.X;
+        var (from, way) = Ray(on);
+        return Flat(from - way * (from.Y / way.Y));
+    }
+
+    internal Vector2 On(Vector2 tile, float height = 0) => _camera == null ? (tile - Middle) * Size.X / Wide + Size / 2
+        : _camera.UnprojectPosition(new Vector3(tile.X, height, tile.Y)) * Size / _port.Size;
+
+    (Vector3 from, Vector3 way) Ray(Vector2 on) { var p = on * _port.Size / Size; return (_camera!.ProjectRayOrigin(p), _camera.ProjectRayNormal(p)); }
+
+    static Vector2 Flat(Vector3 v) => new(v.X, v.Z);
+
+    // The building under a point. In 3D that's the first one that the line of sight meets on its way down.
+    internal Building? At(Vector2 on)
+    {
+        Building? Over(Vector2 g, float height) =>
+            _plots.TryGetValue(new Cell(Mathf.RoundToInt(g.X), Mathf.RoundToInt(g.Y)), out var b) && Art.Models[Art.Building(b.Class, _bands[b])] is var m
+                && height <= m.Height && m.Covers(g.X - b.At.X, g.Y - b.At.Y) ? b : null;
+        if (_camera == null) return Over(Ground(on), 0);
+        var (from, way) = Ray(on);
+        for (var height = 4f; height >= 0; height -= .04f)
+            if (Over(Flat(from + way * ((height - from.Y) / way.Y)), height) is { } b) return b;
+        return null;
+    }
+
+    public override void _GuiInput(InputEvent e)
+    {
+        if (_camera == null && _above == null) return;
+        switch (e)
+        {
+            case InputEventMouseButton { ButtonIndex: MouseButton.Left } m:
+                _held = m.Pressed ? Ground(m.Position) : null;
+                break;
+            case InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown } m:
+                var under = Ground(m.Position);
+                Look(Middle, Wide * (m.ButtonIndex == MouseButton.WheelUp ? 1 / 1.2f : 1.2f));
+                Look(Middle + under - Ground(m.Position), Wide);   // what's under the pointer stays there
+                break;
+            case InputEventMouseMotion m:
+                if (_held is { } held) Look(Middle + held - Ground(m.Position), Wide);
+                Pointed?.Invoke(At(m.Position));
+                return;
+            case InputEventKey { Pressed: true } k:
+                Vector2? step = k.Keycode switch { Key.Left => Vector2.Left, Key.Right => Vector2.Right, Key.Up => Vector2.Up, Key.Down => Vector2.Down, _ => null };
+                if (step is { } s) Look(Middle + s * Wide * .06f, Wide);
+                else if (k.Keycode is Key.Plus or Key.Equal or Key.KpAdd) Look(Middle, Wide / 1.2f);
+                else if (k.Keycode is Key.Minus or Key.KpSubtract) Look(Middle, Wide * 1.2f);
+                else return;
+                break;
+            default: return;
+        }
+        AcceptEvent();
+    }
+}

@@ -12,4 +12,8 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Management.Infrastructure" Version="3.0.0" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Kenney's models and their sheets, inside the app: no import by Godot, and the same in the tests and the export. -->
+    <EmbeddedResource Include="art/*.glb;art/*.png;art/models.json" LogicalName="art/%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

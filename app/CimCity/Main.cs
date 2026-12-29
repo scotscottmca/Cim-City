@@ -1,4 +1,5 @@
-// One window that lists every namespace of this device and its classes (#80, #82), in 3D or 2D (#81). What can't be read is marked, not left out.
+// One window with this device as a city (#83, #84), in 3D or 2D (#81), beside a list of every namespace and its classes (#80, #82).
+// What can't be read is marked, not left out.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -32,8 +33,13 @@ public partial class Main : Control
         return key?.GetValue("MachineGuid") as string ?? "";
     }
 
-    // Where everything is, once the device has been read. Nothing draws it yet.
+    // Where everything is, once the device has been read, and how many instances each class turned out to have.
     internal CityMap? City { get; private set; }
+    readonly Dictionary<Building, Tally> _tallies = [];
+    readonly Dictionary<Building, (Settlement place, District district)> _homes = [];
+    CityView _city = null!;
+    Census? _census;
+    bool _threeD;
 
     static string Folder(Env.SpecialFolder parent) => Path.Combine(Env.GetFolderPath(parent), "CimCity");
 
@@ -61,6 +67,10 @@ public partial class Main : Control
         _region = GetNode<Tree>("%Region");
         _region.CreateItem();   // the root row, which is hidden
         _region.ItemActivated += Open;
+        _region.ItemSelected += GoTo;
+        _city = GetNode<CityView>("%City");
+        _city.Pointed += PutUpSign;
+        _city.Moved += Follow;
         _heading.Text = "Reading this device's namespaces...";
         var time = Stopwatch.StartNew();
         try
@@ -70,7 +80,7 @@ public partial class Main : Control
             if (_stop.IsCancellationRequested) return;   // the window has closed
             _heading.Text = Summary(towns);
             _log.Write($"{towns.Count} namespaces read in {time.Elapsed.TotalSeconds:F1} s. {_heading.Text}");
-            await LayOut(towns);
+            if (await LayOut(towns)) await Count();
         }
         catch (Exception e)
         {
@@ -80,7 +90,7 @@ public partial class Main : Control
         }
     }
 
-    async Task LayOut(IReadOnlyList<Town> towns)
+    async Task<bool> LayOut(IReadOnlyList<Town> towns)
     {
         var time = Stopwatch.StartNew();
         CityMap city;
@@ -96,20 +106,79 @@ public partial class Main : Control
         catch (Exception e)   // the list is still there without it
         {
             if (!_stop.IsCancellationRequested) _log.Write($"the city couldn't be laid out: {e}");
-            return;
+            return false;
         }
-        if (_stop.IsCancellationRequested) return;
+        if (_stop.IsCancellationRequested) return false;
         int Of(Kind kind) => city.Settlements.Count(s => s.Kind == kind);
         _log.Write($"city laid out in {time.Elapsed.TotalSeconds:F1} s: {Count(Of(Kind.City), "city", "cities")}, {Count(Of(Kind.Town), "town", "towns")}, "
             + $"{Count(Of(Kind.Village), "village", "villages")}, {Count(city.Settlements.Sum(s => s.Districts.Sum(d => d.Buildings.Count)), "building", "buildings")}. Plan {plan}");
         City = city;
+        foreach (var s in city.Settlements) foreach (var d in s.Districts) foreach (var b in d.Buildings) _homes[b] = (s, d);
+        try
+        {
+            time.Restart();
+            _city.Build(city, _threeD, Drawing.IsSoftware(RenderingServer.GetVideoAdapterName()));
+            var biggest = city.Settlements.MaxBy(s => s.Town.Classes.Count)!;
+            _city.Look(new Vector2(biggest.Centre.X, biggest.Centre.Y), 50);
+            _log.Write($"city drawn in {(_threeD ? "3D" : "2D")} in {time.Elapsed.TotalSeconds:F1} s: {_city.Pieces:N0} models");
+            return true;
+        }
+        catch (Exception e)
+        {
+            _log.Write($"the city couldn't be drawn: {e}");
+            return false;
+        }
+    }
+
+    // Counts each class's instances, which decides the size of its building (statement 12).
+    async Task Count()
+    {
+        _census = new Census(_reader, _homes.Select(h => (h.Value.place.Town.Path, h.Key)).ToList());
+        Follow();
+        try
+        {
+            await _census.Run((building, tally) =>
+            {
+                _tallies[building] = tally;
+                _city.Resize(building, Art.Band(tally.Count ?? 0));
+            }, _stop.Token);
+            _log.Write($"{_tallies.Values.Count(t => t.Count != null):N0} classes counted, {_tallies.Values.Count(t => t.Problem != null):N0} couldn't be, and {_tallies.Values.Count(t => t is { Count: null, Problem: null }):N0} never are");
+        }
+        catch (OperationCanceledException) { }   // the window has closed
+    }
+
+    void Follow() { if (_census != null) _census.Middle = (_city.Middle.X, _city.Middle.Y); }
+
+    public override void _Process(double delta) { if (_census != null) _census.Paused = GetWindow().Mode == Window.ModeEnum.Minimized; }
+
+    // The sign over the city: the class whose building is under the pointer.
+    void PutUpSign(Building? b)
+    {
+        var sign = GetNode<Control>("%Sign");
+        sign.Visible = b != null;
+        if (b != null) sign.GetNode<Label>("Text").Text = $"{b.Class}\n{_homes[b].place.Town.Path}, {_homes[b].district.Name}\n{Residents(b)}";
+    }
+
+    internal string Residents(Building b) => !_tallies.TryGetValue(b, out var t) ? "Not counted yet"
+        : t.Problem is { } p ? Text(p)
+        : t.Count is not { } n ? "Never counted: it has no instances of its own, or reading it is slow or has side effects"
+        : n >= Art.Top ? $"{Art.Top:N0} instances or more" : Count(n, "instance", "instances");
+
+    // A row chosen in the list: the view goes there.
+    void GoTo()
+    {
+        if (City == null || _region.GetSelected() is not { } row) return;
+        var town = row.GetParent() == _region.GetRoot();
+        var place = City.Settlements.FirstOrDefault(s => s.Town.Path == (town ? row : row.GetParent()).GetText(0));
+        var at = town ? place?.Centre : place?.Districts.SelectMany(d => d.Buildings).FirstOrDefault(b => b.Class == row.GetText(0))?.At;
+        if (at is { } c) _city.Look(new Vector2(c.X, c.Y), town ? 50 : 14);
     }
 
     // 3D or 2D, from the adapter this copy got. False when it has started another copy in the right renderer instead.
     bool ChooseHowToDraw()
     {
         string adapter = RenderingServer.GetVideoAdapterName(), method = RenderingServer.GetCurrentRenderingMethod();
-        var threeD = Drawing.ThreeD(Settings.Choice, adapter);
+        var threeD = _threeD = Drawing.ThreeD(Settings.Choice, adapter);
         var how = $"{(threeD ? "3D" : "2D")} ({(Settings.Choice == Choice.Automatic ? "automatic" : "chosen in Settings")}), {(adapter == "" ? "no graphics adapter" : adapter)}";
         var label = GetNode<Label>("%Drawing");
         label.Text = label.TooltipText = how;
