@@ -8,7 +8,8 @@ using System.Threading.Tasks;
 sealed record Reader(
     Func<string, CancellationToken, IReadOnlyList<string>> Namespaces,   // the names of the namespaces directly inside one
     Func<string, CancellationToken, IReadOnlyList<string>> Classes,      // a namespace's class names
-    Action<string, string, CancellationToken> Class);                    // reads one class, and throws when it can't
+    Action<string, string, CancellationToken> Class,                     // reads one class, and throws when it can't
+    Func<string, string, int, CancellationToken, int?> Count);           // a class's instances, up to a number, or null when it's never counted
 
 // One namespace. Either read can fail alone: Problem is the class list's, InsideProblem that of the namespaces inside it.
 sealed record Town(string Path, IReadOnlyList<string> Classes, Unreadable? Problem, Unreadable? InsideProblem);
@@ -54,7 +55,7 @@ static class Region
         (await Get(t => { read(t); return true; }, limit, stop)).problem;
 
     // Each read has its own thread, because it blocks. One that ignores the limit is left behind, so that nothing waits for it.
-    static async Task<(T? value, Unreadable? problem)> Get<T>(Func<CancellationToken, T> read, TimeSpan limit, CancellationToken stop)
+    public static async Task<(T? value, Unreadable? problem)> Get<T>(Func<CancellationToken, T> read, TimeSpan limit, CancellationToken stop)
     {
         var late = CancellationTokenSource.CreateLinkedTokenSource(stop);
         var task = Task.Factory.StartNew(() => read(late.Token), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);

@@ -16,9 +16,10 @@ static class Drawing
 
     public static bool ThreeD(Choice choice, string adapter) => choice == Choice.Automatic ? !IsSoftware(adapter) : choice == Choice.ThreeD;
 
-    // The engine arguments to start again with, or null to carry on. The app always starts in the 3D renderer, and only a start
-    // can change that. Where that renderer can't run, Godot takes the other one by itself, which draws 3D too.
+    // The engine arguments to start again with, or null to carry on. The app always starts in the 3D renderer (Forward+), and only
+    // a start can change that. The other one draws 3D too. On a software adapter it's more than twice as fast, and Forward+
+    // crashes there on Windows on Arm, in the code that Windows' d3d10warp.dll makes for it.
     public static string[]? Restart(bool threeD, string method, string adapter, bool restarted) =>
-        threeD || restarted || method == "gl_compatibility" ? null
+        threeD && !IsSoftware(adapter) || restarted || method == "gl_compatibility" ? null
             : ["--rendering-method", "gl_compatibility", "--rendering-driver", IsSoftware(adapter) ? "opengl3_angle" : "opengl3"];
 }

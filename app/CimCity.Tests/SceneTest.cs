@@ -22,13 +22,15 @@ public class SceneTest
     readonly List<string> _restarts = new();
     static string Method => RenderingServer.GetCurrentRenderingMethod();
 
-    // The suite runs once in each renderer. In the 3D one the choice is 3D, or the app would restart on a runner with no GPU.
+    // The suite runs once in each renderer. In the 3D one the choice is 3D, and the app is told that it has already restarted, or
+    // it would do that on a runner with no GPU.
     [BeforeTest]
     public void UseItsOwnSettings()
     {
         _dir = Directory.CreateTempSubdirectory("cimcity-test-").FullName;
         Main.Settings = new Settings(_dir);
-        if (Method != "gl_compatibility") Main.Settings.Save(Choice.ThreeD);
+        Main.HasRestarted = Method != "gl_compatibility";
+        if (Main.HasRestarted) Main.Settings.Save(Choice.ThreeD);
         _restarts.Clear();
         Main.Restart = (_, args) => { _restarts.Add(string.Join(" ", args)); return true; };
     }
@@ -54,7 +56,8 @@ public class SceneTest
         {
             if (name == "Denied") throw new UnauthorizedAccessException("not for you");
             if (name == "Failed") throw new InvalidOperationException("the provider said no");
-        });
+        },
+        (_, name, _, _) => name == "Fine" ? 150 : throw new InvalidOperationException("the provider said no"));
 
     // Loads the scene and waits until the heading says something other than that it's reading.
     async Task<(string heading, List<TreeItem> towns)> Open(int seconds = 90)
@@ -97,6 +100,162 @@ public class SceneTest
         AssertThat(log.Contains(id, StringComparison.OrdinalIgnoreCase)).IsFalse();
     }
 
+    // Opens the made-up device and waits until its city is drawn and counted.
+    async Task<(Main main, CityView city)> OpenCity()
+    {
+        Main.Reader = Fake;
+        Main.MachineId = () => "0f8fad5b-d9cb-469f-a165-70867728950e";
+        await Open(10);
+        var (main, city) = ((Main)_runner!.Scene(), _runner.Scene().GetNode<CityView>("%City"));
+        for (var i = 0; i < 200 && (city.Pieces == 0 || Homes(main).Any(b => main.Residents(b) == "Not counted yet")); i++) await _runner.AwaitMillis(100);
+        await _runner.AwaitMillis(1500);   // buildings change size once a second
+        return (main, city);
+    }
+
+    static IEnumerable<Building> Homes(Main main) => main.City!.Settlements.SelectMany(s => s.Districts).SelectMany(d => d.Buildings);
+
+    static Image Shot(CityView city, string name)
+    {
+        var img = city.Texture.GetImage();
+        Directory.CreateDirectory(Path.Combine(Here(), "out"));
+        img.SavePng(Path.Combine(Here(), "out", $"{name}-{Method}.png"));
+        return img;
+    }
+
+    static int Colours(Image img)
+    {
+        var colours = new HashSet<Color>();
+        for (int y = 0; y < img.GetHeight(); y += 2) for (int x = 0; x < img.GetWidth(); x += 2) colours.Add(img.GetPixel(x, y));
+        return colours.Count;
+    }
+
+    [TestCase("TwoD")]
+    [TestCase("ThreeD")]
+    public async Task ItsBuildingsHaveTheSizeOfTheirClassAndSayWhatTheyAre(string choice)
+    {
+        Main.Settings.Save(Enum.Parse<Choice>(choice));
+        var (main, city) = await OpenCity();
+        foreach (var b in Homes(main)) AssertThat(city.BandOf(b)).IsEqual(b.Class == "Fine" ? Art.Band(150) : 0);
+        var fine = Homes(main).First(b => b.Class == "Fine");
+        city.Look(new Vector2(fine.At.X, fine.At.Y), 12);
+        await _runner!.AwaitMillis(300);
+        // The pointer at half the building's height, as a user would point at it.
+        var at = city.On(new Vector2(fine.At.X, fine.At.Y), Art.Models[Art.Building("Fine", Art.Band(150))].Height / 2);
+        AssertThat(city.At(at) == fine).IsTrue();
+        city._GuiInput(new InputEventMouseMotion { Position = at });
+        var sign = _runner.Scene().GetNode<Control>("%Sign");
+        AssertThat(sign.Visible).IsTrue();
+        AssertThat(sign.GetNode<Label>("Text").Text).StartsWith("Fine\nroot").EndsWith("150 instances");
+        Shot(city, $"building-{choice}");
+    }
+
+    // Every kind of ground shows its own colour, where the plan says it is.
+    [TestCase]
+    public async Task TheCityIsDrawnWhereThePlanSays()
+    {
+        var (main, city) = await OpenCity();
+        var plan = main.City!;
+        var road = plan.Roads.First(c => Cell.Ways.All(w => !Homes(main).Any(b => b.At == c + w)) && Scenery.Road(plan, c).Model == Art.Of("road-straight"));
+        city.Look(new Vector2(road.X, road.Y), 14);
+        await _runner!.AwaitMillis(300);
+        var img = Shot(city, "plan");
+        AssertThat(Colours(img)).IsGreater(20);
+        Color Pixel(Vector2 tile) { var p = city.On(tile) / city.Size * img.GetSize(); return img.GetPixel((int)p.X, (int)p.Y); }
+        var tarmac = Pixel(new Vector2(road.X + .2f, road.Y + .2f));
+        AssertThat(Math.Abs(tarmac.G - tarmac.B) < .12f && tarmac.G < .65f).IsTrue();
+        var open = Enumerable.Range(-6, 13).SelectMany(x => Enumerable.Range(-3, 7).Select(y => road + new Cell(x, y)))
+            .First(c => !plan.Roads.Contains(c) && Cell.Ways.All(w => !Homes(main).Any(b => b.At == c + w)) && !plan.Settlements.SelectMany(s => s.Districts).Any(d => d.Parks.Contains(c) || d.Buildings.Any(b => b.At == c)));
+        var grass = Pixel(new Vector2(open.X, open.Y));
+        AssertThat(grass.G > grass.R && grass.G > grass.B + .1f).IsTrue();
+    }
+
+    // Two road tiles side by side are one road: no line where they meet, wherever that falls between the picture's pixels.
+    [TestCase]
+    public async Task TheTilesOfARoadJoinWithoutALine()
+    {
+        var (main, city) = await OpenCity();
+        var plan = main.City!;
+        bool Straight(Cell c) => plan.Roads.Contains(c) && Scenery.Road(plan, c) is { Turn: 0 or 2 } p && p.Model == Art.Of("road-straight");
+        var road = plan.Roads.First(c => Straight(c) && Straight(c + new Cell(1, 0)));
+        var worst = 0f;
+        foreach (var (wide, shift) in new[] { 9f, 12f, 14f, 23f, 31f }.SelectMany(w => Enumerable.Range(0, 6).Select(s => (w, s * w / 2460))))
+        {
+            city.Look(new Vector2(road.X + .5f + shift, road.Y), wide);
+            await _runner!.AwaitMillis(120);
+            var img = city.Texture.GetImage();
+            Color At(float x) { var p = city.On(new Vector2(road.X + x, road.Y + .15f)) / city.Size * img.GetSize(); return img.GetPixel((int)p.X, (int)p.Y); }
+            var middle = At(0);
+            for (var x = -.2f; x <= 1.2f; x += .01f) worst = Math.Max(worst, Math.Abs(At(x).G - middle.G));
+        }
+        AssertThat(worst).IsLess(.04f);
+    }
+
+    // Kenney's grass is the same green in 3D as in 2D and in either renderer, give or take: not washed out by the light.
+    [TestCase("TwoD")]
+    [TestCase("ThreeD")]
+    public async Task TheGrassIsAsGreenAsItsPaint(string choice)
+    {
+        Main.Settings.Save(Enum.Parse<Choice>(choice));
+        var (_, city) = await OpenCity();
+        city.Look(new Vector2(-1000, -1000), 10);
+        await _runner!.AwaitMillis(300);
+        var (seen, paint) = (city.Texture.GetImage().GetPixel(3, 3), new Color("#5FA047"));
+        AssertThat(Math.Max(Math.Max(Math.Abs(seen.R - paint.R), Math.Abs(seen.G - paint.G)), Math.Abs(seen.B - paint.B))).IsLess(.06f);
+    }
+
+    [TestCase]
+    public async Task TheUserCanMoveAroundInIt()
+    {
+        var (main, city) = await OpenCity();
+        city.Look(city.Middle, 20);
+        var (middle, wide) = (city.Middle, city.Wide);
+        var at = city.Size / 2 + new Vector2(60, 40);
+        var under = city.Ground(at);
+        city._GuiInput(new InputEventMouseButton { ButtonIndex = MouseButton.WheelUp, Pressed = true, Position = at });
+        AssertThat(city.Wide).IsLess(wide);
+        AssertThat(city.Ground(at).DistanceTo(under)).IsLess(.05f);   // the pointer's place stays under it
+        city._GuiInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = at });
+        city._GuiInput(new InputEventMouseMotion { Position = at + new Vector2(30, 20) });
+        AssertThat(city.Ground(at + new Vector2(30, 20)).DistanceTo(under)).IsLess(.05f);
+        city._GuiInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = false, Position = at });
+        middle = city.Middle;
+        city._GuiInput(new InputEventMouseMotion { Position = at });
+        AssertThat(city.Middle.DistanceTo(middle)).IsLess(.001f);
+        city._GuiInput(new InputEventKey { Keycode = Key.Right, Pressed = true });
+        AssertThat(city.Middle.X).IsGreater(middle.X);
+        // Choosing a class in the list goes to its building.
+        var row = List.GetRoot().GetChildren().First(t => t.GetText(0) == @"root\good").GetChildren().First(c => c.GetText(0) == "Fine");
+        row.Select(0);
+        await _runner!.AwaitMillis(200);
+        var home = main.City!.Settlements.First(s => s.Town.Path == @"root\good").Districts.SelectMany(d => d.Buildings).First(b => b.Class == "Fine").At;
+        AssertThat(city.Middle.DistanceTo(new Vector2(home.X, home.Y))).IsLess(.01f);
+    }
+
+    // This device's own city, from close by and from far away, and how long a moving view takes to draw.
+    [TestCase]
+    public async Task ThisDevicesCityIsDrawnInTime()
+    {
+        await Open();
+        var city = _runner!.Scene().GetNode<CityView>("%City");
+        for (var i = 0; i < 200 && city.Pieces == 0; i++) await _runner.AwaitMillis(100);
+        AssertThat(city.Pieces).IsGreater(1000);
+        foreach (var wide in new[] { 16f, 50f, 150f, 10000f })
+        {
+            city.Look(city.Middle, wide);
+            await _runner.AwaitMillis(400);
+            var time = System.Diagnostics.Stopwatch.StartNew();
+            const int frames = 20;
+            for (var n = 0; n < frames; n++)
+            {
+                city.Look(city.Middle + new Vector2(n % 2 == 0 ? .5f : -.5f, 0), city.Wide);
+                await _runner.AwaitIdleFrame();
+            }
+            Console.WriteLine($"moving view, {city.Wide:F0} tiles wide, {Method} on {RenderingServer.GetVideoAdapterName()}: {time.Elapsed.TotalMilliseconds / frames:F0} ms a frame");
+            await _runner.AwaitMillis(400);
+            AssertThat(Colours(Shot(city, $"device-{(wide > 1000 ? "all" : wide)}"))).IsGreater(50);
+        }
+    }
+
     [TestCase]
     public async Task TheListIsDrawn()
     {
@@ -105,9 +264,7 @@ public class SceneTest
         var img = _runner.Scene().GetViewport().GetTexture().GetImage();
         Directory.CreateDirectory(Path.Combine(Here(), "out"));
         img.SavePng(Path.Combine(Here(), "out", $"list-{Method}.png"));
-        var colours = new HashSet<Color>();
-        for (int y = 0; y < img.GetHeight(); y += 2) for (int x = 0; x < img.GetWidth(); x += 2) colours.Add(img.GetPixel(x, y));
-        AssertThat(colours.Count).IsGreater(20);
+        AssertThat(Colours(img)).IsGreater(20);
     }
 
     [TestCase]
@@ -167,13 +324,15 @@ public class SceneTest
         AssertThat(_restarts.Count).IsEqual(0);
     }
 
-    // On a software adapter in the 3D renderer the app starts again in 2D, and this copy reads nothing.
-    [TestCase]
-    public async Task LeftToItselfItFitsTheAdapter()
+    // On a software adapter in the 3D renderer the app starts again in the other one, and this copy reads nothing.
+    [TestCase("Automatic")]
+    [TestCase("ThreeD")]
+    public async Task ItsRendererFitsTheAdapter(string choice)
     {
         var reads = 0;
         Main.Reader = Fake with { Classes = (_, _) => { Interlocked.Increment(ref reads); return []; } };
-        Main.Settings.Save(Choice.Automatic);
+        Main.Settings.Save(Enum.Parse<Choice>(choice));
+        Main.HasRestarted = false;
         var restart = Method != "gl_compatibility" && Drawing.IsSoftware(RenderingServer.GetVideoAdapterName());
         _runner = ISceneRunner.Load("res://Main.tscn", true);
         await _runner.AwaitMillis(1000);

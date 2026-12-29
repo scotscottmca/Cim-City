@@ -1,0 +1,83 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>CimCity app art bake</title>
+<!-- Draws the rewrite's models for tools/art/bake-app.mjs, which serves this page and saves what window.BAKE returns. -->
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const TILE = 96, SHADE = 48, REACH = 3;   // pixels a tile in top.png and shadows.png; a shadow's cell is REACH tiles square, with the model's plot at its south-west
+const SUN = new THREE.Vector3(-.5, 1.25, .42);   // from the south-west, so shadows fall to the north-east
+const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.setClearColor(0, 0);
+
+function scene(o, turn) {
+  const s = new THREE.Scene(); s.add(new THREE.HemisphereLight('#ffffff', '#8a9a7a', 1.7));
+  const sun = new THREE.DirectionalLight('#fff6e8', 2); sun.position.copy(SUN).multiplyScalar(12); sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, near: 1, far: 40 }); sun.shadow.bias = -.0008; s.add(sun);
+  o.rotation.y = turn; o.traverse(q => { if (q.isMesh) q.castShadow = q.receiveShadow = true; }); s.add(o); return s;
+}
+function shot(s, cam, w, h, over = 2) {
+  renderer.setSize(w * over, h * over); renderer.render(s, cam);
+  const c = canvas(w, h), x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(renderer.domElement, 0, 0, w, h); return c;
+}
+// Straight down on the ground from west to east and north to south.
+function above(west, east, north, south) {
+  const c = new THREE.OrthographicCamera(west, east, -north, -south, .1, 40); c.position.set(0, 20, 0); c.up.set(0, 0, -1); c.lookAt(0, 0, 0); return c;
+}
+function look(size) {
+  const r = Math.hypot(...size) / 2 * 1.02, c = new THREE.OrthographicCamera(-r, r, r, -r, -50, 50);
+  c.position.set(1, .82, 1.2).normalize(); c.lookAt(0, 0, 0); c.position.y += size[1] / 2; return c;
+}
+
+// The biggest colours by surface: each triangle's colour is its texture's at its middle, or its material's own.
+function colours(mesh, texture) {
+  let px; if (texture) { const c = canvas(texture.width, texture.height), x = c.getContext('2d'); x.drawImage(texture, 0, 0); px = x.getImageData(0, 0, c.width, c.height); }
+  const g = mesh.geometry, p = g.attributes.position, uv = g.attributes.uv, ix = g.index, mats = [].concat(mesh.material), v = [0, 1, 2].map(() => new THREE.Vector3()), found = [];
+  let all = 0; const count = ix ? ix.count : p.count;
+  for (let t = 0; t < count; t += 3) {
+    const i = [0, 1, 2].map(k => ix ? ix.getX(t + k) : t + k); i.forEach((n, k) => v[k].fromBufferAttribute(p, n));
+    const area = v[1].clone().sub(v[0]).cross(v[2].clone().sub(v[0])).length() / 2; all += area; let rgb;
+    if (px) { const at = (get, size) => Math.min(size - 1, Math.max(0, Math.floor((i.reduce((a, n) => a + get.call(uv, n), 0) / 3 % 1 + 1) % 1 * size))), n = (at(uv.getY, px.height) * px.width + at(uv.getX, px.width)) * 4; rgb = [...px.data.slice(n, n + 3)]; }
+    else { const mat = mats[g.groups.length ? g.groups.find(q => t >= q.start && t < q.start + q.count).materialIndex : 0]; rgb = mat.color.getHexString().match(/../g).map(h => parseInt(h, 16)); }
+    const near = found.find(f => Math.hypot(...f.rgb.map((c, k) => c - rgb[k])) < 36); if (near) near.area += area; else found.push({ rgb, area });
+  }
+  return found.map(f => ({ hex: '#' + f.rgb.map(c => c.toString(16).padStart(2, '0')).join('').toUpperCase(), share: Math.round(f.area / all * 100) })).filter(f => f.share >= 1).sort((a, b) => b.share - a.share).slice(0, 8);
+}
+
+window.BAKE = async models => {
+  const load = new GLTFLoader(), pics = new THREE.TextureLoader(), textures = {}, out = {};
+  const COLS = 16, rows = Math.ceil(models.length * 4 / COLS), top = canvas(COLS * TILE, rows * TILE), shade = canvas(COLS * SHADE * REACH, rows * SHADE * REACH);
+  for (const [n, m] of models.entries()) {
+    const src = (await load.loadAsync(m.name + '.glb')).scene; let parts = []; src.traverse(o => { if (o.isMesh) parts.push(o); });
+    if (m.texture) { textures[m.texture] ??= await pics.loadAsync(m.texture); Object.assign(textures[m.texture], { flipY: false, colorSpace: THREE.SRGBColorSpace, magFilter: THREE.NearestFilter }); }
+    // One mesh with several materials comes as several parts.
+    const group = new THREE.Group(), box = new THREE.Box3(), seen = [], names = []; let triangles = 0;
+    for (const q of parts) {
+      q.material.metalness = 0; names.push(q.material.name);
+      seen.push([q, colours(q, m.texture ? textures[m.texture].image : null)]);
+      if (m.texture) { q.material.map = textures[m.texture]; q.material.color.set('#fff'); } else if (m.paint?.[q.material.name]) q.material.color.set(m.paint[q.material.name]);
+      q.geometry.computeBoundingBox(); box.union(q.geometry.boundingBox); triangles += (q.geometry.index?.count ?? q.geometry.attributes.position.count) / 3; group.add(q.clone());
+    }
+    const size = box.getSize(new THREE.Vector3()).toArray(), scale = m.width / Math.max(size[0], size[2]);
+    // Several parts: each one's share of the whole surface.
+    const surface = q => { const g = q.geometry, p = g.attributes.position, ix = g.index, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(); let s = 0; for (let t = 0; t < (ix ? ix.count : p.count); t += 3) { const i = k => ix ? ix.getX(t + k) : t + k; a.fromBufferAttribute(p, i(0)); b.fromBufferAttribute(p, i(1)).sub(a); c.fromBufferAttribute(p, i(2)).sub(a); s += b.cross(c).length(); } return s; };
+    const whole = seen.reduce((s, [q]) => s + surface(q), 0), all = seen.flatMap(([q, cs]) => cs.map(c => ({ hex: c.hex, share: Math.round(c.share * surface(q) / whole) }))).filter(c => c.share).sort((a, b) => b.share - a.share);
+    const facts = { size: size.map(v => +v.toFixed(3)), low: +box.min.y.toFixed(3), scale: +scale.toFixed(4), triangles, materials: names, colours: all, cell: n * 4 };
+    const stand = () => { const g = group.clone(), h = new THREE.Group(); g.scale.setScalar(scale); g.position.y = -box.min.y * scale; h.add(g); return h; };
+    const made = turn => scene(stand(), turn);
+    for (let w = 0; w < 4; w++) {   // facing north, as in the file, then east, south and west
+      const turn = -w * Math.PI / 2, k = n * 4 + w, x = k % COLS, y = Math.floor(k / COLS);
+      top.getContext('2d').drawImage(shot(made(turn), above(-.5, .5, -.5, .5), TILE, TILE), x * TILE, y * TILE);
+      const s = made(turn); s.traverse(q => { if (q.isMesh) { q.receiveShadow = false; q.material = Object.assign(q.material.clone(), { colorWrite: false, depthWrite: false }); } });
+      const g = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.ShadowMaterial({ opacity: 1 })); g.rotation.x = -Math.PI / 2; g.receiveShadow = true; s.add(g);
+      if (m.band !== undefined || /^(tree|bush)/.test(m.name)) shade.getContext('2d').drawImage(shot(s, above(-.5, REACH - .5, .5 - REACH, .5), SHADE * REACH, SHADE * REACH), x * SHADE * REACH, y * SHADE * REACH);
+    }
+    const s = made(-Math.PI / 2 - .0001), shown = size.map(v => v * scale);
+    out[m.name] = { facts, picture: shot(s, look(shown), 320, 320).toDataURL('image/webp', .92) };
+  }
+  return { top: top.toDataURL('image/png'), shadows: shade.toDataURL('image/png'), models: out };
+};
+</script>

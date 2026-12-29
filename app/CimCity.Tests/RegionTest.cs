@@ -19,7 +19,8 @@ public class RegionTest
     static Reader Fake(Func<string, IReadOnlyList<string>>? classes = null, Func<string, IReadOnlyList<string>>? inside = null) => new(
         (ns, _) => inside?.Invoke(ns) ?? ns switch { "root" => ["broken", "a", "denied"], @"root\a" => ["b"], _ => [] },
         (ns, _) => classes?.Invoke(ns) ?? ["One", "Two"],
-        (_, _, _) => { });
+        (_, _, _) => { },
+        (_, _, _, _) => 0);
 
     static Town Find(IEnumerable<Town> towns, string path) => towns.Single(t => t.Path == path);
     static string Text(Unreadable? u) => u == null ? "read" : $"{u.Mark} | {u.Sign} | {u.Reason}";

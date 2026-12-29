@@ -42,6 +42,7 @@ tests/      smoke.py: Playwright run-through of the built page; live.py: live mo
             a11y.py: axe audit; perf.py: frame cost from a Chromium trace; story.py: live changes on the sample city;
             desktop.mjs: the real desktop app over CDP
 tools/      art/bake.mjs: bakes the map's sprite sheets (web/brand/art) from Kenney's CC0 kits
+            art/bake-app.mjs: takes the rewrite's models (app/CimCity/art) from the same kits and writes docs/kenney-models.md
 docs/       guide, live-contract.md (the live API), test plan, map brief, privacy and terms (built into the site)
 ```
 

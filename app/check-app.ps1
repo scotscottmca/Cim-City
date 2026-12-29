@@ -1,12 +1,12 @@
 # Runs the exported app from outside, with no test code in it (docs/test-plan.md): from a read-only copy of its folder it
-# asks for no elevation, draws in 3D or 2D as the graphics adapter or the settings say, shows a window, lists every namespace or fences it off, isn't blank, uses nothing installed on the
+# asks for no elevation, draws in 3D or 2D as the graphics adapter or the settings say, shows a window, draws the city, lists every namespace or fences it off, isn't blank, uses nothing installed on the
 # machine, closes when asked with exit code 0, leaves no process, and writes only where statement 54 allows.
 #   pwsh app/check-app.ps1 -Exe <CimCity.exe> [-Out <dir>] [-View 3d|2d] [-AsNewUser]
 # -View puts that choice in settings.json first, as the app's Settings do, and removes the file again. Without -AsNewUser it
 # stops if you have a settings.json of your own.
 # -AsNewUser is for CI: it needs elevation, makes a standard user that has never logged on, runs the app as that user, and
 # removes the user again. Without it the app runs as you, and only the app's own folders are compared.
-# Needs an unlocked desktop. It puts the window on top for a moment, but sends no mouse or keyboard input.
+# Needs an unlocked desktop. It sends no mouse or keyboard input.
 param([Parameter(Mandatory)][string]$Exe, [string]$Out = "$env:TEMP\cimcity-check", [ValidateSet('', '3d', '2d')][string]$View = '', [switch]$AsNewUser, [int]$TimeoutSec = 120)
 $ErrorActionPreference = 'Stop'
 Add-Type @"
@@ -16,8 +16,7 @@ public static class Wn {
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out Rc r);
-  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref Rc p);
-  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int t, uint f);
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr d, uint f);
 }
 "@
 Add-Type -AssemblyName System.Drawing
@@ -94,7 +93,7 @@ try {
   # The app may start itself again to change renderer, so every copy is followed, with its handle open: only that tells the
   # exit code later. The one that says how it draws is the app.
   $log = ''; $shownAfter = $null
-  while ((Get-Date) -lt $end -and $log -notmatch 'city laid out in|be laid out:|read failed') {
+  while ((Get-Date) -lt $end -and $log -notmatch 'city drawn in|be drawn:|be laid out:|read failed') {
     foreach ($q in Mine) { if (-not $seen[$q.Id]) { try { $null = $q.Handle; $seen[$q.Id] = $q } catch { } } }
     $live = @($seen.Values | Where-Object { -not $_.HasExited } | Sort-Object StartTime)
     if ($live) { $p = $live[-1] } elseif (-not (Mine)) { break }
@@ -111,10 +110,11 @@ try {
   # The adapter's name is the app's own word, but what follows from it is worked out here.
   $drawn = if ($log -match 'drawing in (2D|3D) \((automatic|chosen in Settings)\), (.*), (\w+) on (\w+)') { @{ view = $Matches[1]; why = $Matches[2]; adapter = $Matches[3]; method = $Matches[4]; driver = $Matches[5] } } else { @{} }
   $wantView = if ($View) { $View.ToUpper() } elseif ($drawn.adapter -match 'Basic Render|no graphics adapter') { '2D' } else { '3D' }
-  $wantMethod = if ($wantView -eq '2D') { 'gl_compatibility' } else { 'forward_plus' }
+  $wantMethod = if ($wantView -eq '2D' -or $drawn.adapter -match 'Basic Render|no graphics adapter') { 'gl_compatibility' } else { 'forward_plus' }
   $ended = @($seen.Values | Where-Object { $_.Id -ne $p.Id })
   Check 'it draws as the adapter or the settings say' ($drawn.view -eq $wantView -and $drawn.method -eq $wantMethod -and $drawn.why -eq $(if ($View) { 'chosen in Settings' } else { 'automatic' }) -and
-    $ended.Count -eq [int]($wantView -eq '2D') -and -not ($ended | Where-Object { -not $_.HasExited -or $_.ExitCode })) "$($drawn.view ?? 'nothing') ($($drawn.why)), $($drawn.method) on $($drawn.driver), $($drawn.adapter); $($ended.Count) restarts, exit codes $(($ended | Where-Object HasExited | ForEach-Object { '0x{0:X8}' -f $_.ExitCode }) -join ', ')"
+    $ended.Count -eq [int]($wantMethod -eq 'gl_compatibility') -and -not ($ended | Where-Object { -not $_.HasExited -or $_.ExitCode })) "$($drawn.view ?? 'nothing') ($($drawn.why)), $($drawn.method) on $($drawn.driver), $($drawn.adapter); $($ended.Count) restarts, exit codes $(($ended | Where-Object HasExited | ForEach-Object { '0x{0:X8}' -f $_.ExitCode }) -join ', ')"
+  Check 'it draws its city that way' ($log -match 'city drawn in (2D|3D) in \S+ s: ([\d,. ]+) models' -and $Matches[1] -eq $wantView -and [int]($Matches[2] -replace '\D') -gt 1000) $(if ($log -match 'city drawn in.*|the city couldn.*') { $Matches[0].Trim() } else { 'no word of it' })
   $listed = @{}
   foreach ($l in $log -split '\r?\n') {
     if ($l -match '^\S+ \S+ (root.*?): (?:(\d+) classes listed$|(Fenced off)|(Roadworks))') { $listed[$Matches[1]] = if ($Matches[2]) { $Matches[2] } elseif ($Matches[3]) { 'denied' } else { 'error' } }
@@ -122,13 +122,17 @@ try {
 
   if ($up) {
     $h = $p.MainWindowHandle
-    [void][Wn]::SetWindowPos($h, [IntPtr]-1, 0, 0, 0, 0, 0x13); Start-Sleep 1
-    $r = New-Object Wn+Rc; [void][Wn]::GetClientRect($h, [ref]$r); $o = New-Object Wn+Rc; [void][Wn]::ClientToScreen($h, [ref]$o)
-    $b = New-Object Drawing.Bitmap $r.R, $r.B; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($o.L, $o.T, 0, 0, $b.Size); $g.Dispose()
-    [void][Wn]::SetWindowPos($h, [IntPtr]-2, 0, 0, 0, 0, 0x13)
-    $colours = [Collections.Generic.HashSet[int]]::new()
-    for ($y = 0; $y -lt $b.Height; $y += 2) { for ($x = 0; $x -lt $b.Width; $x += 2) { [void]$colours.Add($b.GetPixel($x, $y).ToArgb()) } }
-    $b.Save("$Out\app.png"); $b.Dispose()
+    $r = New-Object Wn+Rc; [void][Wn]::GetClientRect($h, [ref]$r)
+    # A software adapter can take seconds over the first picture of the city, so look again until its grass shows.
+    $looked = [Diagnostics.Stopwatch]::StartNew()
+    do {
+      if ($looked.Elapsed.TotalSeconds -gt 1) { Start-Sleep 1 }
+      $b = New-Object Drawing.Bitmap $r.R, $r.B; $g = [Drawing.Graphics]::FromImage($b); $d = $g.GetHdc(); [void][Wn]::PrintWindow($h, $d, 3); $g.ReleaseHdc($d); $g.Dispose()   # what's in the window, whatever lies over it
+      $colours = [Collections.Generic.HashSet[int]]::new(); $green = 0; $all = 0
+      for ($y = 0; $y -lt $b.Height; $y += 4) { for ($x = 0; $x -lt $b.Width; $x += 4) { $c = $b.GetPixel($x, $y); [void]$colours.Add($c.ToArgb()); $all++; if ($c.G - $c.R -gt 25 -and $c.G - $c.B -gt 25) { $green++ } } }
+      $b.Save("$Out\app.png"); $b.Dispose()
+    } until ($green -gt $all * .1 -or $looked.Elapsed.TotalSeconds -gt 30)
+    Check 'the city can be seen' ($green -gt $all * .1) "$([int](100 * $green / $all))% of the window is grass or roofs, $([int]$looked.Elapsed.TotalSeconds) s after the log said so"
     Check 'the window isn''t blank' ($colours.Count -gt 20) "$($colours.Count) colours sampled, $($r.R)x$($r.B)"
 
     # "Nothing installed first": every library comes with the app or with Windows (its Defender looks into every .NET
