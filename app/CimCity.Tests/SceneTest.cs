@@ -165,7 +165,7 @@ public class SceneTest
         AssertThat(grass.G > grass.R && grass.G > grass.B + .1f).IsTrue();
     }
 
-    // Two road tiles side by side are one road, at any distance: no line where they meet.
+    // Two road tiles side by side are one road: no line where they meet, wherever that falls between the picture's pixels.
     [TestCase]
     public async Task TheTilesOfARoadJoinWithoutALine()
     {
@@ -174,10 +174,10 @@ public class SceneTest
         bool Straight(Cell c) => plan.Roads.Contains(c) && Scenery.Road(plan, c) is { Turn: 0 or 2 } p && p.Model == Art.Of("road-straight");
         var road = plan.Roads.First(c => Straight(c) && Straight(c + new Cell(1, 0)));
         var worst = 0f;
-        foreach (var wide in new[] { 9f, 14f, 23f })
+        foreach (var (wide, shift) in new[] { 9f, 12f, 14f, 23f, 31f }.SelectMany(w => Enumerable.Range(0, 6).Select(s => (w, s * w / 2460))))
         {
-            city.Look(new Vector2(road.X + .5f, road.Y), wide);
-            await _runner!.AwaitMillis(300);
+            city.Look(new Vector2(road.X + .5f + shift, road.Y), wide);
+            await _runner!.AwaitMillis(120);
             var img = city.Texture.GetImage();
             Color At(float x) { var p = city.On(new Vector2(road.X + x, road.Y + .15f)) / city.Size * img.GetSize(); return img.GetPixel((int)p.X, (int)p.Y); }
             var middle = At(0);

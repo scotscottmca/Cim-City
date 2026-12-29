@@ -11,7 +11,9 @@ description: "Where CimCity stands as of December 29, 2026: what's shipped, what
 ## Shipped
 
 December 29:
-- **The rewrite lays the device out as a region** (#83): every namespace is a city, town or village by its class count, with districts by subject, streets that grow out from a centre, and roads that reach every building. The development machine's 101 namespaces and 8,491 classes take under a second. The same device gives the same city on every launch, and another device gives a different one, from a hash of Windows' machine ID. The layout is plain C# and nothing draws it yet.
+- **The rewrite draws the city** (#84, still open): roads, ground, parks and a building for every class, in 3D or as a 2D map from above, with the same layout and controls. Each class is counted slowly in the background, and its building gets one of eight sizes from its number of instances. Pointing at a building shows its class, namespace, district and count, and choosing a row in the list goes there. @@NUM@@
+- **Every Kenney model in the rewrite is recorded** (#103): 27 so far, from three kits, in `docs/kenney-models.md`, with its file, size, fit, materials, colours and a picture. A test fails if the app has a model with no complete record. CIM City's own models (#104) are designed from it.
+- **The rewrite lays the device out as a region** (#83): every namespace is a city, town or village by its class count, with districts by subject, streets that grow out from a centre, and roads that reach every building. The development machine's 101 namespaces and 8,491 classes take under a second. The same device gives the same city on every launch, and another device gives a different one, from a hash of Windows' machine ID. The layout is plain C#.
 
 December 28:
 - **The repository is public** (#106), so its CI runs are free. The full history, issues, pull requests, CI logs and stored test results were checked first: no secrets, and nothing personal beyond the commit authors' email addresses and two test machines' names. Secret scanning, push protection and private vulnerability reporting are on, and an outside contributor's CI run needs approval.
@@ -92,9 +94,10 @@ The machine this is developed on is a ConfigMgr site server with the client inst
 
 The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`, statement 42). Today's app gets fixes only. New features go into the rewrite, using the drift report as its checklist.
 
-1. **Draw the city, with its buildings (#84).** The layout (#83) says where everything is. Drawing it needs Kenney's road and suburban kits, each model recorded as it's used (#103), and it has to work in 3D and in 2D (#81). In 2D it has to keep the buildings drawn and still hide cars behind them, and what panning costs without a GPU has to be measured.
+1. **Finish the buildings (#84):** friendly names above the raw ones, crews when a class changes size, fences and roadworks for what can't be read, and a decision on associations, which the app doesn't count although statement 12 gives every building its size from its count.
 2. **Then the rest of the first milestone, "Explore the city":** interiors and queries (#85) and search with the taxi tour (#86).
-3. **On today's app:** decide on the browser opening after a script navigation (#111). Fixes only.
+3. **Check the city without a GPU (#81):** over Remote Desktop on a server with none, and in a Session Host session.
+4. **On today's app:** decide on the browser opening after a script navigation (#111). Fixes only.
 
 **Waiting on the owner:**
 - **#6:** the signing choice and its secrets.
@@ -103,24 +106,23 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 
 | # | Priority | Milestone | Issue | Left |
 |---|---|---|---|---|
-| #81 | P1 | Explore the city | Rewrite: choose 3D or 2D from the graphics adapter | The choice and its setting are built. Left: check it over Remote Desktop with no GPU and in a Remote Desktop Session Host session, and the city drawn both ways (#84). |
-| #84 | P2 | Explore the city | Rewrite: buildings, size and names | Can start; the roads and the ground come with it. |
+| #81 | P1 | Explore the city | Rewrite: choose 3D or 2D from the graphics adapter | The choice and its setting are built. The city is drawn both ways. Left: check it over Remote Desktop with no GPU and in a Remote Desktop Session Host session. |
+| #84 | P2 | Explore the city | Rewrite: buildings, size and names | Drawn, with eight sizes from the counts. Left: friendly names, crews on a size change, fences and roadworks on the map, and associations. |
 | #85 | P2 | Explore the city | Rewrite: building interiors and read-only queries | Can start. |
-| #86 | P2 | Explore the city | Rewrite: search, go direct, and the taxi tour | Waits on the city being drawn (#84). |
-| #103 | P2 | Explore the city | Rewrite: document every Kenney model used | Starts with the first Kenney model used. |
+| #86 | P2 | Explore the city | Rewrite: search, go direct, and the taxi tour | Can start. |
 | #110 | P3 | Explore the city | Rewrite: Godot's controller support adds DirectInput registry keys | Find a switch, or a change to statement 54. |
-| #87 | P2 | v1 | Rewrite: transit layers | Waits on the city being drawn (#84). |
-| #88 | P2 | v1 | Rewrite: real traffic | Waits on the city being drawn (#84). |
-| #90 | P2 | v1 | Rewrite: emergency services and garbage | Waits on the city being drawn (#84). |
+| #87 | P2 | v1 | Rewrite: transit layers | Can start. |
+| #88 | P2 | v1 | Rewrite: real traffic | Can start. |
+| #90 | P2 | v1 | Rewrite: emergency services and garbage | Can start. |
 | #92 | P2 | v1 | Rewrite: resource budget and background pause | Can start. |
 | #6 | P3 | v1 | Desktop: packaging and signing for Windows 11 | The signing choice and its secrets. No installer. |
-| #89 | P3 | v1 | Rewrite: construction for everything new | Waits on the city being drawn (#84). |
-| #91 | P3 | v1 | Rewrite: save and load a city | Waits on the city being drawn (#84). |
+| #89 | P3 | v1 | Rewrite: construction for everything new | Can start. |
+| #91 | P3 | v1 | Rewrite: save and load a city | Can start. |
 | #93 | P3 | v1 | Rewrite: relaunch as admin | Can start. |
 | #94 | P3 | v1 | Rewrite: usage ping | The Worker, the ping and the privacy page. |
 | #95 | P3 | v1 | Rewrite: carry over what's kept | Can start. |
 | #96 | P3 | v1 | Rewrite: Kenney art for the beta | Runs through the whole beta. |
-| #104 | P3 | v1 | Rewrite: CIM City's own models, scripted in Blender | Waits on #103; gates version 1. |
+| #104 | P3 | v1 | Rewrite: CIM City's own models, scripted in Blender | Can start from `docs/kenney-models.md`; gates version 1. |
 | #97 | P4 | v1 | Retire the browser viewer, export script and site | Blocked until the rewrite catches up. |
 | #105 | P3 | v1.5 | Rewrite: ConfigMgr city | After version 1. |
 | #11 | P4 | v1.5 | ConfigMgr: review of the neighborhood grouping by a product expert | Needs an expert. |
@@ -132,4 +134,4 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 | #101 | P4 |  | Device testing: run rounds unattended when device testing starts again | Parked until device testing starts again. |
 | #102 | P4 |  | Usage ping: consider a hosted analytics service | An idea for later. |
 
-28 open. Closed since the move: #83 (the city layout), #106 (going public), #79 (engine smoke test), #82 (every namespace), #80 (the app skeleton), #100 (the real app tested in CI), #109 (renderer caches) and #113 (the flaky check and the site deploy), #98 and #99 (the desktop app tested in CI, with real input), #5, #13, #14, #16, #19, #24, #50, #51 and #53 (built, or carried into the rewrite by #92, #95, #101 and #105), #78 (relabel as 0.9.0), #55, #61, #10, #7, #74, #75, #58, #62, #64 and #8 (replaced by rewrite issues #86, #88, #90, #92 and #96), #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).
+27 open. Closed since the move: #103 (the record of Kenney models), #83 (the city layout), #106 (going public), #79 (engine smoke test), #82 (every namespace), #80 (the app skeleton), #100 (the real app tested in CI), #109 (renderer caches) and #113 (the flaky check and the site deploy), #98 and #99 (the desktop app tested in CI, with real input), #5, #13, #14, #16, #19, #24, #50, #51 and #53 (built, or carried into the rewrite by #92, #95, #101 and #105), #78 (relabel as 0.9.0), #55, #61, #10, #7, #74, #75, #58, #62, #64 and #8 (replaced by rewrite issues #86, #88, #90, #92 and #96), #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).

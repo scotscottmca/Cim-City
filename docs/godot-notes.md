@@ -18,6 +18,7 @@ When a note turns out wrong, or a new trap costs time, change this file in the s
 ## Drawing the city
 
 - **Draw repeated models with `MultiMesh`, one for each model in each area.** One `MultiMesh` for the whole city is drawn in full whenever any of it is in view, because Godot can't skip single instances. Split by district, so that districts out of view cost nothing. (Docs: [MultiMesh](https://docs.godotengine.org/en/stable/tutorials/performance/using_multimesh.html), [mesh LOD](https://docs.godotengine.org/en/stable/tutorials/3d/mesh_lod.html))
+- **Give each 2D sprite of a sheet a layer of its own, in a `Texture2DArray`.** In one big picture, the smaller copies (mipmaps) mix a sprite with the next one, and faint lines show between tiles when zoomed out. (Seen here, #84)
 - **Build a `MultiMesh` at run time, not in a saved scene.** One made from a GLB's mesh can lose the mesh when the scene is packed and saved. (Reported)
 - **Click on boxes, not on meshes.** Give each building a box collision shape from its bounds. A shape made from the full mesh is the slowest kind, and works only on static bodies. (Docs: [3D collision shapes](https://docs.godotengine.org/en/stable/tutorials/physics/collision_shapes_3d.html))
 - **A mesh built in code needs normals,** from `GenerateNormals()` for example, or it doesn't take shadows. If a face is missing, fix the order of its corners. Don't turn culling off to hide it. (Reported)
