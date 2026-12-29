@@ -46,6 +46,7 @@ public partial class CityView : TextureRect
     public float Wide { get; private set; } = 60;
     internal int Pieces { get; private set; }
     internal int Moving { get; private set; }
+    internal int Drawn => _movers.Values.Sum(m => m.VisibleInstanceCount);   // of those, in 3D
     internal event Action<Building?, Settlement?>? Pointed;
     internal event Action? Moved;
 
