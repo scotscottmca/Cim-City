@@ -6,7 +6,9 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Threading;
+using System.Threading.Tasks;
 using Godot;
+using Microsoft.Win32;
 using Env = System.Environment;
 
 public partial class Main : Control
@@ -20,7 +22,17 @@ public partial class Main : Control
     internal static Settings Settings = new(Folder(Env.SpecialFolder.ApplicationData));
     internal static Func<Main, string[], bool> Restart = StartAgain;
     internal static Func<string> MachineId = ReadMachineId;
-    internal static string ReadMachineId() => "";
+
+    // Windows' own ID for this machine. It goes straight into Dice.Device, which hashes it, and nowhere else (statement 15).
+    internal static string ReadMachineId()
+    {
+        if (!OperatingSystem.IsWindows()) return "";
+        using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+        using var key = machine.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography");
+        return key?.GetValue("MachineGuid") as string ?? "";
+    }
+
+    // Where everything is, once the device has been read. Nothing draws it yet.
     internal CityMap? City { get; private set; }
 
     static string Folder(Env.SpecialFolder parent) => Path.Combine(Env.GetFolderPath(parent), "CimCity");
@@ -58,6 +70,7 @@ public partial class Main : Control
             if (_stop.IsCancellationRequested) return;   // the window has closed
             _heading.Text = Summary(towns);
             _log.Write($"{towns.Count} namespaces read in {time.Elapsed.TotalSeconds:F1} s. {_heading.Text}");
+            await LayOut(towns);
         }
         catch (Exception e)
         {
@@ -65,6 +78,31 @@ public partial class Main : Control
             _heading.Text = $"Couldn't read this device: {e.Message}";
             _log.Write($"read failed: {e}");
         }
+    }
+
+    async Task LayOut(IReadOnlyList<Town> towns)
+    {
+        var time = Stopwatch.StartNew();
+        CityMap city;
+        string plan;
+        try
+        {
+            (city, plan) = await Task.Run(() =>
+            {
+                var map = CityMap.Lay(towns, Dice.Device(MachineId()), _stop.Token);
+                return (map, map.Fingerprint());
+            });
+        }
+        catch (Exception e)   // the list is still there without it
+        {
+            if (!_stop.IsCancellationRequested) _log.Write($"the city couldn't be laid out: {e}");
+            return;
+        }
+        if (_stop.IsCancellationRequested) return;
+        int Of(Kind kind) => city.Settlements.Count(s => s.Kind == kind);
+        _log.Write($"city laid out in {time.Elapsed.TotalSeconds:F1} s: {Count(Of(Kind.City), "city", "cities")}, {Count(Of(Kind.Town), "town", "towns")}, "
+            + $"{Count(Of(Kind.Village), "village", "villages")}, {Count(city.Settlements.Sum(s => s.Districts.Sum(d => d.Buildings.Count)), "building", "buildings")}. Plan {plan}");
+        City = city;
     }
 
     // 3D or 2D, from the adapter this copy got. False when it has started another copy in the right renderer instead.

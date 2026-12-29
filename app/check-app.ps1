@@ -94,7 +94,7 @@ try {
   # The app may start itself again to change renderer, so every copy is followed, with its handle open: only that tells the
   # exit code later. The one that says how it draws is the app.
   $log = ''; $shownAfter = $null
-  while ((Get-Date) -lt $end -and $log -notmatch 'namespaces read in') {
+  while ((Get-Date) -lt $end -and $log -notmatch 'city laid out in|be laid out:|read failed') {
     foreach ($q in Mine) { if (-not $seen[$q.Id]) { try { $null = $q.Handle; $seen[$q.Id] = $q } catch { } } }
     $live = @($seen.Values | Where-Object { -not $_.HasExited } | Sort-Object StartTime)
     if ($live) { $p = $live[-1] } elseif (-not (Mine)) { break }
@@ -169,6 +169,13 @@ try {
   }
   Check 'every namespace is listed with every class, or fenced off' ($walked.Count -gt 20 -and [int]($listed['root\cimv2'] -replace '\D') -gt 500 -and -not $wrong) $(
     "$($listed.Count) listed, $(@($listed.Values -eq 'denied').Count) of them fenced off, $(@($listed.Values -eq 'error').Count) roadworks; PowerShell finds $($walked.Count), $(@($walked.Values -eq 'denied').Count) of them denied; root\cimv2: $($listed['root\cimv2'] ?? 'nothing')$(if ($moved) { "; $moved changed while it ran" })$(if ($wrong) { '; ' + (@($wrong | Select-Object -First 10) -join '; ') })")
+  $built = if ($log -match 'city laid out in ([\d.]+) s: (.*), ([\d,.]+) buildings?\. Plan ([0-9A-F]{12})') { @{ s = $Matches[1]; kinds = $Matches[2]; n = [int]($Matches[3] -replace '\D'); plan = $Matches[4] } } else { @{ n = -1 } }
+  $classes = [int]($listed.Values | Where-Object { $_ -match '^\d+$' } | Measure-Object -Sum).Sum
+  Check 'the city is laid out, with a building for every class' ($built.n -eq $classes) "$($built.n) buildings for $classes classes, $($built.kinds), plan $($built.plan) in $($built.s) s"
+  # Statement 15: the machine's own ID is only ever used as a hash.
+  $id = (Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Cryptography).MachineGuid
+  $told = @("$local\app.log", "$roaming\settings.json" | Where-Object { (Test-Path $_) -and [IO.File]::ReadAllText($_).Contains($id, 'OrdinalIgnoreCase') })
+  Check 'the machine ID is in nothing it wrote' ($id.Length -gt 30 -and -not $told) $(if ($told) { $told -join '; ' } else { 'app.log and the settings' })
   $left = @(if (Test-Path $roaming) { Get-ChildItem $roaming -Recurse -Force | ForEach-Object FullName | Where-Object { $_ -ne $settings } })
   Check '%APPDATA%\CimCity holds only settings' (-not $left) $(if ($left) { $left -join '; ' } else { if ($settings) { "only settings.json: $([IO.File]::ReadAllText($settings))" } else { 'empty, nothing was chosen' } })
   if (Test-Path "$local\app.log") { Copy-Item "$local\app.log" $Out }
