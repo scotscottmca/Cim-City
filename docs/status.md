@@ -126,8 +126,8 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 | #93 | P3 | v1 | Rewrite: relaunch as admin | Can start. |
 | #94 | P3 | v1 | Rewrite: usage ping | The Worker, the ping and the privacy page. |
 | #95 | P3 | v1 | Rewrite: carry over what's kept | Can start. |
-| #96 | P3 | v1 | Rewrite: Kenney art for the beta | Runs through the whole beta, now with ANIMPIC's models first and Kenney's for what they lack. The issue's text still says Kenney only. |
-| #104 | P3 | v1 | Rewrite: CIM City's own models, scripted in Blender | Can start from `docs/kenney-models.md` and the record in `cim-city-art`; gates version 1. |
+| #96 | P3 | v1 | Rewrite: ANIMPIC and Kenney art for the beta | The city is done. Left: more houses and a clearer view from far away, then interiors, people and traffic. |
+| #104 | P3 | v1 | Rewrite: CIM City's own models, scripted in Blender | Can start from `docs/kenney-models.md` and the record in `cim-city-art`; needs written descriptions of ANIMPIC's models; gates version 1. |
 | #97 | P4 | v1 | Retire the browser viewer, export script and site | Blocked until the rewrite catches up. |
 | #105 | P3 | v1.5 | Rewrite: ConfigMgr city | After version 1. |
 | #11 | P4 | v1.5 | ConfigMgr: review of the neighborhood grouping by a product expert | Needs an expert. |
