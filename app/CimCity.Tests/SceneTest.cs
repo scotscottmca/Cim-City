@@ -383,6 +383,198 @@ public class SceneTest
         _runner.Scene().GetViewport().GetTexture().GetImage().SavePng(Path.Combine(Here(), "out", $"names-{Method}.png"));
     }
 
+    // ---------- inside a house (#85) ----------
+
+    static Resident Disk(string id, string volume, ulong size, ulong free, uint type = 3) => new([("DeviceID", id), ("Name", id), ("VolumeName", volume), ("Size", size), ("FreeSpace", free), ("DriveType", type)], ["DeviceID"]);
+    static readonly Resident[] Disks = [Disk("C:", "", 999, 821), Disk("D:", "Storage", 1000, 803), Disk("F:", "Storage2", 2000, 705), Disk("P:", "Plex", 17300, 5200, 4)];
+
+    // The made-up device again, with this many disks in one class.
+    static Reader WithDisks(int counted, Func<IReadOnlyList<Resident>>? read = null) => Fake with
+    {
+        Namespaces = (_, _) => [],
+        Classes = (_, _) => ["Win32_LogicalDisk", "Fine"],
+        Count = (_, name, _, _) => name == "Fine" ? _fine : counted,
+        Residents = (_, _, most, _) => [.. (read?.Invoke() ?? Disks).Take(most)]
+    };
+
+    // Opens it, and puts the pointer on the disks' building.
+    async Task<(Main main, CityView city, Building home, Vector2 at)> OpenAtTheDisks(Reader reader)
+    {
+        Main.Reader = reader;
+        Main.MachineId = () => "0f8fad5b-d9cb-469f-a165-70867728950e";
+        await Open(10);
+        var (main, city) = ((Main)_runner!.Scene(), _runner.Scene().GetNode<CityView>("%City"));
+        for (var i = 0; i < 200 && (city.Pieces == 0 || Homes(main).Any(b => main.Residents(b) == "Not counted yet")); i++) await _runner.AwaitMillis(100);
+        var home = Homes(main).First(b => b.Class == "Win32_LogicalDisk");
+        city.Look(new Vector2(home.At.X, home.At.Y), 12);
+        await _runner.AwaitMillis(1500);
+        return (main, city, home, city.On(new Vector2(home.At.X, home.At.Y), .1f));
+    }
+
+    static void Click(CityView city, Vector2 at, Vector2 moved = default)
+    {
+        city._GuiInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = at });
+        if (moved != default) city._GuiInput(new InputEventMouseMotion { Position = at + moved });
+        city._GuiInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = false, Position = at + moved });
+    }
+
+    Inside Indoors => _runner!.Scene().GetNode<Inside>("%Inside");
+
+    async Task<Inside> WaitInside(int signs)
+    {
+        var inside = Indoors;
+        for (var i = 0; i < 300 && inside.Signs.Count < signs; i++) await _runner!.AwaitMillis(100);
+        AssertThat(inside.IsVisibleInTree()).IsTrue();
+        AssertThat(inside.Signs.Count).IsEqual(signs);
+        await _runner!.AwaitMillis(500);
+        return inside;
+    }
+
+    void ShotOfAll(string name)
+    {
+        Directory.CreateDirectory(Path.Combine(Here(), "out"));
+        _runner!.Scene().GetViewport().GetTexture().GetImage().SavePng(Path.Combine(Here(), "out", $"{name}-{Method}.png"));
+    }
+
+    [TestCase("TwoD")]
+    [TestCase("ThreeD")]
+    public async Task ClickingAHouseTakesItsFrontOff(string choice)
+    {
+        Main.Settings.Save(Enum.Parse<Choice>(choice));
+        var (main, city, home, at) = await OpenAtTheDisks(WithDisks(4));
+        city._GuiInput(new InputEventMouseMotion { Position = at });
+        AssertThat(_runner!.Scene().GetNode<Control>("%Sign").GetNode<Label>("Text").Text).EndsWith("4 instances\nClick to go inside");
+        Click(city, at);
+        var inside = await WaitInside(4);
+        AssertThat(city.IsVisibleInTree()).IsFalse();
+        AssertThat(inside.GetNode<Label>("%Class").Text).IsEqual($"{Names.Friendly("Win32_LogicalDisk")}\nWin32_LogicalDisk\n4 instances");
+        AssertThat(string.Join("|", inside.Signs.Select(s => s.Text))).IsEqual("C:\n18% full, 821 bytes free|D:  Storage\n20% full, 803 bytes free|F:  Storage2\n65% full, 705 bytes free|P:  Plex\nNetwork, 70% full, 5.1 KB free");
+        // Every room is in the picture, with a sign of its own that covers no other.
+        var picture = inside.GetNode<TextureRect>("%House");
+        var all = new Rect2(Vector2.Zero, picture.Size);
+        foreach (var s in inside.Signs) AssertThat(all.Encloses(s.GetRect())).IsTrue();
+        foreach (var a in inside.Signs) foreach (var b in inside.Signs.Where(b => b != a)) AssertThat(a.GetRect().Intersects(b.GetRect())).IsFalse();
+        var img = picture.Texture.GetImage();
+        if (Art.HasRooms) AssertThat(Colours(img)).IsGreater(100);
+        ShotOfAll($"house-{choice}");
+
+        // A click anywhere in a room is a click on whoever lives there.
+        var panel = inside.GetNode<Tree>("%Properties");
+        AssertThat(panel.IsVisibleInTree()).IsFalse();
+        picture.EmitSignal(Control.SignalName.GuiInput, new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = inside.RoomOf(2).GetCenter() });
+        AssertThat(panel.IsVisibleInTree()).IsTrue();
+        AssertThat(string.Join("|", panel.GetRoot().GetChildren().Select(r => $"{r.GetText(0)}={r.GetText(1)}"))).IsEqual("DeviceID=F:|Name=F:|VolumeName=Storage2|Size=2000|FreeSpace=705|DriveType=3");
+        await _runner!.AwaitMillis(300);
+        foreach (var s in inside.Signs) AssertThat(new Rect2(Vector2.Zero, picture.Size).Encloses(s.GetRect())).IsTrue();   // the picture is narrower now
+        ShotOfAll($"house-resident-{choice}");
+        inside.Signs[0].EmitSignal(BaseButton.SignalName.Pressed);
+        AssertThat(panel.GetRoot().GetChild(0).GetText(1)).IsEqual("C:");
+
+        inside.GetNode<Button>("%Back").EmitSignal(BaseButton.SignalName.Pressed);
+        AssertThat(city.IsVisibleInTree() && !inside.IsVisibleInTree()).IsTrue();
+        AssertThat(city.Middle.DistanceTo(new Vector2(home.At.X, home.At.Y))).IsLess(.01f);
+    }
+
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    public async Task ASmallerHouseHasFewerRooms(int residents)
+    {
+        Main.Settings.Save(Choice.ThreeD);
+        var (_, city, _, at) = await OpenAtTheDisks(WithDisks(residents, () => Disks[..residents]));
+        Click(city, at);
+        await WaitInside(residents);
+        ShotOfAll($"house-of-{residents}");
+    }
+
+    // Dragging the map with the pointer on a house isn't a click, and a class with more instances has no way in yet.
+    [TestCase]
+    public async Task OnlyAClickOnAHouseGoesIn()
+    {
+        var (main, city, _, at) = await OpenAtTheDisks(WithDisks(4));
+        Click(city, at, new Vector2(40, 0));
+        AssertThat(Indoors.IsVisibleInTree()).IsFalse();
+        var fine = Homes(main).First(b => b.Class == "Fine");
+        city.Look(new Vector2(fine.At.X, fine.At.Y), 12);
+        at = city.On(new Vector2(fine.At.X, fine.At.Y), .1f);
+        city._GuiInput(new InputEventMouseMotion { Position = at });
+        AssertThat(_runner!.Scene().GetNode<Control>("%Sign").GetNode<Label>("Text").Text).EndsWith("150 instances");
+        Click(city, at);
+        AssertThat(Indoors.IsVisibleInTree()).IsFalse();
+    }
+
+    // The same by keyboard alone: Enter on the class's row goes in, and Escape comes out.
+    [TestCase]
+    public async Task TheKeyboardGoesInAndOut()
+    {
+        var (_, city, _, _) = await OpenAtTheDisks(WithDisks(4));
+        var row = List.GetRoot().GetChildren().Single().GetChildren().First(c => Raw(c) == "Win32_LogicalDisk");
+        row.Select(0);
+        List.EmitSignal(Tree.SignalName.ItemActivated);
+        var inside = await WaitInside(4);
+        AssertThat(inside.Signs[0].HasFocus()).IsTrue();
+        _runner!.SimulateKeyPressed(Key.Escape);
+        await _runner.AwaitMillis(200);
+        AssertThat(city.IsVisibleInTree() && !inside.IsVisibleInTree()).IsTrue();
+        // Choosing another row while inside goes to that building.
+        List.EmitSignal(Tree.SignalName.ItemActivated);
+        await WaitInside(4);
+        List.GetRoot().GetChildren().Single().GetChildren().First(c => Raw(c) == "Fine").Select(0);
+        AssertThat(city.IsVisibleInTree()).IsTrue();
+    }
+
+    // What the count said can be out of date by the time the door opens.
+    [TestCase]
+    public async Task ItSaysWhyThereIsNobodyToSee()
+    {
+        Func<IReadOnlyList<Resident>> read = () => throw new InvalidOperationException("the provider said no");
+        var (_, city, _, at) = await OpenAtTheDisks(WithDisks(4, () => read()));
+        var says = Indoors.GetNode<Label>("%Says");
+        async Task<string> Enter()
+        {
+            Click(city, at);
+            for (var i = 0; i < 100 && (!says.IsVisibleInTree() || says.Text.StartsWith("Reading")); i++) await _runner!.AwaitMillis(50);
+            var text = says.Text;
+            AssertThat(Indoors.Signs.Count).IsEqual(0);
+            Indoors.GetNode<Button>("%Back").EmitSignal(BaseButton.SignalName.Pressed);
+            return text;
+        }
+        AssertThat(await Enter()).IsEqual("Roadworks. Couldn't read: an error\nthe provider said no");
+        read = () => [];
+        AssertThat(await Enter()).IsEqual("Nobody lives here any more: the class has no instances now.");
+        read = () => [.. Disks, .. Disks];
+        AssertThat(await Enter()).IsEqual("The class has more than 4 instances now, so it's moving to a bigger building. There's no way into those yet.");
+    }
+
+    // A slow class doesn't hold the window up, and its answer isn't shown to someone who has left.
+    [TestCase]
+    public async Task LeavingBeforeItIsReadIsFine()
+    {
+        using var go = new ManualResetEventSlim();
+        var (_, city, _, at) = await OpenAtTheDisks(WithDisks(4, () => { go.Wait(20000); return Disks; }));
+        Click(city, at);
+        await _runner!.AwaitMillis(300);
+        AssertThat(Indoors.GetNode<Label>("%Says").Text).IsEqual("Reading...");
+        Indoors.GetNode<Button>("%Back").EmitSignal(BaseButton.SignalName.Pressed);
+        go.Set();
+        await _runner.AwaitMillis(500);
+        AssertThat(city.IsVisibleInTree() && !Indoors.IsVisibleInTree()).IsTrue();
+        AssertThat(Indoors.Signs.Count).IsEqual(0);
+    }
+
+    // This device's own disks, read by the app itself.
+    [TestCase]
+    public async Task ThisDevicesDisksAreAtHome()
+    {
+        var disks = Wmi.Reader.Residents(@"root\cimv2", "Win32_LogicalDisk", 100, CancellationToken.None);
+        if (!House.Fits(disks.Count)) { Console.WriteLine($"{disks.Count} disks here, which isn't a house"); return; }
+        var (_, city, _, at) = await OpenAtTheDisks(WithDisks(disks.Count) with { Residents = (_, name, most, stop) => Wmi.Reader.Residents(@"root\cimv2", name, most, stop) });
+        Click(city, at);
+        var inside = await WaitInside(disks.Count);
+        AssertThat(string.Join(" ", inside.Signs.Select(s => s.Text[..2]).Order())).IsEqual(string.Join(" ", DriveInfo.GetDrives().Select(d => d.Name[..2]).Order()));
+        ShotOfAll("house-device");
+    }
+
     [TestCase]
     public async Task TheListIsDrawn()
     {

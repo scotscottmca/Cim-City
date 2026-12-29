@@ -49,8 +49,8 @@ function colours(mesh, texture) {
 
 window.BAKE = async models => {
   const load = new GLTFLoader(), pics = new THREE.TextureLoader(), textures = {}, out = {};
-  const COLS = 16, rows = Math.ceil(models.length * 4 / COLS), top = canvas(COLS * TILE, rows * TILE), shade = canvas(COLS * SHADE * REACH, rows * SHADE * REACH);
-  for (const [n, m] of models.entries()) {
+  const COLS = 16, onMap = models.filter(m => !m.room), rows = Math.ceil(onMap.length * 4 / COLS), top = canvas(COLS * TILE, rows * TILE), shade = canvas(COLS * SHADE * REACH, rows * SHADE * REACH);
+  for (const m of models) {
     const src = (await load.loadAsync(m.name + '.glb')).scene; let parts = []; src.traverse(o => { if (o.isMesh) parts.push(o); });
     if (m.texture) { textures[m.texture] ??= await pics.loadAsync(m.texture); Object.assign(textures[m.texture], { flipY: false, colorSpace: THREE.SRGBColorSpace, magFilter: THREE.NearestFilter }); }
     // One mesh with several materials comes as several parts.
@@ -65,11 +65,11 @@ window.BAKE = async models => {
     // Several parts: each one's share of the whole surface.
     const surface = q => { const g = q.geometry, p = g.attributes.position, ix = g.index, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(); let s = 0; for (let t = 0; t < (ix ? ix.count : p.count); t += 3) { const i = k => ix ? ix.getX(t + k) : t + k; a.fromBufferAttribute(p, i(0)); b.fromBufferAttribute(p, i(1)).sub(a); c.fromBufferAttribute(p, i(2)).sub(a); s += b.cross(c).length(); } return s; };
     const whole = seen.reduce((s, [q]) => s + surface(q), 0), all = seen.flatMap(([q, cs]) => cs.map(c => ({ hex: c.hex, share: Math.round(c.share * surface(q) / whole) }))).reduce((l, c) => { const same = l.find(o => o.hex === c.hex); if (same) same.share += c.share; else l.push(c); return l; }, []).filter(c => c.share).sort((a, b) => b.share - a.share);
-    const facts = { size: size.map(v => +v.toFixed(3)), low: +box.min.y.toFixed(3), scale: +scale.toFixed(4), triangles, materials: [...new Set(names)], colours: all, cell: n * 4 };
+    const facts = { size: size.map(v => +v.toFixed(3)), low: +box.min.y.toFixed(3), scale: +scale.toFixed(4), triangles, materials: [...new Set(names)], colours: all, ...(!m.room && { cell: onMap.indexOf(m) * 4 }) };
     const stand = () => { const g = group.clone(), h = new THREE.Group(); g.scale.setScalar(scale); g.position.y = -box.min.y * scale; h.add(g); return h; };
     const made = turn => scene(stand(), turn);
-    for (let w = 0; w < 4; w++) {   // facing north, as in the file, then east, south and west
-      const turn = -w * Math.PI / 2, k = n * 4 + w, x = k % COLS, y = Math.floor(k / COLS);
+    for (let w = 0; w < 4 && !m.room; w++) {   // facing north, as in the file, then east, south and west
+      const turn = -w * Math.PI / 2, k = onMap.indexOf(m) * 4 + w, x = k % COLS, y = Math.floor(k / COLS);
       top.getContext('2d').drawImage(shot(made(turn), above(-.5, .5, -.5, .5), TILE, TILE), x * TILE, y * TILE);
       const s = made(turn); s.traverse(q => { if (q.isMesh) { q.receiveShadow = false; q.material = Object.assign(q.material.clone(), { colorWrite: false, depthWrite: false }); } });
       const g = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.ShadowMaterial({ opacity: 1 })); g.rotation.x = -Math.PI / 2; g.receiveShadow = true; s.add(g);
