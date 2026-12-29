@@ -106,7 +106,7 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 
 | # | Priority | Milestone | Issue | Left |
 |---|---|---|---|---|
-| #81 | P1 | Explore the city | Rewrite: choose 3D or 2D from the graphics adapter | The choice and its setting are built. The city is drawn both ways. Left: check it over Remote Desktop with no GPU and in a Remote Desktop Session Host session, and the crash when 3D is forced on Windows on Arm without a graphics card. |
+| #81 | P1 | Explore the city | Rewrite: choose 3D or 2D from the graphics adapter | The choice and its setting are built. The city is drawn both ways. Left: check it over Remote Desktop with no GPU and in a Remote Desktop Session Host session. |
 | #84 | P2 | Explore the city | Rewrite: buildings, size and names | Drawn, with eight sizes from the counts. Left: friendly names, crews on a size change, fences and roadworks on the map, and associations. |
 | #85 | P2 | Explore the city | Rewrite: building interiors and read-only queries | Can start. |
 | #86 | P2 | Explore the city | Rewrite: search, go direct, and the taxi tour | Can start. |

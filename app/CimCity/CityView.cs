@@ -162,9 +162,11 @@ public partial class CityView : TextureRect
 
     void SetUp3D()
     {
+        // The Compatibility renderer adds the sun to the finished picture, where the same light counts for far more.
+        var adds = RenderingServer.GetCurrentRenderingMethod() == "gl_compatibility";
         _port.Msaa3D = Viewport.Msaa.Msaa4X;
         _camera = new Camera3D { Fov = Lens, KeepAspect = Camera3D.KeepAspectEnum.Width };
-        _light = new DirectionalLight3D { ShadowEnabled = true, LightEnergy = .75f, LightColor = new Color("#fff6e8") };
+        _light = new DirectionalLight3D { ShadowEnabled = true, LightEnergy = adds ? .14f : .75f, LightColor = new Color("#fff6e8") };
         var air = new Godot.Environment
         {
             BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = new Color("#66A349"),
