@@ -483,3 +483,88 @@ All of them are CC0, by Kenney (kenney.nl), from Kenney Game Assets All-in-1 3.9
 | Colours in the file | `#73EDDD` 100% |
 | Repainted by the app | grass `#5FA047` |
 | Moving parts | None |
+
+## fence
+
+![fence](kenney-models/fence.webp)
+
+| | |
+|---|---|
+| Kit and file | City Kit - Suburban 2.0, `fence.glb` |
+| Used for | Round a class or namespace that this user isn't allowed to read |
+| Look | A close-boarded garden fence in brown wood, with a thicker post at each end. |
+| Fit | Two in a row close one side of a plot, just inside its edge. It runs from west to east (X). |
+| Size in the file (X, Y, Z) | 0.47 × 0.27 × 0.07 |
+| As drawn (X, Y, Z) | 0.47 × 0.27 × 0.07 tiles, scaled by 0.99 |
+| Triangles | 88 |
+| Materials | colormap, texture `suburban.png` |
+| Colours in the file | `#DC855E` 73%, `#C06E4C` 27% |
+| Moving parts | None |
+
+## barrier
+
+![barrier](kenney-models/barrier.webp)
+
+| | |
+|---|---|
+| Kit and file | City Kit - Roads 2.2, `construction-barrier.glb` |
+| Used for | Round a class or namespace that couldn't be read for any other reason, and across the road while a crew works |
+| Look | A pale blue-grey concrete road barrier, wide at the foot and narrow at the top. |
+| Fit | Two in a row close one side of a plot, just inside its edge. It runs from north to south (Z). |
+| Size in the file (X, Y, Z) | 0.14 × 0.13 × 0.23 |
+| As drawn (X, Y, Z) | 0.18 × 0.17 × 0.3 tiles, scaled by 1.33 |
+| Triangles | 60 |
+| Materials | colormap, texture `roads.png` |
+| Colours in the file | `#8389A4` 52%, `#A4ACCE` 38%, `#BDC6EE` 10% |
+| Moving parts | None |
+
+## cone
+
+![cone](kenney-models/cone.webp)
+
+| | |
+|---|---|
+| Kit and file | City Kit - Roads 2.2, `construction-cone.glb` |
+| Used for | At the corners of roadworks, and beside a crew at work |
+| Look | An orange traffic cone with a broad white band, on a square orange foot. |
+| Fit | Stands on the corner of a plot. |
+| Size in the file (X, Y, Z) | 0.07 × 0.09 × 0.07 |
+| As drawn (X, Y, Z) | 0.12 × 0.15 × 0.12 tiles, scaled by 1.6 |
+| Triangles | 66 |
+| Materials | colormap, texture `roads.png` |
+| Colours in the file | `#FF8444` 78%, `#E9E9F1` 22% |
+| Moving parts | None |
+
+## beacon
+
+![beacon](kenney-models/beacon.webp)
+
+| | |
+|---|---|
+| Kit and file | City Kit - Roads 2.2, `construction-light.glb` |
+| Used for | Between the barriers of roadworks, and beside a crew at work |
+| Look | An upright panel with slanted orange and white stripes and a round lamp on top, on a dark foot. |
+| Fit | Stands in the middle of a plot's side. |
+| Size in the file (X, Y, Z) | 0.07 × 0.23 × 0.07 |
+| As drawn (X, Y, Z) | 0.1 × 0.31 × 0.1 tiles, scaled by 1.33 |
+| Triangles | 144 |
+| Materials | colormap, texture `roads.png` |
+| Colours in the file | `#515566` 24%, `#FF7944` 19%, `#BDC6EE` 18%, `#E9E9F1` 18%, `#8086A0` 12%, `#AAB2D6` 7%, `#959CBB` 1% |
+| Moving parts | None |
+
+## truck
+
+![truck](kenney-models/truck.webp)
+
+| | |
+|---|---|
+| Kit and file | Car Kit 3.1, `truck-flat.glb` |
+| Used for | The construction crew that comes when a building changes size |
+| Look | A white pickup with a short cab, light blue windows, yellow headlights, a dark grey bumper and sills, and an open, empty bed with a dark floor. |
+| Fit | Keeps to its own half of a road tile, and is the only model that moves about. It faces south (Z) in the file. |
+| Size in the file (X, Y, Z) | 1.5 × 1.3 × 2.75 |
+| As drawn (X, Y, Z) | 0.22 × 0.19 × 0.4 tiles, scaled by 0.15 |
+| Triangles | 2,488 |
+| Materials | colormap, texture `car.png` |
+| Colours in the file | `#6B6D82` 35%, `#E8E8F0` 34%, `#3C3C42` 16%, `#3A3A40` 10% |
+| Moving parts | None as drawn. In Kenney's file the four wheels are separate from the body, and here they are joined to it. |
