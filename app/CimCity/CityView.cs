@@ -146,6 +146,7 @@ public partial class CityView : TextureRect
             foreach (var g in pieces.GroupBy(p => p.Model))
             {
                 if (!_movers.TryGetValue(g.Key, out var many)) _port.AddChild(In3D(g.Key, _movers[g.Key] = many = Many3D(g.Key, Most)));
+                if (many.VisibleInstanceCount < 0) many.VisibleInstanceCount = 0;   // a new one starts at -1, for all of them
                 foreach (var p in g.Take(Most)) Put3D(many, many.VisibleInstanceCount++, p, 1);
             }
         }
