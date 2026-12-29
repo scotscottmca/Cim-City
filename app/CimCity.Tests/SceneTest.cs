@@ -165,6 +165,38 @@ public class SceneTest
         AssertThat(grass.G > grass.R && grass.G > grass.B + .1f).IsTrue();
     }
 
+    // Two road tiles side by side are one road, at any distance: no line where they meet.
+    [TestCase]
+    public async Task TheTilesOfARoadJoinWithoutALine()
+    {
+        var (main, city) = await OpenCity();
+        var plan = main.City!;
+        bool Straight(Cell c) => plan.Roads.Contains(c) && Scenery.Road(plan, c) is { Turn: 0 or 2 } p && p.Model == Art.Of("road-straight");
+        var road = plan.Roads.First(c => Straight(c) && Straight(c + new Cell(1, 0)));
+        var worst = 0f;
+        foreach (var wide in new[] { 9f, 14f, 23f })
+        {
+            city.Look(new Vector2(road.X + .5f, road.Y), wide);
+            await _runner!.AwaitMillis(300);
+            var img = city.Texture.GetImage();
+            Color At(float x) { var p = city.On(new Vector2(road.X + x, road.Y + .15f)) / city.Size * img.GetSize(); return img.GetPixel((int)p.X, (int)p.Y); }
+            var middle = At(0);
+            for (var x = -.2f; x <= 1.2f; x += .01f) worst = Math.Max(worst, Math.Abs(At(x).G - middle.G));
+        }
+        AssertThat(worst).IsLess(.04f);
+    }
+
+    // Kenney's grass is the same green in 3D as in 2D, give or take: not washed out by the light.
+    [TestCase]
+    public async Task TheGrassIsAsGreenAsItsPaint()
+    {
+        var (_, city) = await OpenCity();
+        city.Look(new Vector2(-1000, -1000), 10);
+        await _runner!.AwaitMillis(300);
+        var (seen, paint) = (city.Texture.GetImage().GetPixel(3, 3), new Color("#5FA047"));
+        AssertThat(Math.Max(Math.Max(Math.Abs(seen.R - paint.R), Math.Abs(seen.G - paint.G)), Math.Abs(seen.B - paint.B))).IsLess(.06f);
+    }
+
     [TestCase]
     public async Task TheUserCanMoveAroundInIt()
     {
