@@ -20,6 +20,9 @@ sealed class Census(Reader reader, IReadOnlyList<(string ns, Building building)>
         + @"Win32_NTLogEvent|Win32_ReliabilityRecords|Win32_Perf.*|SMS_StatusMessage|SMS_StatMsg.*|SMS_StatInsStr|SMS_StatAttr|__.*)$", RegexOptions.IgnoreCase);
     public static bool Skips(string name) => Skipped.IsMatch(name);
 
+    public TimeSpan Fresh { get; init; } = TimeSpan.FromSeconds(30);
+    public Task Again(Action<Building, Tally> found, CancellationToken stop) => Task.CompletedTask;
+
     // How long to rest after a read that took this long, on this many processors.
     public static TimeSpan Rest(TimeSpan took, int processors) =>
         TimeSpan.FromMilliseconds(Math.Clamp(took.TotalMilliseconds * Math.Max(1 / (Share * processors) - 1, 0), 5, 10000));

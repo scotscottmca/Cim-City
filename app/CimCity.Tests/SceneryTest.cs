@@ -113,6 +113,30 @@ public class SceneryTest
         foreach (var m in Art.Models.Where(m => m.Band != null)) AssertThat(Math.Max(m.Size[0], m.Size[2]) * m.Scale).IsLess(1);
     }
 
+    // A plot that can't be read is closed on every side, and plots next to each other are closed as one.
+    [TestCase]
+    public void WhatCannotBeReadIsClosedOffAllTheWayRound()
+    {
+        Cell one = new(5, 5), two = new(6, 5);
+        foreach (var mark in new[] { Mark.Fence, Mark.Roadworks })
+        {
+            string[] models = mark == Mark.Fence ? ["fence"] : ["barrier", "beacon", "cone"];
+            var alone = Scenery.Around([one], mark).ToList();
+            AssertThat(string.Join(" ", alone.Select(p => Art.Models[p.Model].Name).Distinct().Order())).IsEqual(string.Join(" ", models));
+            AssertThat(alone.All(p => Math.Max(Math.Abs(p.X - 5), Math.Abs(p.Y - 5)) is > .4f and < .5f)).IsTrue();
+            foreach (var way in Cell.Ways) AssertThat(Closed(alone, one, way)).IsGreater(.55);
+            var both = Scenery.Around([one, two], mark).ToList();
+            AssertThat(Closed(both, one, Cell.Ways[1])).IsEqual(0.0);
+            AssertThat(Closed(both, two, Cell.Ways[3])).IsEqual(0.0);
+            foreach (var way in new[] { 0, 2, 3 }) AssertThat(Closed(both, one, Cell.Ways[way])).IsGreater(.55);
+        }
+    }
+
+    // How much of one side of a plot has a fence or a barrier along it.
+    static double Closed(List<Piece> pieces, Cell c, Cell way) => pieces.Where(p => Art.Models[p.Model].Name is "fence" or "barrier"
+        && Math.Abs(p.X - c.X - way.X * .46) < .05 + Math.Abs(way.Y) * .4 && Math.Abs(p.Y - c.Y - way.Y * .46) < .05 + Math.Abs(way.X) * .4)
+        .Sum(p => Art.Models[p.Model] is var m && (way.X != 0) == (p.Turn % 2 == 0) ? m.Size[2] * m.Scale : m.Size[0] * m.Scale);
+
     [TestCase]
     public void AParkHasTreesInsideItsPlotAndAlwaysTheSame()
     {

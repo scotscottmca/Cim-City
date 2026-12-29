@@ -38,6 +38,45 @@ public class CensusTest
         AssertThat(tallies["Good"] == new Tally(7, null)).IsTrue();
     }
 
+    // After the first count it keeps counting, so that a building can change while the app is open.
+    [TestCase]
+    public async Task ItCountsAgainWhatItCouldCount()
+    {
+        var n = 0;
+        var asked = new List<string>();
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var census = new Census(Counting((_, name, _, _) =>
+        {
+            lock (asked) asked.Add(name);
+            return name switch { "Denied" => throw new UnauthorizedAccessException("no"), "Abstract" => null, "Failed" => throw new InvalidOperationException("no"), _ => Interlocked.Increment(ref n) };
+        }), [At("Denied", 0), At("Abstract", 1), At("Failed", 2), At("Near", 3), At("Far", 900)]) { Fresh = TimeSpan.FromMilliseconds(50) };
+        await census.Run((_, _) => { }, stop.Token);
+        AssertThat(asked.Count).IsEqual(5);
+        var tallies = new List<(string name, Tally tally)>();
+        try
+        {
+            await census.Again((b, t) => { lock (tallies) { tallies.Add((b.Class, t)); if (tallies.Count(x => x.name == "Far") == 3) stop.Cancel(); } }, stop.Token);
+        }
+        catch (OperationCanceledException) { }
+        var names = tallies.Select(t => t.name).ToList();
+        AssertThat(string.Join(" ", names.Distinct().Order())).IsEqual("Failed Far Near");   // what's closed to this user stays closed
+        AssertThat(names.Count(x => x == "Far")).IsEqual(3);
+        AssertThat(tallies.Where(t => t.name == "Far").Select(t => t.tally.Count!.Value).Distinct().Count()).IsEqual(3);
+    }
+
+    // Statement 53: no class more often than once every 2 seconds.
+    [TestCase]
+    public async Task ItLeavesAClassAloneForAWhile()
+    {
+        AssertThat(new Census(Counting((_, _, _, _) => 1), []).Fresh.TotalSeconds).IsGreaterEqual(2);
+        var asked = 0;
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        var census = new Census(Counting((_, _, _, _) => Interlocked.Increment(ref asked)), [At("Only", 0)]) { Fresh = TimeSpan.FromMilliseconds(400) };
+        await census.Run((_, _) => { }, stop.Token);
+        try { await census.Again((_, _) => { }, stop.Token); } catch (OperationCanceledException) { }
+        AssertThat(asked).IsBetween(2, 3);
+    }
+
     // Win32_Product makes Windows Installer check, and perhaps repair, every program. The others are slow or huge.
     [TestCase("Win32_Product", true)]
     [TestCase("win32_product", true)]

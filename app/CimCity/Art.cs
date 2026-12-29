@@ -34,6 +34,8 @@ static class Art
     public const int Top = 2000;   // counting further changes nothing
     public static int Band(int instances) => Array.FindLastIndex(From, n => instances >= n);
 
+    public static int Band(int instances, int now) => Band(instances);
+
     // A band's models. A class keeps its own of them in every band: its name chooses.
     static readonly int[][] Buildings = Enumerable.Range(0, From.Length).Select(b => Enumerable.Range(0, Models.Count).Where(n => Models[n].Band == b).ToArray()).ToArray();
     public static int Building(string name, int band) => Buildings[band][Dice.Seed(1, name) % (ulong)Buildings[band].Length];

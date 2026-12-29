@@ -105,6 +105,8 @@ public partial class CityView : TextureRect
     }
 
     internal int BandOf(Building b) => _bands[b];
+    internal Mark? MarkOf(Building b) => null;
+    internal int Moving => 0;
 
     // Not for every building that changes: counting goes on for minutes.
     public override void _Process(double delta)

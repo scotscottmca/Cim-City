@@ -21,6 +21,8 @@ static class Scenery
     public static Piece House(Building b, int band) => new(Art.Building(b.Class, band), System.Array.IndexOf(Cell.Ways, b.Front - b.At), b.At.X, b.At.Y);
     public static Piece? Ground(Building b, int band) => band < 4 ? null : new Piece(Pavement, 0, b.At.X, b.At.Y);
 
+    public static IEnumerable<Piece> Around(IReadOnlyCollection<Cell> cells, Mark mark) => [];
+
     // A few trees and a bush, a corner of the plot each, and always the same ones in the same park.
     public static IEnumerable<Piece> Park(Cell c)
     {

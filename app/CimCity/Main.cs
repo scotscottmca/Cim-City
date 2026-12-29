@@ -23,6 +23,7 @@ public partial class Main : Control
     internal static Settings Settings = new(Folder(Env.SpecialFolder.ApplicationData));
     internal static Func<Main, string[], bool> Restart = StartAgain;
     internal static Func<string> MachineId = ReadMachineId;
+    internal static TimeSpan Fresh = TimeSpan.FromSeconds(30);
 
     // Windows' own ID for this machine. It goes straight into Dice.Device, which hashes it, and nowhere else (statement 15).
     internal static string ReadMachineId()
