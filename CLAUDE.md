@@ -11,6 +11,10 @@ Do both in the same pull request as the change, without being asked:
 - **Update `docs/status.md`.** Move what shipped into Shipped, redo Recommended next steps, and take the open-issue table and count from `gh issue list`. Skip it only for a change that touches no issue and no plan, such as a typo.
 - **Re-render the site's screenshots** when the change alters how the map, a panel or a building interior looks: `node web/site/make_shots.mjs`. It writes `web/site/img/*.webp` and `web/brand/og-image.png`. Look at every image, and check that the alt text in `web/site/index.html` and the map legend in `docs/guide.md` still describe them.
 
+# The rewrite (`app/`)
+
+Read `docs/godot-notes.md` before changing anything in `app/`: it lists the Godot and C# traps that compile and then go wrong. When a new one costs time, or a note there proves wrong, update it in the same pull request.
+
 # Art
 
 Everything on the map comes from Kenney's kits, baked with `tools/art/bake.mjs`: buildings, roads, track, vehicles, people, trees, props, water and anything new. Draw nothing in code.

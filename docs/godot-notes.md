@@ -1,0 +1,62 @@
+---
+description: "Godot 4.8 and C# notes for the rewrite in app/: traps that compile and then go wrong, and how to avoid them."
+---
+
+# Godot notes for the rewrite
+
+Read this before changing anything in `app/`. It holds only what's easy to get wrong and what this project's own docs don't say elsewhere. What was measured on our devices is in `docs/intent/engine-choice.md`, and how to test is in `docs/test-plan.md`.
+
+Each note says how far to trust it:
+
+- **Docs:** checked against Godot's documentation on 29 December 2026.
+- **Reported:** seen by another project, not tried here. Confirm it before building on it.
+- **No label:** ordinary good practice, or how our own code already works.
+
+When a note turns out wrong, or a new trap costs time, change this file in the same pull request.
+
+## Drawing the city
+
+- **Draw repeated models with `MultiMesh`, one for each model in each area.** One `MultiMesh` for the whole city is drawn in full whenever any of it is in view, because Godot can't skip single instances. Split by district, so that districts out of view cost nothing. (Docs: [MultiMesh](https://docs.godotengine.org/en/stable/tutorials/performance/using_multimesh.html), [mesh LOD](https://docs.godotengine.org/en/stable/tutorials/3d/mesh_lod.html))
+- **Build a `MultiMesh` at run time, not in a saved scene.** One made from a GLB's mesh can lose the mesh when the scene is packed and saved. (Reported)
+- **Click on boxes, not on meshes.** Give each building a box collision shape from its bounds. A shape made from the full mesh is the slowest kind, and works only on static bodies. (Docs: [3D collision shapes](https://docs.godotengine.org/en/stable/tutorials/physics/collision_shapes_3d.html))
+- **A mesh built in code needs normals,** from `GenerateNormals()` for example, or it doesn't take shadows. If a face is missing, fix the order of its corners. Don't turn culling off to hide it. (Reported)
+- **Never set `Owner` on the nodes inside a GLB** if a script saves a scene. That writes every mesh into the `.tscn` as text. Nodes the script adds itself do need `Owner`, or they're silently left out. (Reported)
+
+## C#
+
+- **Touch the scene tree only from Godot's thread.** The compiler doesn't catch it. A background thread can build nodes that aren't in the tree yet, then hand them over with `CallDeferred`. (Docs: [thread-safe APIs](https://docs.godotengine.org/en/stable/tutorials/performance/thread_safe_apis.html))
+- **After every `await`, check that the window or node still exists.** `Main.cs` does it with `_stop.IsCancellationRequested`.
+- **Disconnect two kinds of signal handler yourself,** in `_ExitTree`, when the sender outlives the receiver: a lambda that captures a variable, and any handler added with `+=` to a signal we declared. Keep the lambda in a field so that `-=` can find it. Godot disconnects the rest. (Docs: [C# signals](https://docs.godotengine.org/en/stable/tutorials/scripting/c_sharp/c_sharp_signals.html))
+- **Don't pass strings to Godot in code that runs every frame.** Each one is converted to a `StringName` or `NodePath`. Use the generated `SignalName`, `MethodName` and `PropertyName`, and look nodes up once, in `_Ready`. (Docs: [C# basics](https://docs.godotengine.org/en/stable/tutorials/scripting/c_sharp/c_sharp_basics.html))
+- **Use `List` and `Dictionary` from .NET** for our own data. `Godot.Collections` is only for data that Godot itself needs.
+- **One Godot class in each file, with the same name as the file, and `partial`.** Otherwise Godot may not connect the script, or may fail when it reloads. (Reported)
+- **Look up C# names, don't guess them.** Most examples are GDScript, and enum names in C# often differ.
+
+## Changed in recent versions
+
+Older examples get these wrong. (Docs: upgrading to [4.7](https://docs.godotengine.org/en/stable/tutorials/migrating/upgrading_to_godot_4.7.html) and [4.8](https://docs.godotengine.org/en/stable/tutorials/migrating/upgrading_to_godot_4.8.html))
+
+- **4.8: Alt+Enter switches to full screen by itself.** Don't write our own. To turn it off, set `display/window/size/enable_toggle_fullscreen_shortcut` to false.
+- **4.8 needs .NET 10.**
+- **4.7: lines drawn in 2D are thinner,** because Godot no longer adds a soft edge. This matters for tram and metro lines on the 2D map.
+- **4.7: mouse and keyboard events no longer come from device `0`.** Check the type of the event instead.
+
+## Building and running
+
+- **Use .NET runtime 10.0.16 or later for the Godot editor.** Before that, the editor can crash or hang after it reloads our C#. If you can't update, set `DOTNET_ThreadPool_ThreadsToKeepAlive=-1` for the editor. This is about the editor, not the exported app. (Reported: [dotnet/runtime issue 135441](https://github.com/dotnet/runtime/issues/135441). The [fix for .NET 10](https://github.com/dotnet/runtime/pull/136481) is merged for 10.0.16.)
+- **If the first `--import` of a fresh checkout crashes as it closes, run it again.** The files it wrote were complete. (Reported on 4.7)
+- **Don't print thousands of lines with `GD.Print`** while the editor is open. It can hang the editor. (Reported)
+- **Look at the picture.** Passing tests don't show clipped text, an overlap or a wrong colour. After a change that can be seen, open the PNG that `SceneTest` saves in `app/CimCity.Tests/out`, and add one for the new state if there isn't one.
+
+## Models
+
+- **Record each model's size in metres** when it's added (#103). It's what the replacement has to match.
+- **For our own models (#104), Blender can run a script with no window:** `blender -b -P <script>.py`, ending in `bpy.ops.export_scene.gltf`. That's a way for CI to check that a script gives the same model again. (Reported)
+
+## Tools we looked at
+
+Looked at on 29 December 2026, by reading their source. None is installed, and the notes above are what was worth keeping.
+
+- **[Claude Code Game Studios](https://github.com/donchitos/claude-code-game-studios):** no. It brings its own process, which clashes with ours.
+- **[Godogen](https://github.com/htdt/godogen):** no. Its asset generator makes AI art, which statement 49 of `docs/intent/INTENT.md` rules out.
+- **[Godot-MCP](https://github.com/IvanMurzak/Godot-MCP):** not now. It compiles into the app, and it can't take a screenshot of the running game. Look again if [its issue 584](https://github.com/IvanMurzak/Godot-MCP/issues/584) is done, and then only in a throwaway worktree, with its local server and a token.
