@@ -110,10 +110,10 @@ try {
   # The adapter's name is the app's own word, but what follows from it is worked out here.
   $drawn = if ($log -match 'drawing in (2D|3D) \((automatic|chosen in Settings)\), (.*), (\w+) on (\w+)') { @{ view = $Matches[1]; why = $Matches[2]; adapter = $Matches[3]; method = $Matches[4]; driver = $Matches[5] } } else { @{} }
   $wantView = if ($View) { $View.ToUpper() } elseif ($drawn.adapter -match 'Basic Render|no graphics adapter') { '2D' } else { '3D' }
-  $wantMethod = if ($wantView -eq '2D') { 'gl_compatibility' } else { 'forward_plus' }
+  $wantMethod = if ($wantView -eq '2D' -or $drawn.adapter -match 'Basic Render|no graphics adapter') { 'gl_compatibility' } else { 'forward_plus' }
   $ended = @($seen.Values | Where-Object { $_.Id -ne $p.Id })
   Check 'it draws as the adapter or the settings say' ($drawn.view -eq $wantView -and $drawn.method -eq $wantMethod -and $drawn.why -eq $(if ($View) { 'chosen in Settings' } else { 'automatic' }) -and
-    $ended.Count -eq [int]($wantView -eq '2D') -and -not ($ended | Where-Object { -not $_.HasExited -or $_.ExitCode })) "$($drawn.view ?? 'nothing') ($($drawn.why)), $($drawn.method) on $($drawn.driver), $($drawn.adapter); $($ended.Count) restarts, exit codes $(($ended | Where-Object HasExited | ForEach-Object { '0x{0:X8}' -f $_.ExitCode }) -join ', ')"
+    $ended.Count -eq [int]($wantMethod -eq 'gl_compatibility') -and -not ($ended | Where-Object { -not $_.HasExited -or $_.ExitCode })) "$($drawn.view ?? 'nothing') ($($drawn.why)), $($drawn.method) on $($drawn.driver), $($drawn.adapter); $($ended.Count) restarts, exit codes $(($ended | Where-Object HasExited | ForEach-Object { '0x{0:X8}' -f $_.ExitCode }) -join ', ')"
   Check 'it draws its city that way' ($log -match 'city drawn in (2D|3D) in \S+ s: ([\d,. ]+) models' -and $Matches[1] -eq $wantView -and [int]($Matches[2] -replace '\D') -gt 1000) $(if ($log -match 'city drawn in.*|the city couldn.*') { $Matches[0].Trim() } else { 'no word of it' })
   $listed = @{}
   foreach ($l in $log -split '\r?\n') {

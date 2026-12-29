@@ -41,11 +41,12 @@ public class DrawingTest
     [TestCase(false, "forward_plus", "Microsoft Basic Render Driver", false, "--rendering-method gl_compatibility --rendering-driver opengl3_angle")]
     [TestCase(false, "forward_plus", "NVIDIA GeForce RTX 2060 SUPER", false, "--rendering-method gl_compatibility --rendering-driver opengl3")]
     [TestCase(true, "forward_plus", "NVIDIA GeForce RTX 2060 SUPER", false, "")]
-    [TestCase(true, "forward_plus", "Microsoft Basic Render Driver", false, "")]
+    [TestCase(true, "forward_plus", "Microsoft Basic Render Driver", false, "--rendering-method gl_compatibility --rendering-driver opengl3_angle")]   // twice as fast there, and the other one crashes on Arm
+    [TestCase(true, "forward_plus", "Microsoft Basic Render Driver", true, "")]
     [TestCase(false, "gl_compatibility", "Microsoft Basic Render Driver", false, "")]
     [TestCase(true, "gl_compatibility", "Intel(R) HD Graphics", false, "")]   // too old for the 3D renderer: Godot chose this one
     [TestCase(false, "forward_plus", "Microsoft Basic Render Driver", true, "")]   // never twice, whatever came up
-    public void ItRestartsOnceAndOnlyInto2D(bool threeD, string method, string adapter, bool restarted, string want) =>
+    public void ItRestartsOnceAtMost(bool threeD, string method, string adapter, bool restarted, string want) =>
         AssertThat(string.Join(" ", Drawing.Restart(threeD, method, adapter, restarted) ?? [])).IsEqual(want);
 
     [TestCase("Automatic")]

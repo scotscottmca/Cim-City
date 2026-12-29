@@ -54,7 +54,7 @@ public partial class Main : Control
     OptionButton _view = null!;
     Label _hint = null!;
 
-    static bool HasRestarted => OS.GetCmdlineUserArgs().Contains(Restarted);
+    internal static bool HasRestarted = OS.GetCmdlineUserArgs().Contains(Restarted);   // the tests change it
 
     public override async void _Ready()
     {

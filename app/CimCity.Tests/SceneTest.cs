@@ -22,13 +22,15 @@ public class SceneTest
     readonly List<string> _restarts = new();
     static string Method => RenderingServer.GetCurrentRenderingMethod();
 
-    // The suite runs once in each renderer. In the 3D one the choice is 3D, or the app would restart on a runner with no GPU.
+    // The suite runs once in each renderer. In the 3D one the choice is 3D, and the app is told that it has already restarted, or
+    // it would do that on a runner with no GPU.
     [BeforeTest]
     public void UseItsOwnSettings()
     {
         _dir = Directory.CreateTempSubdirectory("cimcity-test-").FullName;
         Main.Settings = new Settings(_dir);
-        if (Method != "gl_compatibility") Main.Settings.Save(Choice.ThreeD);
+        Main.HasRestarted = Method != "gl_compatibility";
+        if (Main.HasRestarted) Main.Settings.Save(Choice.ThreeD);
         _restarts.Clear();
         Main.Restart = (_, args) => { _restarts.Add(string.Join(" ", args)); return true; };
     }
@@ -127,9 +129,11 @@ public class SceneTest
         return colours.Count;
     }
 
-    [TestCase]
-    public async Task ItsBuildingsHaveTheSizeOfTheirClassAndSayWhatTheyAre()
+    [TestCase("TwoD")]
+    [TestCase("ThreeD")]
+    public async Task ItsBuildingsHaveTheSizeOfTheirClassAndSayWhatTheyAre(string choice)
     {
+        Main.Settings.Save(Enum.Parse<Choice>(choice));
         var (main, city) = await OpenCity();
         foreach (var b in Homes(main)) AssertThat(city.BandOf(b)).IsEqual(b.Class == "Fine" ? Art.Band(150) : 0);
         var fine = Homes(main).First(b => b.Class == "Fine");
@@ -142,7 +146,7 @@ public class SceneTest
         var sign = _runner.Scene().GetNode<Control>("%Sign");
         AssertThat(sign.Visible).IsTrue();
         AssertThat(sign.GetNode<Label>("Text").Text).StartsWith("Fine\nroot").EndsWith("150 instances");
-        Shot(city, "building");
+        Shot(city, $"building-{choice}");
     }
 
     // Every kind of ground shows its own colour, where the plan says it is.
@@ -186,10 +190,12 @@ public class SceneTest
         AssertThat(worst).IsLess(.04f);
     }
 
-    // Kenney's grass is the same green in 3D as in 2D, give or take: not washed out by the light.
-    [TestCase]
-    public async Task TheGrassIsAsGreenAsItsPaint()
+    // Kenney's grass is the same green in 3D as in 2D and in either renderer, give or take: not washed out by the light.
+    [TestCase("TwoD")]
+    [TestCase("ThreeD")]
+    public async Task TheGrassIsAsGreenAsItsPaint(string choice)
     {
+        Main.Settings.Save(Enum.Parse<Choice>(choice));
         var (_, city) = await OpenCity();
         city.Look(new Vector2(-1000, -1000), 10);
         await _runner!.AwaitMillis(300);
@@ -318,13 +324,15 @@ public class SceneTest
         AssertThat(_restarts.Count).IsEqual(0);
     }
 
-    // On a software adapter in the 3D renderer the app starts again in 2D, and this copy reads nothing.
-    [TestCase]
-    public async Task LeftToItselfItFitsTheAdapter()
+    // On a software adapter in the 3D renderer the app starts again in the other one, and this copy reads nothing.
+    [TestCase("Automatic")]
+    [TestCase("ThreeD")]
+    public async Task ItsRendererFitsTheAdapter(string choice)
     {
         var reads = 0;
         Main.Reader = Fake with { Classes = (_, _) => { Interlocked.Increment(ref reads); return []; } };
-        Main.Settings.Save(Choice.Automatic);
+        Main.Settings.Save(Enum.Parse<Choice>(choice));
+        Main.HasRestarted = false;
         var restart = Method != "gl_compatibility" && Drawing.IsSoftware(RenderingServer.GetVideoAdapterName());
         _runner = ISceneRunner.Load("res://Main.tscn", true);
         await _runner.AwaitMillis(1000);
