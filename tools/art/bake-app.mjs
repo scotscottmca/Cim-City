@@ -105,7 +105,7 @@ description: "Every Kenney model the rewrite uses, measured and pictured, to des
 
 # The Kenney models in the rewrite
 
-Every Kenney model that \`app/\` uses (#103). Version 1 replaces each one with CIM City's own, modelled in Blender (#104), and this is what the replacement has to match.
+Every Kenney model in \`app/CimCity/art\` (#103), the free set. The app is normally built with ANIMPIC Studio's models, which are recorded in a private repository, and with these when it has no access to them (\`app/README.md\`). Version 1 replaces each one with CIM City's own, modelled in Blender (#104), and this is what the replacement has to match.
 
 Don't edit this page: \`tools/art/bake-app.mjs\` writes it from \`app/CimCity/art/models.json\`, and a test fails if a model in the app has no complete entry there. The use, look and fit are written by hand in that file. Everything else is measured from the kit's own file.
 

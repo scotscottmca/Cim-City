@@ -13,7 +13,7 @@ sealed record Model(string Name, string? Texture, double[] Size, double Low, dou
     public bool Covers(double x, double y) => Math.Max(Math.Abs(x), Math.Abs(y)) <= Math.Max(Size[0], Size[2]) * Scale / 2;
 }
 
-// Which Kenney model stands for what. The files are inside the app itself.
+// Which model stands for what. The files are inside the app itself.
 static class Art
 {
     public static readonly IReadOnlyList<Model> Models = JsonSerializer.Deserialize<List<Model>>(File("models.json"), JsonSerializerOptions.Web)!;

@@ -278,7 +278,7 @@ public class SceneTest
         AssertThat(city.Drawn).IsEqual(3);
     }
 
-    // Leaves are pictures on flat squares: what isn't leaf has to be see-through, from both sides. Kenney's trees have none.
+    // Leaves are pictures on flat squares: what isn't leaf has to be see-through, from both sides. Kenney's trees, in a build without the licensed models, have none.
     [TestCase]
     public async Task LeavesAreCutOut()
     {

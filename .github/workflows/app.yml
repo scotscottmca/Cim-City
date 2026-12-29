@@ -24,7 +24,6 @@ jobs:
     env:
       GODOT: '4.8-stable'
       LICENSED: ${{ secrets.ART_KEY != '' }}
-      CIMCITY_ART: ${{ secrets.ART_KEY != '' && format('{0}/licensed/art', github.workspace) || '' }}   # nothing: the app's own
     defaults:
       run:
         shell: pwsh

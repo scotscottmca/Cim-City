@@ -5,7 +5,7 @@ The rewrite on Godot 4 with C# (`docs/intent/INTENT.md`, `docs/intent/engine-cho
 | Path | What it is |
 |---|---|
 | `CimCity/` | The Godot project. `Main.cs` is the window, `Wmi.cs` reads WMI, `Region.cs` walks every namespace, `Unreadable.cs` says why something can't be read, `Drawing.cs` chooses 3D or 2D, `Settings.cs` keeps the user's choice, `CityMap.cs` lays the city out with `Streets.cs`, `Subjects.cs` and `Dice.cs`, `CityView.cs` draws it, `Scenery.cs` says which model stands where, `Art.cs` knows the models, `Census.cs` counts the instances, `Crews.cs` drives the crews that change a building's size, `Names.cs` gives each class its friendly name, `AppLog.cs` writes the log, `Caches.cs` removes the renderer caches that Godot leaves in `%APPDATA%\CimCity` (#109) |
-| `CimCity/art/` | The Kenney models and what's recorded about each in `models.json` (#103). `docs/kenney-models.md` is the same record with pictures |
+| `CimCity/art/` | Kenney's models, the free set, and what's recorded about each in `models.json` (#103). `docs/kenney-models.md` is the same record with pictures |
 | `CimCity.Tests/` | The tests, run by GdUnit4Net |
 | `check-app.ps1` | Checks the exported app from outside |
 | `walk-namespaces.ps1` | Finds every namespace with PowerShell, for `check-app.ps1` to compare the app with |
@@ -40,7 +40,7 @@ Once every namespace has been read, `CityMap.Lay` places all of it on a grid of 
 - **Moving around:** drag, or use the arrow keys. Zoom with the wheel or with + and -. Choosing a row in the list goes to that namespace or class.
 - **Pointing at a building** shows its class, namespace, district and number of instances.
 - **Names:** every class has a friendly name, with the raw one underneath: "Signed Drivers Depot" over `Win32_PnPSignedDriver`. `Names.cs` works it out from the raw name: it drops the prefix, splits the words, spells out common abbreviations, and adds a kind of building for the class's district.
-- **Size:** a class's number of instances gives its building one of eight sizes: 0, 1, 2 to 4, 5 to 19, 20 to 99, 100 to 499, 500 to 1,999, and 2,000 or more. Its name chooses between the two models of that size.
+- **Size:** a class's number of instances gives its building one of eight sizes: 0, 1, 2 to 4, 5 to 19, 20 to 99, 100 to 499, 500 to 1,999, and 2,000 or more. Its name chooses between the models of that size.
 - **Counting** goes on in the background, the classes nearest the middle of the view first, and stops while the window is minimised. After each read it rests long enough to keep reading to 2% of the processor's time, so a device with 8,500 classes takes about 8 minutes on an 8-core PC. Then it goes round again for as long as the app is open, at the same pace, and every other class it counts is one near the middle of the view. No class is counted more often than every 30 seconds, and one that couldn't be read the first time isn't tried again, because Windows logs every failed read. It stops at 2,000 instances and gives up on a class after 5 seconds. Until a class is counted, its building has the smallest size.
 - **Never counted:** abstract classes, associations, Windows Installer's classes, and the slow ones that today's app also leaves out, such as `CIM_DataFile`, the event log and the performance counters. They keep the smallest size.
 - **Crews:** the first count sets a building's size at once. When a later count puts the class in another band, a truck drives over from the middle of its town, closes half the road for 8 seconds while the building changes, and drives back. At most six are out at a time, nearest the middle of the view first.
@@ -50,25 +50,34 @@ Once every namespace has been read, `CityMap.Lay` places all of it on a grid of 
 
 ### The models
 
-Every model comes from Kenney's kits, and version 1 replaces them all (#104), so each needs a complete record. To add or change one:
+There are two sets with the same names, and the app has one of them inside it:
 
-1. Edit its entry in `CimCity/art/models.json`: the kit, the file, how wide it is on its plot, what it's used for and what it looks like.
-2. Run `node tools/art/bake-app.mjs` with `KENNEY_PACK` set to the path of Kenney Game Assets All-in-1 3.9.0. It copies the models, measures them, draws the 2D pictures and writes `docs/kenney-models.md`.
-3. Look at the new pictures and check the description against them.
+| Set | Where it is | Used in |
+|---|---|---|
+| **ANIMPIC Studio's**, licensed | The private repository `scotscottmca/cim-city-art` | CI on this repository's own branches, and here once you've fetched it |
+| **Kenney's**, free (CC0) | `CimCity/art/` | Every other build: a fork, a Dependabot pull request, or a clone without the licensed set |
 
-A test fails when a model has no complete record.
+**The licensed set must never be public.** The licence allows it inside the app, but not in a public repository. Don't commit any of it here, and don't upload a build or a picture of it from CI unencrypted, because anyone who is signed in to GitHub can download that. Git ignores `licensed/` and any `.glb` outside `CimCity/art/`, and a test fails if one of its models is in `CimCity/art/`.
 
-#### Licensed models (a trial)
+To build with it here, if you have access:
 
-`CIMCITY_ART`, in the environment, names another folder of models with the same names and files, and the build puts those in the app instead. That's for models that may be in the app but not in a public repository, such as ANIMPIC Studio's. They're in the private repository `scotscottmca/cim-city-art`, with the tool that makes them.
+```powershell
+gh repo clone scotscottmca/cim-city-art licensed
+```
 
-**Never commit them here, and never upload a build or a picture of them from CI unencrypted:** anyone who is signed in can download it.
-
-CI uses them when the secret `ART_KEY` is there, a read-only key for that repository, and encrypts what it uploads with `ART_PASSWORD`. Pull requests from forks and from Dependabot get no secrets, so they build with Kenney's. To open a download:
+The build uses `licensed/art` whenever it's there. Delete the folder to go back to Kenney's. CI does the same with the secret `ART_KEY`, a key that can only read that repository, and encrypts what it uploads with `ART_PASSWORD`. To open a download:
 
 ```powershell
 tar --passphrase (Get-Content ~/cim-city-art-password.txt) -xf CimCity.zip
 ```
+
+Version 1 replaces both sets with CIM City's own models (#104), so every model needs a complete record. A new model goes into both sets under the same name:
+
+- **ANIMPIC:** edit `models.json` in `cim-city-art` and run its `bake.mjs`. It also makes up to four simpler versions of each model, for far away.
+- **Kenney:**
+  1. Edit its entry in `CimCity/art/models.json`: the kit, the file, how wide it is on its plot, what it's used for and what it looks like.
+  2. Run `node tools/art/bake-app.mjs` with `KENNEY_PACK` set to the path of Kenney Game Assets All-in-1 3.9.0. It copies the models, measures them, draws the 2D pictures and writes `docs/kenney-models.md`.
+  3. Look at the new pictures and check the description against them. A test fails when a model has no complete record.
 
 ## Build and test
 
@@ -82,4 +91,4 @@ dotnet test app/CimCity.Tests/CimCity.Tests.csproj --settings app/CimCity.Tests/
 pwsh app/check-app.ps1 -Exe <folder>\CimCity.exe
 ```
 
-Without them, take the export from CI: the `CimCity-beta-win-x64` artifact of any Desktop run. `docs/test-plan.md` says what each layer checks.
+Without them, take the export from CI: the `CimCity-beta-win-x64` artifact of any Desktop run, which is usually encrypted (see The models). `docs/test-plan.md` says what each layer checks.
