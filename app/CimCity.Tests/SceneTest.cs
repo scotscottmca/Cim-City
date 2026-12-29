@@ -294,6 +294,21 @@ public class SceneTest
         }
     }
 
+    // A model can bring its own simpler versions. They're levels of the one mesh: none of them is drawn along with the model.
+    [TestCase]
+    public async Task ModelsAreDrawnSimplerFromFarAway()
+    {
+        Main.Settings.Save(Choice.ThreeD);
+        var (_, city) = await OpenCity();
+        foreach (var n in Enumerable.Range(0, Art.Models.Count).Where(n => Art.Models[n].Far is { Length: > 0 }))
+        {
+            var mesh = city.MeshOf(n);
+            AssertThat(mesh.GetSurfaceCount()).IsEqual(1);
+            var levels = RenderingServer.MeshGetSurface(mesh.GetRid(), 0)["lods"].AsGodotArray<Godot.Collections.Dictionary>();
+            AssertThat(levels.Count).IsEqual(Art.Models[n].Far!.Length);
+        }
+    }
+
     [TestCase]
     public async Task TheUserCanMoveAroundInIt()
     {

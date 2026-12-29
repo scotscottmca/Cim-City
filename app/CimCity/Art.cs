@@ -6,7 +6,7 @@ using System.Text.Json;
 
 // One model of the art folder, from models.json, which tools/art/bake-app.mjs fills in. The rest of what's in that file is the
 // record for whoever designs CIM City's own models (docs/kenney-models.md).
-sealed record Model(string Name, string? Texture, double[] Size, double Low, double Scale, int Cell, int? Band, string? Joins, Dictionary<string, string>? Paint, bool Cut = false)
+sealed record Model(string Name, string? Texture, double[] Size, double Low, double Scale, int Cell, int? Band, string? Joins, Dictionary<string, string>? Paint, bool Cut = false, double[]? Far = null)
 {
     public float Height => (float)(Size[1] * Scale);
     // Whether a point this far from the middle of its plot, at any turn, is over the model.
