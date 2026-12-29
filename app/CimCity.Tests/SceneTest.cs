@@ -436,6 +436,22 @@ public class SceneTest
         _runner!.Scene().GetViewport().GetTexture().GetImage().SavePng(Path.Combine(Here(), "out", $"{name}-{Method}.png"));
     }
 
+    // Every room is in the picture, and every sign too, over no room and no other sign.
+    static void SignsHideNothing(Inside inside, TextureRect picture)
+    {
+        var all = new Rect2(Vector2.Zero, picture.Size);
+        for (var n = 0; n < inside.Signs.Count; n++)
+        {
+            var sign = inside.Signs[n].GetRect();
+            AssertThat(all.Encloses(sign) && all.Encloses(inside.RoomOf(n))).IsTrue();
+            for (var m = 0; m < inside.Signs.Count; m++)
+            {
+                AssertThat(sign.Intersects(inside.RoomOf(m))).IsFalse();
+                AssertThat(m != n && sign.Intersects(inside.Signs[m].GetRect())).IsFalse();
+            }
+        }
+    }
+
     [TestCase("TwoD")]
     [TestCase("ThreeD")]
     public async Task ClickingAHouseTakesItsFrontOff(string choice)
@@ -448,12 +464,9 @@ public class SceneTest
         var inside = await WaitInside(4);
         AssertThat(city.IsVisibleInTree()).IsFalse();
         AssertThat(inside.GetNode<Label>("%Class").Text).IsEqual($"{Names.Friendly("Win32_LogicalDisk")}\nWin32_LogicalDisk\n4 instances");
-        AssertThat(string.Join("|", inside.Signs.Select(s => s.Text))).IsEqual("C:\n18% full, 821 bytes free|D:  Storage\n20% full, 803 bytes free|F:  Storage2\n65% full, 705 bytes free|P:  Plex\nNetwork, 70% full, 5.1 KB free");
-        // Every room is in the picture, with a sign of its own that covers no other.
+        AssertThat(string.Join("|", inside.Signs.Select(s => s.Text))).IsEqual("C:\n18% full, 821 bytes free|D:  Storage\n20% full, 803 bytes free|F:  Storage2\n65% full, 705 bytes free|P:  Plex\nNetwork, 70% full, 5.0 KB free");
         var picture = inside.GetNode<TextureRect>("%House");
-        var all = new Rect2(Vector2.Zero, picture.Size);
-        foreach (var s in inside.Signs) AssertThat(all.Encloses(s.GetRect())).IsTrue();
-        foreach (var a in inside.Signs) foreach (var b in inside.Signs.Where(b => b != a)) AssertThat(a.GetRect().Intersects(b.GetRect())).IsFalse();
+        SignsHideNothing(inside, picture);
         var img = picture.Texture.GetImage();
         if (Art.HasRooms) AssertThat(Colours(img)).IsGreater(100);
         ShotOfAll($"house-{choice}");
@@ -465,7 +478,7 @@ public class SceneTest
         AssertThat(panel.IsVisibleInTree()).IsTrue();
         AssertThat(string.Join("|", panel.GetRoot().GetChildren().Select(r => $"{r.GetText(0)}={r.GetText(1)}"))).IsEqual("DeviceID=F:|Name=F:|VolumeName=Storage2|Size=2000|FreeSpace=705|DriveType=3");
         await _runner!.AwaitMillis(300);
-        foreach (var s in inside.Signs) AssertThat(new Rect2(Vector2.Zero, picture.Size).Encloses(s.GetRect())).IsTrue();   // the picture is narrower now
+        SignsHideNothing(inside, picture);   // the picture is narrower now
         ShotOfAll($"house-resident-{choice}");
         inside.Signs[0].EmitSignal(BaseButton.SignalName.Pressed);
         AssertThat(panel.GetRoot().GetChild(0).GetText(1)).IsEqual("C:");

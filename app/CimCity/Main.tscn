@@ -82,22 +82,22 @@ layout_mode = 2
 size_flags_vertical = 3
 autowrap_mode = 3
 
-[node name="Body" type="VSplitContainer" parent="Margin/Column/Middle/Inside"]
+[node name="Body" type="HSplitContainer" parent="Margin/Column/Middle/Inside"]
 layout_mode = 2
 size_flags_vertical = 3
 
 [node name="House" type="TextureRect" parent="Margin/Column/Middle/Inside/Body"]
 unique_name_in_owner = true
 clip_contents = true
-custom_minimum_size = Vector2(0, 200)
+custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
-size_flags_vertical = 3
+size_flags_horizontal = 3
 expand_mode = 1
 
 [node name="Properties" type="Tree" parent="Margin/Column/Middle/Inside/Body"]
 unique_name_in_owner = true
 visible = false
-custom_minimum_size = Vector2(0, 220)
+custom_minimum_size = Vector2(320, 0)
 layout_mode = 2
 columns = 2
 column_titles_visible = true

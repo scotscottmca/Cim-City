@@ -16,6 +16,7 @@ public partial class Inside : VBoxContainer
     readonly List<Node> _drawn = [];
     TextureRect _picture = null!;
     Tree _properties = null!;
+    readonly StyleBoxFlat _board = new() { BgColor = new Color("#16324a"), ContentMarginLeft = 8, ContentMarginRight = 8, ContentMarginTop = 4, ContentMarginBottom = 4 }, _pointed = new() { BgColor = new Color("#8a4b00"), ContentMarginLeft = 8, ContentMarginRight = 8, ContentMarginTop = 4, ContentMarginBottom = 4 };
     Label _class = null!, _says = null!, _legend = null!;
     Func<int, Mesh> _mesh = null!;
     string _name = "";
@@ -105,6 +106,9 @@ public partial class Inside : VBoxContainer
             var (who, note) = (n, House.Note(_name, residents[n]));
             var sign = new Button { Text = House.Title(_name, residents[n], n) + (note == "" ? "" : "\n" + note), ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
             sign.TooltipText = sign.Text;
+            sign.AddThemeStyleboxOverride("normal", _board);
+            sign.AddThemeStyleboxOverride("hover", _pointed);
+            sign.AddThemeStyleboxOverride("pressed", _pointed);
             sign.Pressed += () => Choose(who);
             _picture.AddChild(sign);
             _signs.Add(sign);
@@ -185,11 +189,12 @@ public partial class Inside : VBoxContainer
         return new Rect2(low, On(new Vector3(r.X + House.RoomWide, r.Y + House.FloorHigh, House.Deep / 2)) - low).Abs();
     }
 
-    // Fits the whole house into the picture, with room for the signs below it, and puts the signs up.
+    // Fits the whole house into the picture, with room for the signs below it, and puts the signs up: the ground floor's under the
+    // house and the upper floor's on the roof, so that they hide nothing in a room.
     void Frame()
     {
         if (_house == null || _picture.Size.X < 50 || _picture.Size.Y < 50) return;
-        const float edge = 12, below = 40;
+        const float edge = 12, below = 68;
         var (low, high) = (new Vector3(-.5f, -.2f, -House.Deep / 2), new Vector3(_house.Wide + .5f, _house.High + 4, House.Deep / 2 + .3f));
         if (Art.HasRooms) high.Y = _house.Things.Max(t => t.Y + (float)Art.Models[t.Model].Size[1] * t.High);
         var free = _picture.Size - new Vector2(edge * 2, edge + below);
@@ -207,8 +212,11 @@ public partial class Inside : VBoxContainer
         for (var n = 0; n < _signs.Count; n++)
         {
             var (room, sign) = (RoomOf(n), _signs[n]);
-            sign.Size = new Vector2(Math.Min(room.Size.X * .85f, 300), 0);   // as high as its text
-            sign.Position = new Vector2(room.GetCenter().X - sign.Size.X / 2, Math.Min(room.End.Y - 6, _picture.Size.Y - sign.Size.Y));
+            // Two signs side by side have the width of the picture between them, and never touch.
+            var wide = _house.Rooms.Count == 1 ? _picture.Size.X - 8 : Math.Min(_picture.Size.X / 2 - 8, room.Size.X * (House.RoomWide + House.Hall) / House.RoomWide - 8);
+            sign.Size = new Vector2(Math.Min(wide, 300), 0);   // as high as its text
+            var y = _house.Rooms[n].Y > 0 ? room.Position.Y - sign.Size.Y - 6 : room.End.Y + 8;
+            sign.Position = new Vector2(room.GetCenter().X - sign.Size.X / 2, y).Clamp(new Vector2(2, 2), _picture.Size - sign.Size - new Vector2(2, 2));
         }
         _port.Size = new Vector2I(Math.Max(2, (int)(_picture.Size.X * _sharp)), Math.Max(2, (int)(_picture.Size.Y * _sharp)));
         _port.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;

@@ -16,7 +16,8 @@ sealed class House
 {
     public const int Most = 4;
     public const float RoomWide = 4.8f, FloorHigh = 2.45f, Deep = 3.2f;
-    const float Hall = 3, Slab = .15f;
+    public const float Hall = 3;
+    const float Slab = .15f;
 
     public static bool Fits(int instances) => instances is >= 1 and <= Most;
 
@@ -52,7 +53,7 @@ sealed class House
         }
         var roof = Art.Of("roof-" + model["house-".Length..]);
         var size = Art.Models[roof].Size;
-        _things.Add(new Thing(roof, Wide / 2, High, 0, 0, (Wide + .9f) / (float)size[0], 1.25f, (Deep + .7f) / (float)size[2]));
+        _things.Add(new Thing(roof, Wide / 2, High, 0, 0, (Wide + .9f) / (float)size[0], sides == 1 ? 1 : 1.25f, (Deep + .7f) / (float)size[2]));
     }
 
     void Put(string model, float x, float y, float z, float degrees = 0, float wide = 1, float high = 1, float deep = 1) => _things.Add(new Thing(Art.Of(model), x, y, z, degrees, wide, high, deep));

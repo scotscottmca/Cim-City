@@ -80,8 +80,8 @@ Statement 59 (the ping fails silently) is counted as contradicted only because t
 
 | # | Statement | Status | Evidence |
 |---|---|---|---|
-| 38 | Enter the building of any class | Partial | Association classes have no building: `index.html:1290`, `3475` |
-| 39 | Instances shown as residents | Done | `index.html:3565-3611` |
+| 38 | Enter the building of any class | Partial | Association classes have no building: `index.html:1290`, `3475`. The rewrite has houses only, for classes with 1 to 4 instances (#85): `app/CimCity/House.cs` |
+| 39 | Instances shown as residents, inside a building that matches its outside | Partial | Today's app has one kind of inside: `index.html:3565-3611`. The rewrite has the house. The flats, the warehouse and the skyscraper are still to come (#85) |
 | 40 | Run read-only queries from inside | Partial | Residents list and one-by-key reads (`index.html:4107`, `4348`, `4361`); a query is only offered as PowerShell to copy (`3632`) |
 
 ### How it's built
