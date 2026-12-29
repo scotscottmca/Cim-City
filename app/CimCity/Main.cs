@@ -19,6 +19,9 @@ public partial class Main : Control
     internal static Reader Reader = Wmi.Reader;
     internal static Settings Settings = new(Folder(Env.SpecialFolder.ApplicationData));
     internal static Func<Main, string[], bool> Restart = StartAgain;
+    internal static Func<string> MachineId = ReadMachineId;
+    internal static string ReadMachineId() => "";
+    internal CityMap? City { get; private set; }
 
     static string Folder(Env.SpecialFolder parent) => Path.Combine(Env.GetFolderPath(parent), "CimCity");
 
