@@ -161,7 +161,7 @@ public partial class Main : Control
 
     internal string Residents(Building b) => !_tallies.TryGetValue(b, out var t) ? "Not counted yet"
         : t.Problem is { } p ? Text(p)
-        : t.Count is not { } n ? "Never counted: it has no instances of its own, or reading it is slow or has side effects"
+        : t.Count is not { } n ? "Never counted: it's abstract, it links other classes, or reading it is slow or has side effects"
         : n >= Art.Top ? $"{Art.Top:N0} instances or more" : Count(n, "instance", "instances");
 
     // A row chosen in the list: the view goes there.

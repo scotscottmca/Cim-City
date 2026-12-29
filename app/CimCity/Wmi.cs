@@ -50,8 +50,8 @@ static class Wmi
         stop.ThrowIfCancellationRequested();
     }
 
-    // Counts a class's own instances, up to most. Null for one that has none of its own to read: an abstract class, an
-    // association, or a class of Windows Installer's. Shallow, as above.
+    // Counts a class's own instances, up to most. Null for one that isn't read, as in today's app: an abstract class, which has
+    // none, an association, which can take minutes, or a class of Windows Installer's. Shallow, as above.
     public static int? CountInstances(string ns, string name, int most, CancellationToken stop)
     {
         using var session = CimSession.Create(null);
