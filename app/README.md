@@ -1,10 +1,10 @@
 # CIM City, the rewrite
 
-The rewrite on Godot 4 with C# (`docs/intent/INTENT.md`, `docs/intent/engine-choice.md`). Read `docs/godot-notes.md` before changing the code. Today's app is in `desktop/`. For now it's one window that lists every WMI namespace on the device it runs on, with its classes (#80, #82). It chooses 3D or 2D (#81), but nothing is drawn as a city yet.
+The rewrite on Godot 4 with C# (`docs/intent/INTENT.md`, `docs/intent/engine-choice.md`). Read `docs/godot-notes.md` before changing the code. Today's app is in `desktop/`. For now it's one window that lists every WMI namespace on the device it runs on, with its classes (#80, #82). It chooses 3D or 2D (#81) and works out where everything in the city goes (#83), but nothing draws the city yet.
 
 | Path | What it is |
 |---|---|
-| `CimCity/` | The Godot project. `Main.cs` is the window, `Wmi.cs` reads WMI, `Region.cs` walks every namespace, `Unreadable.cs` says why something can't be read, `Drawing.cs` chooses 3D or 2D, `Settings.cs` keeps the user's choice, `AppLog.cs` writes the log, `Caches.cs` removes the renderer caches that Godot leaves in `%APPDATA%\CimCity` (#109) |
+| `CimCity/` | The Godot project. `Main.cs` is the window, `Wmi.cs` reads WMI, `Region.cs` walks every namespace, `Unreadable.cs` says why something can't be read, `Drawing.cs` chooses 3D or 2D, `Settings.cs` keeps the user's choice, `CityMap.cs` lays the city out with `Streets.cs`, `Subjects.cs` and `Dice.cs`, `AppLog.cs` writes the log, `Caches.cs` removes the renderer caches that Godot leaves in `%APPDATA%\CimCity` (#109) |
 | `CimCity.Tests/` | The tests, run by GdUnit4Net |
 | `check-app.ps1` | Checks the exported app from outside |
 | `walk-namespaces.ps1` | Finds every namespace with PowerShell, for `check-app.ps1` to compare the app with |
@@ -23,6 +23,16 @@ It writes `%LOCALAPPDATA%\CimCity\app.log`, which holds the last launch only, an
 The app always starts in Godot's 3D renderer (Forward+) and looks at the graphics adapter it got. With a graphics card it stays there. With a software adapter, such as Microsoft Basic Render Driver, or none, it starts itself again once in the 2D renderer (Compatibility), because Godot can only change renderer at start. The line at the bottom of the window says which it is and why.
 
 **Settings** offers Automatic, 3D and 2D, and restarts the app when you change it. 3D without a graphics card works, but it's slow.
+
+## The layout
+
+Once every namespace has been read, `CityMap.Lay` places all of it on a grid of tiles. It's plain C#, with no Godot in it, and it takes under a second for 8,500 classes.
+
+- **Settlements:** a namespace with 500 classes or more is a city, one with 50 or more is a town, and any other is a village. The name doesn't matter. The biggest is in the middle, and each of the others is placed near the namespace it's inside.
+- **Districts:** each class goes to a district by subject, worked out from its name: hardware, networking, processes, services, security, storage, printing, software, system, events and performance. What fits none of them is in the Civic Centre, and so are subjects with fewer than four classes.
+- **Streets:** they grow out from the centre one at a time. Each leaves an existing street and runs until it meets another, turns a corner or ends. Every plot is next to a street, and roads join all the settlements.
+- **Room to grow:** each district has a few spare plots, which are parks. A new class takes one, and almost nothing else moves. A district that outgrows its room is laid out again.
+- **The same city every time:** everything comes from the namespaces, the classes and a seed made from Windows' `MachineGuid`. The ID is hashed with a salt before it's used, and only a fingerprint of the whole plan goes in the log. Reinstalling Windows changes the ID, and cloned machines that skipped sysprep share it.
 
 ## Build and test
 

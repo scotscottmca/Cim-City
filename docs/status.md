@@ -1,14 +1,17 @@
 ---
-description: "Where CimCity stands as of December 28, 2026: what's shipped, what's open, and the recommended next steps."
+description: "Where CimCity stands as of December 29, 2026: what's shipped, what's open, and the recommended next steps."
 ---
 
 # Project status
 
-**December 28, 2026.** This repository started fresh on November 24 from the archive repository's main. The archive keeps the full history, the old issue numbers (#1 to #184) and the long status notes with every measurement.
+**December 29, 2026.** This repository started fresh on November 24 from the archive repository's main. The archive keeps the full history, the old issue numbers (#1 to #184) and the long status notes with every measurement.
 
 **The owner's rule for now:** no performance or device testing until feature work is done. Functional suites (smoke, live, zoom, a11y, story) still run on every PR.
 
 ## Shipped
+
+December 29:
+- **The rewrite lays the device out as a region** (#83): every namespace is a city, town or village by its class count, with districts by subject, streets that grow out from a centre, and roads that reach every building. The development machine's 101 namespaces and 8,491 classes take under a second. The same device gives the same city on every launch, and another device gives a different one, from a hash of Windows' machine ID. The layout is plain C# and nothing draws it yet.
 
 December 28:
 - **The repository is public** (#106), so its CI runs are free. The full history, issues, pull requests, CI logs and stored test results were checked first: no secrets, and nothing personal beyond the commit authors' email addresses and two test machines' names. Secret scanning, push protection and private vulnerability reporting are on, and an outside contributor's CI run needs approval.
@@ -89,8 +92,8 @@ The machine this is developed on is a ConfigMgr site server with the client inst
 
 The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`, statement 42). Today's app gets fixes only. New features go into the rewrite, using the drift report as its checklist.
 
-1. **City layout (#83).** No longer blocked, and the app now knows whether to draw it in 3D or 2D (#81). The layout itself is plain C#. In 2D it has to keep the buildings drawn and still hide cars behind them, and what panning costs without a GPU has to be measured.
-2. **Then the rest of the first milestone, "Explore the city":** buildings (#84), interiors and queries (#85) and search with the taxi tour (#86). Record each Kenney model as it's used (#103).
+1. **Draw the city, with its buildings (#84).** The layout (#83) says where everything is. Drawing it needs Kenney's road and suburban kits, each model recorded as it's used (#103), and it has to work in 3D and in 2D (#81). In 2D it has to keep the buildings drawn and still hide cars behind them, and what panning costs without a GPU has to be measured.
+2. **Then the rest of the first milestone, "Explore the city":** interiors and queries (#85) and search with the taxi tour (#86).
 3. **On today's app:** decide on the browser opening after a script navigation (#111). Fixes only.
 
 **Waiting on the owner:**
@@ -100,20 +103,19 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 
 | # | Priority | Milestone | Issue | Left |
 |---|---|---|---|---|
-| #81 | P1 | Explore the city | Rewrite: choose 3D or 2D from the graphics adapter | The choice and its setting are built. Left: check it over Remote Desktop with no GPU and in a Remote Desktop Session Host session, and the city drawn both ways (#83). |
-| #83 | P1 | Explore the city | Rewrite: city layout | Can start. |
-| #84 | P2 | Explore the city | Rewrite: buildings, size and names | Waits on #83. |
+| #81 | P1 | Explore the city | Rewrite: choose 3D or 2D from the graphics adapter | The choice and its setting are built. Left: check it over Remote Desktop with no GPU and in a Remote Desktop Session Host session, and the city drawn both ways (#84). |
+| #84 | P2 | Explore the city | Rewrite: buildings, size and names | Can start; the roads and the ground come with it. |
 | #85 | P2 | Explore the city | Rewrite: building interiors and read-only queries | Can start. |
-| #86 | P2 | Explore the city | Rewrite: search, go direct, and the taxi tour | Waits on #83. |
+| #86 | P2 | Explore the city | Rewrite: search, go direct, and the taxi tour | Waits on the city being drawn (#84). |
 | #103 | P2 | Explore the city | Rewrite: document every Kenney model used | Starts with the first Kenney model used. |
 | #110 | P3 | Explore the city | Rewrite: Godot's controller support adds DirectInput registry keys | Find a switch, or a change to statement 54. |
-| #87 | P2 | v1 | Rewrite: transit layers | Waits on #83. |
-| #88 | P2 | v1 | Rewrite: real traffic | Waits on #83. |
-| #90 | P2 | v1 | Rewrite: emergency services and garbage | Waits on #83. |
+| #87 | P2 | v1 | Rewrite: transit layers | Waits on the city being drawn (#84). |
+| #88 | P2 | v1 | Rewrite: real traffic | Waits on the city being drawn (#84). |
+| #90 | P2 | v1 | Rewrite: emergency services and garbage | Waits on the city being drawn (#84). |
 | #92 | P2 | v1 | Rewrite: resource budget and background pause | Can start. |
 | #6 | P3 | v1 | Desktop: packaging and signing for Windows 11 | The signing choice and its secrets. No installer. |
-| #89 | P3 | v1 | Rewrite: construction for everything new | Waits on #83. |
-| #91 | P3 | v1 | Rewrite: save and load a city | Waits on #83. |
+| #89 | P3 | v1 | Rewrite: construction for everything new | Waits on the city being drawn (#84). |
+| #91 | P3 | v1 | Rewrite: save and load a city | Waits on the city being drawn (#84). |
 | #93 | P3 | v1 | Rewrite: relaunch as admin | Can start. |
 | #94 | P3 | v1 | Rewrite: usage ping | The Worker, the ping and the privacy page. |
 | #95 | P3 | v1 | Rewrite: carry over what's kept | Can start. |
@@ -130,4 +132,4 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 | #101 | P4 |  | Device testing: run rounds unattended when device testing starts again | Parked until device testing starts again. |
 | #102 | P4 |  | Usage ping: consider a hosted analytics service | An idea for later. |
 
-29 open. Closed since the move: #106 (going public), #79 (engine smoke test), #82 (every namespace), #80 (the app skeleton), #100 (the real app tested in CI), #109 (renderer caches) and #113 (the flaky check and the site deploy), #98 and #99 (the desktop app tested in CI, with real input), #5, #13, #14, #16, #19, #24, #50, #51 and #53 (built, or carried into the rewrite by #92, #95, #101 and #105), #78 (relabel as 0.9.0), #55, #61, #10, #7, #74, #75, #58, #62, #64 and #8 (replaced by rewrite issues #86, #88, #90, #92 and #96), #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).
+28 open. Closed since the move: #83 (the city layout), #106 (going public), #79 (engine smoke test), #82 (every namespace), #80 (the app skeleton), #100 (the real app tested in CI), #109 (renderer caches) and #113 (the flaky check and the site deploy), #98 and #99 (the desktop app tested in CI, with real input), #5, #13, #14, #16, #19, #24, #50, #51 and #53 (built, or carried into the rewrite by #92, #95, #101 and #105), #78 (relabel as 0.9.0), #55, #61, #10, #7, #74, #75, #58, #62, #64 and #8 (replaced by rewrite issues #86, #88, #90, #92 and #96), #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).

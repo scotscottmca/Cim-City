@@ -37,6 +37,7 @@ public class SceneTest
     public void PutTheReaderBack()
     {
         Main.Reader = Wmi.Reader;
+        Main.MachineId = Main.ReadMachineId;
         Directory.Delete(_dir, true);
     }
 
@@ -77,6 +78,23 @@ public class SceneTest
         AssertThat(heading.StartsWith($"{want.Sum(t => t.Classes.Count):N0} classes in {want.Count:N0} namespaces")).IsTrue();
         var cimv2 = towns.Single(t => t.GetText(0).Equals(@"root\cimv2", StringComparison.OrdinalIgnoreCase));
         AssertThat(cimv2.GetChildren().Any(c => c.GetText(0) == "Win32_Process")).IsTrue();
+    }
+
+    // The log gets the plan's fingerprint, and never the machine ID.
+    [TestCase]
+    public async Task TheCityIsLaidOutForThisDevice()
+    {
+        const string id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+        Main.Reader = Fake;
+        Main.MachineId = () => id;
+        await Open(10);
+        var main = (Main)_runner!.Scene();
+        for (var i = 0; i < 100 && main.City == null; i++) await _runner.AwaitMillis(100);
+        AssertThat(string.Join(" ", main.City!.Settlements.Select(s => s.Town.Path))).IsEqual("root root\\broken root\\good root\\locked");
+        AssertThat(main.City.Fingerprint()).IsEqual(CityMap.Lay(main.City.Settlements.Select(s => s.Town).ToList(), Dice.Device(id)).Fingerprint());
+        var log = File.ReadAllText(Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "CimCity", "app.log"));
+        AssertThat(log.Contains(main.City.Fingerprint())).IsTrue();
+        AssertThat(log.Contains(id, StringComparison.OrdinalIgnoreCase)).IsFalse();
     }
 
     [TestCase]

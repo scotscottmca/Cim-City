@@ -10,6 +10,7 @@ Each note says how far to trust it:
 
 - **Docs:** checked against Godot's documentation on 29 December 2026.
 - **Reported:** seen by another project, not tried here. Confirm it before building on it.
+- **Seen here:** it happened in `app/`, and the fix is in.
 - **No label:** ordinary good practice, or how our own code already works.
 
 When a note turns out wrong, or a new trap costs time, change this file in the same pull request.
@@ -32,6 +33,10 @@ When a note turns out wrong, or a new trap costs time, change this file in the s
 - **One Godot class in each file, with the same name as the file, and `partial`.** Otherwise Godot may not connect the script, or may fail when it reloads. (Reported)
 - **Look up C# names, don't guess them.** Most examples are GDScript, and enum names in C# often differ.
 
+## Windows and dialogs
+
+- **Set `exclusive = false` on a dialog,** as `Main.tscn` does for Settings. Godot's dialogs are exclusive by default, and while one is open the main window ignores everything, closing it included. (Seen here, #81)
+
 ## Changed in recent versions
 
 Older examples get these wrong. (Docs: upgrading to [4.7](https://docs.godotengine.org/en/stable/tutorials/migrating/upgrading_to_godot_4.7.html) and [4.8](https://docs.godotengine.org/en/stable/tutorials/migrating/upgrading_to_godot_4.8.html))
@@ -46,6 +51,7 @@ Older examples get these wrong. (Docs: upgrading to [4.7](https://docs.godotengi
 - **Use .NET runtime 10.0.16 or later for the Godot editor.** Before that, the editor can crash or hang after it reloads our C#. If you can't update, set `DOTNET_ThreadPool_ThreadsToKeepAlive=-1` for the editor. This is about the editor, not the exported app. (Reported: [dotnet/runtime issue 135441](https://github.com/dotnet/runtime/issues/135441). The [fix for .NET 10](https://github.com/dotnet/runtime/pull/136481) is merged for 10.0.16.)
 - **If the first `--import` of a fresh checkout crashes as it closes, run it again.** The files it wrote were complete. (Reported on 4.7)
 - **Don't print thousands of lines with `GD.Print`** while the editor is open. It can hang the editor. (Reported)
+- **Repeat start-up settings in `app/CimCity.Tests/project.godot`.** The tests run as a project of their own, so what Godot reads at start doesn't come from the app's `project.godot`. Without `run/max_fps` and `run/low_processor_mode`, the 3D scene tests drew non-stop and ran out of time on a machine with no graphics card. (Seen here, #81)
 - **Look at the picture.** Passing tests don't show clipped text, an overlap or a wrong colour. After a change that can be seen, open the PNG that `SceneTest` saves in `app/CimCity.Tests/out`, and add one for the new state if there isn't one.
 
 ## Models
