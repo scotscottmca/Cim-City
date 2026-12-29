@@ -4,9 +4,10 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 
-// One model of the art folder, from models.json, which tools/art/bake-app.mjs fills in. The rest of what's in that file is the
+// One model of the art folder, from models.json, which tools/art/bake-app.mjs fills in. Room is for the inside of a building, in
+// metres, and those are in rooms.json. The rest of what's in that file is the
 // record of each model (statement 68, docs/kenney-models.md).
-sealed record Model(string Name, string? Texture, double[] Size, double Low, double Scale, int Cell, int? Band, string? Joins, Dictionary<string, string>? Paint, bool Cut = false, double[]? Far = null)
+sealed record Model(string Name, string? Texture, double[] Size, double Low, double Scale, int Cell, int? Band, string? Joins, Dictionary<string, string>? Paint, bool Cut = false, double[]? Far = null, bool Room = false)
 {
     public float Height => (float)(Size[1] * Scale);
     // Whether a point this far from the middle of its plot, at any turn, is over the model.
@@ -16,7 +17,10 @@ sealed record Model(string Name, string? Texture, double[] Size, double Low, dou
 // Which model stands for what. The files are inside the app itself.
 static class Art
 {
-    public static readonly IReadOnlyList<Model> Models = JsonSerializer.Deserialize<List<Model>>(File("models.json"), JsonSerializerOptions.Web)!;
+    // Only the licensed models have rooms: a build without them shows a class's residents with no picture.
+    public static readonly bool HasRooms = typeof(Art).Assembly.GetManifestResourceInfo("art/rooms.json") != null;
+    public static readonly IReadOnlyList<Model> Models = [.. Listed("models.json"), .. HasRooms ? Listed("rooms.json") : []];
+    static List<Model> Listed(string file) => JsonSerializer.Deserialize<List<Model>>(File(file), JsonSerializerOptions.Web)!;
 
     public static byte[] File(string name)
     {

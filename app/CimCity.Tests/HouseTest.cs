@@ -178,7 +178,7 @@ public class HouseTest
         var disks = Wmi.Reader.Residents(@"root\cimv2", "Win32_LogicalDisk", 100, CancellationToken.None);
         AssertThat(string.Join(" ", disks.Select(d => d["DeviceID"]).Order())).IsEqual(string.Join(" ", System.IO.DriveInfo.GetDrives().Select(d => d.Name[..2]).Order()));
         var c = disks.Single(d => "C:".Equals(d["DeviceID"]));
-        AssertThat(c["Size"]).IsEqual((ulong)new System.IO.DriveInfo("C").TotalSize);
+        AssertThat(Resident.Text(c["Size"])).IsEqual($"{new System.IO.DriveInfo("C").TotalSize}");
         AssertThat(c.Properties.Count).IsGreater(30);
         AssertThat(string.Join(" ", c.Keys)).IsEqual("DeviceID");
     }

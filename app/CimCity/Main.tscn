@@ -1,7 +1,8 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://Main.cs" id="1"]
 [ext_resource type="Script" path="res://CityView.cs" id="2"]
+[ext_resource type="Script" path="res://Inside.cs" id="3"]
 
 [node name="Main" type="Control"]
 layout_mode = 3
@@ -50,6 +51,63 @@ mouse_filter = 2
 
 [node name="Text" type="Label" parent="Margin/Column/Middle/City/Sign"]
 layout_mode = 2
+
+[node name="Inside" type="VBoxContainer" parent="Margin/Column/Middle"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(300, 0)
+layout_mode = 2
+size_flags_horizontal = 3
+script = ExtResource("3")
+
+[node name="Top" type="HBoxContainer" parent="Margin/Column/Middle/Inside"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="Back" type="Button" parent="Margin/Column/Middle/Inside/Top"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 4
+text = "Back to the city"
+
+[node name="Class" type="Label" parent="Margin/Column/Middle/Inside/Top"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text_overrun_behavior = 3
+
+[node name="Says" type="Label" parent="Margin/Column/Middle/Inside"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+autowrap_mode = 3
+
+[node name="Body" type="VSplitContainer" parent="Margin/Column/Middle/Inside"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="House" type="TextureRect" parent="Margin/Column/Middle/Inside/Body"]
+unique_name_in_owner = true
+clip_contents = true
+custom_minimum_size = Vector2(0, 200)
+layout_mode = 2
+size_flags_vertical = 3
+expand_mode = 1
+
+[node name="Properties" type="Tree" parent="Margin/Column/Middle/Inside/Body"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(0, 220)
+layout_mode = 2
+columns = 2
+column_titles_visible = true
+hide_root = true
+
+[node name="Legend" type="Label" parent="Margin/Column/Middle/Inside"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+autowrap_mode = 3
 
 [node name="Region" type="Tree" parent="Margin/Column/Middle"]
 unique_name_in_owner = true

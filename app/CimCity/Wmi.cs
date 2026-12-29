@@ -8,7 +8,7 @@ using Microsoft.Management.Infrastructure.Options;
 // Reads WMI on this device, in this process. It only ever reads.
 static class Wmi
 {
-    public static readonly Reader Reader = new(NamespaceNames, ClassNames, ReadClass, CountInstances);
+    public static readonly Reader Reader = new(NamespaceNames, ClassNames, ReadClass, CountInstances) { Residents = ReadInstances };
 
     // The names of the namespaces directly inside one. WMI lists a namespace here even when this user can't open it.
     public static IReadOnlyList<string> NamespaceNames(string ns, CancellationToken stop)
@@ -42,8 +42,7 @@ static class Wmi
     {
         using var session = CimSession.Create(null);
         using var options = new CimOperationOptions { CancellationToken = stop };
-        using (var c = session.GetClass(ns, name, options))
-            if (IsInstaller(c)) throw new NotReadException("Reading this class makes Windows Installer check every installed program, and it may repair some.");
+        using (var c = session.GetClass(ns, name, options)) Refuse(c);
         options.KeysOnly = true;
         options.Flags = CimOperationFlags.PolymorphismShallow;
         using var first = session.EnumerateInstances(ns, name, options).FirstOrDefault();
@@ -65,6 +64,32 @@ static class Wmi
             using (i) if (++n >= most) break;
         stop.ThrowIfCancellationRequested();
         return n;
+    }
+
+    // A class's own instances with all their properties, up to most. Shallow, as above.
+    public static IReadOnlyList<Resident> ReadInstances(string ns, string name, int most, CancellationToken stop)
+    {
+        using var session = CimSession.Create(null);
+        using var options = new CimOperationOptions { CancellationToken = stop };
+        using (var c = session.GetClass(ns, name, options)) Refuse(c);
+        options.Flags = CimOperationFlags.PolymorphismShallow;
+        var all = new List<Resident>();
+        foreach (var i in session.EnumerateInstances(ns, name, options))
+            using (i)
+            {
+                all.Add(new Resident([.. i.CimInstanceProperties.Select(p => (p.Name, Kept(p.Value)))], [.. i.CimInstanceProperties.Where(p => p.Flags.HasFlag(CimFlags.Key)).Select(p => p.Name)]));
+                if (all.Count >= most) break;
+            }
+        stop.ThrowIfCancellationRequested();
+        return all;
+    }
+
+    // An instance inside another one goes when that one does, so its text is kept instead.
+    static object? Kept(object? value) => value switch { CimInstance i => i.ToString(), CimInstance[] all => all.Select(i => i.ToString()).ToArray(), _ => value };
+
+    static void Refuse(CimClass c)
+    {
+        if (IsInstaller(c)) throw new NotReadException("Reading this class makes Windows Installer check every installed program, and it may repair some.");
     }
 
     // Windows Installer's provider checks every installed product when any of its classes is read, and may repair them.

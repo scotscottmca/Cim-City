@@ -17,6 +17,6 @@
   </ItemGroup>
   <ItemGroup>
     <!-- The models and their sheets, inside the app: no import by Godot, and the same in the tests and the export. -->
-    <EmbeddedResource Include="$(Art)/*.glb;$(Art)/*.png;$(Art)/models.json" LogicalName="art/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(Art)/*.glb;$(Art)/*.png;$(Art)/*.json" LogicalName="art/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

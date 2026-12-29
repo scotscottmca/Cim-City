@@ -38,7 +38,7 @@ public partial class CityView : TextureRect
 
     float _sharp = 1, _widest = 60;
     Rect2 _all;
-    Vector2? _held;
+    Vector2? _held, _pressed;   // the place on the ground, and on the screen until the pointer moves away from it
     double _since;
 
     // The tile in the middle of the view, and how many tiles there are from one side of it to the other.
@@ -49,6 +49,7 @@ public partial class CityView : TextureRect
     internal int Drawn => _movers.Values.Sum(m => m.VisibleInstanceCount);   // of those, in 3D
     internal event Action<Building?, Settlement?>? Pointed;
     internal event Action? Moved;
+    internal event Action<Building>? Clicked;
 
     public override void _Ready()
     {
@@ -164,7 +165,7 @@ public partial class CityView : TextureRect
     // Not for every building that changes: counting goes on for minutes.
     public override void _Process(double delta)
     {
-        if ((_since += delta) < 1 || _changed.Count == 0) return;
+        if ((_since += delta) < 1 || _changed.Count == 0 || !IsVisibleInTree()) return;
         _since = 0;
         foreach (var at in _changed) DrawHouses(_blocks[at]);
         _changed.Clear();
@@ -293,7 +294,7 @@ public partial class CityView : TextureRect
         using var sheet = new Image();
         sheet.LoadPngFromBuffer(Art.File(name));
         var cells = new Godot.Collections.Array<Image>();
-        for (var n = 0; n < Art.Models.Count * 4; n++)
+        for (var n = 0; n < Art.Models.Count(m => !m.Room) * 4; n++)
         {
             var one = sheet.GetRegion(new Rect2I(n % Row * cell, n / Row * cell, cell, cell));
             one.GenerateMipmaps();
@@ -332,7 +333,7 @@ public partial class CityView : TextureRect
             else if (m.Paint != null && m.Paint.TryGetValue(paint.ResourceName, out var colour)) paint.AlbedoColor = new Color(colour);
         }
         if (m.Far is { Length: > 0 } far) return _meshes[model] = Levels(made, far);
-        if (!m.Cut) made.GenerateLods(60, 25, []);   // merging flat leaves tears holes in a tree
+        if (!m.Cut && !m.Room) made.GenerateLods(60, 25, []);   // merging flat leaves tears holes in a tree
         return _meshes[model] = made.GetMesh();
     }
 
@@ -442,6 +443,8 @@ public partial class CityView : TextureRect
         {
             case InputEventMouseButton { ButtonIndex: MouseButton.Left } m:
                 _held = m.Pressed ? Ground(m.Position) : null;
+                if (!m.Pressed && _pressed != null && At(m.Position) is { } clicked) Clicked?.Invoke(clicked);
+                _pressed = m.Pressed ? m.Position : null;
                 break;
             case InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown } m:
                 var under = Ground(m.Position);
@@ -449,6 +452,7 @@ public partial class CityView : TextureRect
                 Look(Middle + under - Ground(m.Position), Wide);   // what's under the pointer stays there
                 break;
             case InputEventMouseMotion m:
+                if (_pressed is { } from && from.DistanceTo(m.Position) > 5) _pressed = null;   // it's a drag
                 if (_held is { } held) Look(Middle + held - Ground(m.Position), Wide);
                 Pointed?.Invoke(At(m.Position), ClosedAt(m.Position));
                 return;
