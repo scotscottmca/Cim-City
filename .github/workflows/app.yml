@@ -34,7 +34,8 @@ jobs:
         if: env.LICENSED == 'true'
         env:
           ART_PASSWORD: ${{ secrets.ART_PASSWORD }}
-        run: if ("$env:ART_PASSWORD".Length -lt 32) { throw 'ART_KEY is set, but ART_PASSWORD is missing or short: what this uploads would be public' }
+        run: |
+          if ("$env:ART_PASSWORD".Length -lt 32) { throw 'ART_KEY is set, but ART_PASSWORD is missing or short: what this uploads would be public' }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         if: env.LICENSED == 'true'
         with:
