@@ -11,7 +11,7 @@ description: "Where CimCity stands as of December 29, 2026: what's shipped, what
 ## Shipped
 
 December 29:
-- **The rewrite's city uses ANIMPIC Studio's models** (#96): warmer colours, roads with crossings, leafy trees and taller towers. They're licensed and may not be in a public repository, so they're in the private `cim-city-art`, and CI fetches them with a read-only key and encrypts what it uploads. Builds without access, such as a fork's, still get Kenney's. Each model has simpler versions for far away: without a graphics card, forced 3D takes 116 to 343 ms a frame against 122 to 463 with Kenney's, and 2D takes the same as before. On the development machine, processor use (1.5%) and memory (about 750 to 830 MB) are about the same too. Also fixed: the first truck, cone or barrier to appear was missing for one frame.
+- **The rewrite's city uses ANIMPIC Studio's models** (#96): warmer colours, roads with crossings, leafy trees and taller towers. They're licensed and may not be in a public repository, so they're in the private `cim-city-art`, and CI fetches them with a read-only key and encrypts what it uploads. Builds without access, such as a fork's, get Kenney's as a stand-in. These models are for good: CIM City's own, from Blender, now only fill the gaps (#104), and Kenney's aren't mixed in. Each model has simpler versions for far away: without a graphics card, forced 3D takes 116 to 343 ms a frame against 122 to 463 with Kenney's, and 2D takes the same as before. On the development machine, processor use (1.5%) and memory (about 750 to 830 MB) are about the same too. Also fixed: the first truck, cone or barrier to appear was missing for one frame.
 - **The app's CI check takes about 10 minutes, not 25:** its export step waited 15 minutes for .NET's idle build helpers.
 - **Friendly names, fences, roadworks and crews in the rewrite** (#84, still open for associations): every class shows a friendly name with the raw one underneath, in the list and on the signs. What the user isn't allowed to read has a fence round it on the map, and what fails for another reason has barriers, lights and cones, with the full reason under the pointer. The app keeps counting while it's open, and when a class changes size a truck drives over, closes half the road while the building changes, and drives back. On the development machine the app takes about 1% of an 8-core processor and 750 MB with the city in view, and WMI's providers took 0.7% on average during the first count.
 - **The rewrite draws the city** (#84, still open): roads, ground, parks and a building for every class, in 3D or as a 2D map from above, with the same layout and controls. Each class is counted slowly in the background, and its building gets one of eight sizes from its number of instances. Pointing at a building shows its class, namespace, district and count, and choosing a row in the list goes there. On the development machine, 8,491 classes take about 8 minutes to count, with WMI's providers at 0.9% of an 8-core processor on average and 11% for a few seconds. On CI's software adapter, a moving 2D view takes 34 to 63 ms a frame, short of 30 frames a second, on a shared 4-core runner. Forced 3D takes about 265 ms there. It uses Godot's Compatibility renderer without a graphics card, because Forward+ took 577 ms and crashed on Windows on Arm.
@@ -98,7 +98,7 @@ The machine this is developed on is a ConfigMgr site server with the client inst
 The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`, statement 42). Today's app gets fixes only. New features go into the rewrite, using the drift report as its checklist.
 
 1. **Decide on associations (#84):** the app doesn't count them, because reading one can take minutes, although statement 12 gives every building its size from its count. It's all that's left of the issue.
-2. **Then the rest of the first milestone, "Explore the city":** interiors and queries (#85) and search with the taxi tour (#86).
+2. **Then the rest of the first milestone, "Explore the city":** interiors and queries (#85), which need people and server racks from Blender (#104), and search with the taxi tour (#86).
 3. **Check the city without a GPU (#81):** over Remote Desktop on a server with none, and in a Session Host session.
 4. **Polish the city's new look (#96):** the smallest size, which most classes have, has only two houses, so streets repeat. From far away the crossings look busy, and trees, fences and roadworks are hard to see.
 5. **On today's app:** decide on the browser opening after a script navigation (#111). Fixes only.
@@ -113,7 +113,7 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 |---|---|---|---|---|
 | #81 | P1 | Explore the city | Rewrite: choose 3D or 2D from the graphics adapter | The choice and its setting are built. The city is drawn both ways. Left: check it over Remote Desktop with no GPU and in a Remote Desktop Session Host session. |
 | #84 | P2 | Explore the city | Rewrite: buildings, size and names | Built, but for associations, which are never counted and keep the smallest size. |
-| #85 | P2 | Explore the city | Rewrite: building interiors and read-only queries | Can start. |
+| #85 | P2 | Explore the city | Rewrite: building interiors and read-only queries | Can start. Needs people and server racks from #104. |
 | #86 | P2 | Explore the city | Rewrite: search, go direct, and the taxi tour | Can start. |
 | #110 | P3 | Explore the city | Rewrite: Godot's controller support adds DirectInput registry keys | Find a switch, or a change to statement 54. |
 | #87 | P2 | v1 | Rewrite: transit layers | Can start. |
@@ -126,8 +126,8 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 | #93 | P3 | v1 | Rewrite: relaunch as admin | Can start. |
 | #94 | P3 | v1 | Rewrite: usage ping | The Worker, the ping and the privacy page. |
 | #95 | P3 | v1 | Rewrite: carry over what's kept | Can start. |
-| #96 | P3 | v1 | Rewrite: ANIMPIC and Kenney art for the beta | The city is done. Left: more houses and a clearer view from far away, then interiors, people and traffic. |
-| #104 | P3 | v1 | Rewrite: CIM City's own models, scripted in Blender | Can start from `docs/kenney-models.md` and the record in `cim-city-art`; needs written descriptions of ANIMPIC's models; gates version 1. |
+| #96 | P3 | v1 | Rewrite: ANIMPIC's art for the whole city | The city is done. Left: more houses and a clearer view from far away, then interiors, transit and traffic. |
+| #104 | P3 | v1 | Rewrite: Blender models for what ANIMPIC's packs lack | People and server racks, a garbage truck and a taxi. People and racks come first, for #85. |
 | #97 | P4 | v1 | Retire the browser viewer, export script and site | Blocked until the rewrite catches up. |
 | #105 | P3 | v1.5 | Rewrite: ConfigMgr city | After version 1. |
 | #11 | P4 | v1.5 | ConfigMgr: review of the neighborhood grouping by a product expert | Needs an expert. |

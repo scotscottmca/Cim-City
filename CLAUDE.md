@@ -19,12 +19,12 @@ Read `docs/godot-notes.md` before changing anything in `app/`: it lists the Godo
 
 Draw nothing in code: everything on the map is a real model.
 
-- **The rewrite (`app/`)** uses ANIMPIC Studio's models, from the private repository `scotscottmca/cim-city-art`, and Kenney's for what no ANIMPIC pack has, such as people and server racks. Kenney's set in `app/CimCity/art` stays complete, for builds without access to ANIMPIC's, so a new model goes into both sets under the same name.
+- **The rewrite (`app/`)** uses ANIMPIC Studio's models, from the private repository `scotscottmca/cim-city-art`. What no ANIMPIC pack has is CIM City's own, scripted and modelled in Blender (#104). Never mix Kenney's in. Kenney's set in `app/CimCity/art` only stands in for all of it in builds without access to ANIMPIC's, such as a fork's, so every name in one set has to be in the other.
 - **Today's app and the site (`web/`, `desktop/`)** use Kenney's kits only, baked with `tools/art/bake.mjs`.
 
 **Never commit an ANIMPIC model, texture or converted copy here, or upload one unencrypted from CI.** This repository is public and the licence forbids it. `app/README.md` says how builds get them.
 
-The one exception is a thing that no kit has. Before building it, stop and tell the owner what is missing and which packs were checked, and wait for the go-ahead. Do the same before keeping a drawn fallback, and for anything already drawn in code that a change touches.
+When something is missing, stop and tell the owner what it is and which packs were checked, and wait for the go-ahead: for a Blender model in the rewrite, or for anything drawn in code in today's app. Do the same before keeping a drawn fallback, and for anything already drawn in code that a change touches.
 
 # Scripts that drive a browser
 

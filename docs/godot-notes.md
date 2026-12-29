@@ -64,7 +64,7 @@ Older examples get these wrong. (Docs: upgrading to [4.7](https://docs.godotengi
 
 ## Models
 
-- **Record each model's size in metres** when it's added (#103). It's what the replacement has to match.
+- **Record each model's size in metres** when it's added (#103). It's what a Blender model beside it has to match (#104).
 - **For our own models (#104), Blender can run a script with no window:** `blender -b -P <script>.py`, ending in `bpy.ops.export_scene.gltf`. That's a way for CI to check that a script gives the same model again. (Reported)
 
 ## Tools we looked at

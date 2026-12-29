@@ -55,7 +55,7 @@ There are two sets with the same names, and the app has one of them inside it:
 | Set | Where it is | Used in |
 |---|---|---|
 | **ANIMPIC Studio's**, licensed | The private repository `scotscottmca/cim-city-art` | CI on this repository's own branches, and here once you've fetched it |
-| **Kenney's**, free (CC0) | `CimCity/art/` | Every other build: a fork, a Dependabot pull request, or a clone without the licensed set |
+| **Kenney's**, free (CC0) | `CimCity/art/` | The stand-in for every other build: a fork, a Dependabot pull request, or a clone without the licensed set |
 
 **The licensed set must never be public.** The licence allows it inside the app, but not in a public repository. Don't commit any of it here, and don't upload a build or a picture of it from CI unencrypted, because anyone who is signed in to GitHub can download that. Git ignores `licensed/` and any `.glb` outside `CimCity/art/`, and a test fails if one of its models is in `CimCity/art/`.
 
@@ -71,7 +71,7 @@ The build uses `licensed/art` whenever it's there. Delete the folder to go back 
 tar --passphrase (Get-Content ~/cim-city-art-password.txt) -xf CimCity.zip
 ```
 
-Version 1 replaces both sets with CIM City's own models (#104), so every model needs a complete record. A new model goes into both sets under the same name:
+A thing that no ANIMPIC pack has is CIM City's own, scripted and modelled in Blender (#104). Kenney's models are never mixed with ANIMPIC's. They only stand in for them, and no release is built with them. So that both kinds of build work, a new model goes into both sets under the same name:
 
 - **ANIMPIC:** edit `models.json` in `cim-city-art` and run its `bake.mjs`. It also makes up to four simpler versions of each model, for far away.
 - **Kenney:**
