@@ -38,6 +38,8 @@ static class Art
     // count that hovers there leaves it alone.
     public static int Band(int instances, int now) => Band(instances) is var band && band < now && instances >= From[now] * .9 ? now : band;
 
+    public static readonly float Tallest = Models.Where(m => m.Band != null).Max(m => m.Height);
+
     // A band's models. A class keeps its own of them in every band: its name chooses.
     static readonly int[][] Buildings = Enumerable.Range(0, From.Length).Select(b => Enumerable.Range(0, Models.Count).Where(n => Models[n].Band == b).ToArray()).ToArray();
     public static int Building(string name, int band) => Buildings[band][Dice.Seed(1, name) % (ulong)Buildings[band].Length];

@@ -58,6 +58,18 @@ Every model comes from Kenney's kits, and version 1 replaces them all (#104), so
 
 A test fails when a model has no complete record.
 
+#### Licensed models (a trial)
+
+`CIMCITY_ART`, in the environment, names another folder of models with the same names and files, and the build puts those in the app instead. That's for models that may be in the app but not in a public repository, such as ANIMPIC Studio's. They're in the private repository `scotscottmca/cim-city-art`, with the tool that makes them.
+
+**Never commit them here, and never upload a build or a picture of them from CI unencrypted:** anyone who is signed in can download it.
+
+CI uses them when the secret `ART_KEY` is there, a read-only key for that repository, and encrypts what it uploads with `ART_PASSWORD`. Pull requests from forks and from Dependabot get no secrets, so they build with Kenney's. To open a download:
+
+```powershell
+tar --passphrase (Get-Content ~/cim-city-art-password.txt) -xf CimCity.zip
+```
+
 ## Build and test
 
 You need the .NET 10 SDK, Godot 4.8 .NET (with `GODOT_BIN` set to its `Godot_v4.8-stable_mono_win64.exe`) and, for the export, its export templates.

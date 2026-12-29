@@ -323,11 +323,13 @@ public partial class CityView : TextureRect
             if (m.Texture is { } name)
             {
                 if (!_textures.TryGetValue(name, out var texture)) _textures[name] = texture = Picture(name);
-                (paint.AlbedoTexture, paint.AlbedoColor, paint.TextureFilter) = (texture, Colors.White, BaseMaterial3D.TextureFilterEnum.Nearest);
+                // A palette of plain colours, or pictures of leaves with nothing between them.
+                (paint.AlbedoTexture, paint.AlbedoColor, paint.TextureFilter) = (texture, Colors.White, m.Cut ? BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps : BaseMaterial3D.TextureFilterEnum.Nearest);
+                if (m.Cut) (paint.Transparency, paint.AlphaScissorThreshold, paint.CullMode) = (BaseMaterial3D.TransparencyEnum.AlphaScissor, .4f, BaseMaterial3D.CullModeEnum.Disabled);
             }
             else if (m.Paint != null && m.Paint.TryGetValue(paint.ResourceName, out var colour)) paint.AlbedoColor = new Color(colour);
         }
-        made.GenerateLods(60, 25, []);
+        if (!m.Cut) made.GenerateLods(60, 25, []);   // merging flat leaves tears holes in a tree
         return _meshes[model] = made.GetMesh();
     }
 
@@ -389,7 +391,7 @@ public partial class CityView : TextureRect
                 && height <= m.Height && m.Covers(g.X - b.At.X, g.Y - b.At.Y) ? b : null;
         if (_camera == null) return Over(Ground(on), 0);
         var (from, way) = Ray(on);
-        for (var height = 4f; height >= 0; height -= .04f)
+        for (var height = Art.Tallest; height >= 0; height -= .04f)
             if (Over(Flat(from + way * ((height - from.Y) / way.Y)), height) is { } b) return b;
         return null;
     }
