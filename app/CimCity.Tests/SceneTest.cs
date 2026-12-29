@@ -316,6 +316,25 @@ public class SceneTest
         }
     }
 
+    // Statement 6: the friendly name with the raw one underneath, in the list and on the sign, with room for both.
+    [TestCase]
+    public async Task EveryPlaceThatNamesAClassShowsBothNames()
+    {
+        var (main, city) = await OpenCity();
+        var good = List.GetRoot().GetChildren().First(t => t.GetText(0) == @"root\good");
+        good.Collapsed = false;
+        var row = good.GetChildren().First(c => Raw(c) == "Fine");
+        row.Select(0);
+        await _runner!.AwaitMillis(300);
+        AssertThat(row.GetText(0)).IsEqual("Fines Hall\nFine");
+        AssertThat(List.GetItemAreaRect(row).Size.Y).IsGreater(List.GetItemAreaRect(good).Size.Y * 1.5f);
+        var fine = Homes(main).First(b => b.Class == "Fine" && city.Middle.DistanceTo(new Vector2(b.At.X, b.At.Y)) < .1f);
+        city._GuiInput(new InputEventMouseMotion { Position = city.On(new Vector2(fine.At.X, fine.At.Y), .3f) });
+        await _runner.AwaitMillis(300);
+        AssertThat(_runner.Scene().GetNode<Control>("%Sign").GetNode<Label>("Text").Text).IsEqual("Fines Hall\nFine\nroot\\good, Civic Centre\n150 instances");
+        _runner.Scene().GetViewport().GetTexture().GetImage().SavePng(Path.Combine(Here(), "out", $"names-{Method}.png"));
+    }
+
     [TestCase]
     public async Task TheListIsDrawn()
     {
