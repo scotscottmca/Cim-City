@@ -1,6 +1,6 @@
 # CIM City, the rewrite
 
-The rewrite on Godot 4 with C# (`docs/intent/INTENT.md`, `docs/intent/engine-choice.md`). Today's app is in `desktop/`. For now it's one window that lists every WMI namespace on the device it runs on, with its classes (#80, #82). It chooses 3D or 2D (#81), but nothing is drawn as a city yet.
+The rewrite on Godot 4 with C# (`docs/intent/INTENT.md`, `docs/intent/engine-choice.md`). Read `docs/godot-notes.md` before changing the code. Today's app is in `desktop/`. For now it's one window that lists every WMI namespace on the device it runs on, with its classes (#80, #82). It chooses 3D or 2D (#81), but nothing is drawn as a city yet.
 
 | Path | What it is |
 |---|---|
