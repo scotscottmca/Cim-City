@@ -5,15 +5,15 @@ using System.Linq;
 using System.Text.Json;
 
 // One model of the art folder, from models.json, which tools/art/bake-app.mjs fills in. The rest of what's in that file is the
-// record for whoever designs CIM City's own models (docs/kenney-models.md).
-sealed record Model(string Name, string? Texture, double[] Size, double Low, double Scale, int Cell, int? Band, string? Joins, Dictionary<string, string>? Paint)
+// record of each model (statement 68, docs/kenney-models.md).
+sealed record Model(string Name, string? Texture, double[] Size, double Low, double Scale, int Cell, int? Band, string? Joins, Dictionary<string, string>? Paint, bool Cut = false, double[]? Far = null)
 {
     public float Height => (float)(Size[1] * Scale);
     // Whether a point this far from the middle of its plot, at any turn, is over the model.
     public bool Covers(double x, double y) => Math.Max(Math.Abs(x), Math.Abs(y)) <= Math.Max(Size[0], Size[2]) * Scale / 2;
 }
 
-// Which Kenney model stands for what. The files are inside the app itself.
+// Which model stands for what. The files are inside the app itself.
 static class Art
 {
     public static readonly IReadOnlyList<Model> Models = JsonSerializer.Deserialize<List<Model>>(File("models.json"), JsonSerializerOptions.Web)!;
@@ -37,6 +37,8 @@ static class Art
     // The band for a building that stands in one already. It shrinks only once the count is a tenth below its band's edge, so that a
     // count that hovers there leaves it alone.
     public static int Band(int instances, int now) => Band(instances) is var band && band < now && instances >= From[now] * .9 ? now : band;
+
+    public static readonly float Tallest = Models.Where(m => m.Band != null).Max(m => m.Height);
 
     // A band's models. A class keeps its own of them in every band: its name chooses.
     static readonly int[][] Buildings = Enumerable.Range(0, From.Length).Select(b => Enumerable.Range(0, Models.Count).Where(n => Models[n].Band == b).ToArray()).ToArray();

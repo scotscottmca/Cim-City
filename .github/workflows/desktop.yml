@@ -179,6 +179,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.test == 'true'
     uses: ./.github/workflows/app.yml
+    secrets:
+      ART_KEY: ${{ secrets.ART_KEY }}
+      ART_PASSWORD: ${{ secrets.ART_PASSWORD }}
 
   # The required check desktop-windows: today's app on both architectures, and the rewrite. It always runs, because GitHub
   # counts a skipped check as passed. The test jobs may be skipped only when `changes` said there is nothing to test.

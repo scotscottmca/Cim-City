@@ -2,8 +2,16 @@ name: App
 
 # The rewrite (app/): GdUnit4Net's tests, then the export, then the exported app checked from outside (docs/test-plan.md).
 # desktop.yml calls this and puts the result into the required check desktop-windows.
+# With the secret ART_KEY it fetches the licensed models from a private repository. Those may be in the app but never in public,
+# and anyone who is signed in can download what a run here uploads. So everything it uploads is then encrypted with ART_PASSWORD.
+# A pull request from a fork, or from Dependabot, gets no secrets and builds with Kenney's models (app/README.md).
 on:
   workflow_call:
+    secrets:
+      ART_KEY:
+        required: false
+      ART_PASSWORD:
+        required: false
 
 permissions:
   contents: read
@@ -15,11 +23,25 @@ jobs:
     timeout-minutes: 30
     env:
       GODOT: '4.8-stable'
+      LICENSED: ${{ secrets.ART_KEY != '' }}
     defaults:
       run:
         shell: pwsh
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - name: The password comes before the models
+        if: env.LICENSED == 'true'
+        env:
+          ART_PASSWORD: ${{ secrets.ART_PASSWORD }}
+        run: |
+          if ("$env:ART_PASSWORD".Length -lt 32) { throw 'ART_KEY is set, but ART_PASSWORD is missing or short: what this uploads would be public' }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        if: env.LICENSED == 'true'
+        with:
+          repository: scotscottmca/cim-city-art
+          ssh-key: ${{ secrets.ART_KEY }}
+          path: licensed
+          persist-credentials: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6
         with:
           dotnet-version: |
@@ -56,6 +78,10 @@ jobs:
 
       - name: Export
         if: ${{ !cancelled() }}
+        env:
+          # .NET's build helpers wait 15 minutes for more work, with this step's output still open, and the step waits for them.
+          MSBUILDDISABLENODEREUSE: 1
+          UseSharedCompilation: false
         run: |
           & $env:GODOT_CONSOLE --headless --path app/CimCity --import
           $out = Join-Path $PWD 'build/CimCity/CimCity.exe'
@@ -68,11 +94,19 @@ jobs:
           Get-ChildItem build/CimCity -Recurse -File | Measure-Object Length -Sum | ForEach-Object { "files=$($_.Count) bytes=$($_.Sum)" }
           exit 0
 
+      - name: Encrypt the export
+        if: ${{ !cancelled() && env.LICENSED == 'true' }}
+        env:
+          ART_PASSWORD: ${{ secrets.ART_PASSWORD }}
+        run: |
+          7z a -tzip -mem=AES256 -mx=3 "-p$env:ART_PASSWORD" locked/CimCity.zip ./build/CimCity/* | Select-Object -Last 3
+          exit $LASTEXITCODE
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         if: ${{ !cancelled() }}
         with:
           name: CimCity-beta-win-x64
-          path: build/CimCity
+          path: ${{ env.LICENSED == 'true' && 'locked/CimCity.zip' || 'build/CimCity' }}
           if-no-files-found: error
 
       - name: Check the exported app from outside, as a new standard user, from a read-only folder
@@ -99,8 +133,21 @@ jobs:
           if ('every namespace is listed with every class, or fenced off' -notin $failed) { throw "it failed for another reason: $($failed -join '; ')" }
           exit 0
 
+      - name: Encrypt the results
+        if: ${{ always() && env.LICENSED == 'true' }}
+        env:
+          ART_PASSWORD: ${{ secrets.ART_PASSWORD }}
+        run: |
+          $what = 'app-results', 'app/CimCity.Tests/out' | Where-Object { Test-Path $_ }
+          7z a -tzip -mem=AES256 "-p$env:ART_PASSWORD" locked/results.zip $what '-ir!app/CimCity.Tests/*.trx' | Select-Object -Last 3
+          exit $LASTEXITCODE
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
-        if: always()
+        if: ${{ always() && env.LICENSED == 'true' }}
+        with:
+          name: app-results
+          path: locked/results.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        if: ${{ always() && env.LICENSED != 'true' }}
         with:
           name: app-results
           path: |
@@ -114,6 +161,8 @@ jobs:
     needs: windows
     runs-on: windows-11-arm
     timeout-minutes: 15
+    env:
+      LICENSED: ${{ secrets.ART_KEY != '' }}
     defaults:
       run:
         shell: pwsh
@@ -123,6 +172,14 @@ jobs:
         with:
           name: CimCity-beta-win-x64
           path: build/CimCity
+      - name: Decrypt the export
+        if: env.LICENSED == 'true'
+        env:
+          ART_PASSWORD: ${{ secrets.ART_PASSWORD }}
+        run: |
+          7z x "-p$env:ART_PASSWORD" build/CimCity/CimCity.zip -obuild/CimCity | Select-Object -Last 3
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Remove-Item build/CimCity/CimCity.zip
       - name: Check the exported app from outside, as a new standard user, from a read-only folder
         run: |
           # The image signs in with Windows' first-run privacy page over the whole screen (see desktop.yml).
@@ -134,8 +191,15 @@ jobs:
         run: |
           pwsh -NoProfile -File app/check-app.ps1 -Exe build/CimCity/CimCity.exe -Out app-results/check-3d -View 3d -AsNewUser
           exit $LASTEXITCODE
+      - name: Encrypt the results
+        if: ${{ always() && env.LICENSED == 'true' }}
+        env:
+          ART_PASSWORD: ${{ secrets.ART_PASSWORD }}
+        run: |
+          7z a -tzip -mem=AES256 "-p$env:ART_PASSWORD" locked/results.zip app-results | Select-Object -Last 3
+          exit $LASTEXITCODE
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         if: always()
         with:
           name: app-results-windows-11
-          path: app-results
+          path: ${{ env.LICENSED == 'true' && 'locked/results.zip' || 'app-results' }}

@@ -5,6 +5,11 @@ cimcity-*.json
 desktop/**/bin/
 desktop/**/obj/
 
+# The licensed models (app/README.md): never in this repository, which is public. The free ones are the only models in it.
+/licensed/
+*.glb
+!app/CimCity/art/*.glb
+
 # Kenney kits downloaded by tools/art/bake.mjs
 tools/art/kits/
 

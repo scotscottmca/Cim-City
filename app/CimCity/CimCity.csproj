@@ -8,12 +8,15 @@
     <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1901;NU1902;NU1903;NU1904</WarningsNotAsErrors>
     <!-- Every release of the rewrite before version 1 is a beta (docs/intent/INTENT.md, statement 60). -->
     <Version>1.0.0-beta.0</Version>
+    <!-- The folder of models: the licensed ones when they're here, which git ignores, or else the free ones (app/README.md). -->
+    <Art>$(MSBuildThisFileDirectory)../../licensed/art</Art>
+    <Art Condition="!Exists('$(Art)/models.json')">art</Art>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Management.Infrastructure" Version="3.0.0" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Kenney's models and their sheets, inside the app: no import by Godot, and the same in the tests and the export. -->
-    <EmbeddedResource Include="art/*.glb;art/*.png;art/models.json" LogicalName="art/%(Filename)%(Extension)" />
+    <!-- The models and their sheets, inside the app: no import by Godot, and the same in the tests and the export. -->
+    <EmbeddedResource Include="$(Art)/*.glb;$(Art)/*.png;$(Art)/models.json" LogicalName="art/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

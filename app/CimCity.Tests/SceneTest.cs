@@ -250,7 +250,7 @@ public class SceneTest
         AssertThat(worst).IsLess(.04f);
     }
 
-    // Kenney's grass is the same green in 3D as in 2D and in either renderer, give or take: not washed out by the light.
+    // The grass is the same green in 3D as in 2D and in either renderer, give or take: not washed out by the light.
     [TestCase("TwoD")]
     [TestCase("ThreeD")]
     public async Task TheGrassIsAsGreenAsItsPaint(string choice)
@@ -259,8 +259,54 @@ public class SceneTest
         var (_, city) = await OpenCity();
         city.Look(new Vector2(-1000, -1000), 10);
         await _runner!.AwaitMillis(300);
-        var (seen, paint) = (city.Texture.GetImage().GetPixel(3, 3), new Color("#5FA047"));
+        var (seen, paint) = (city.Texture.GetImage().GetPixel(3, 3), new Color(Art.Models[Art.Of("grass")].Paint?["grass"] ?? Biggest("grass")));
         AssertThat(Math.Max(Math.Max(Math.Abs(seen.R - paint.R), Math.Abs(seen.G - paint.G)), Math.Abs(seen.B - paint.B))).IsLess(.06f);
+    }
+
+    // The biggest colour of a model that wears a picture, from its record.
+    static string Biggest(string model) => System.Text.Json.JsonDocument.Parse(Art.File("models.json")).RootElement.EnumerateArray()
+        .First(m => m.GetProperty("name").GetString() == model).GetProperty("colours")[0].GetProperty("hex").GetString()!;
+
+    // The first time that a kind of thing moves, all of it is drawn.
+    [TestCase]
+    public async Task WhatMovesIsDrawnFromItsFirstFrame()
+    {
+        Main.Settings.Save(Choice.ThreeD);
+        var (_, city) = await OpenCity();
+        city.Look(city.Middle, 20);
+        city.Move([new Piece(Art.Of("truck"), 0, city.Middle.X, city.Middle.Y), new Piece(Art.Of("cone"), 0, city.Middle.X, city.Middle.Y), new Piece(Art.Of("cone"), 0, city.Middle.X + 1, city.Middle.Y)], 1);
+        AssertThat(city.Drawn).IsEqual(3);
+    }
+
+    // Leaves are pictures on flat squares: what isn't leaf has to be see-through, from both sides. Kenney's trees, in a build without the licensed models, have none.
+    [TestCase]
+    public async Task LeavesAreCutOut()
+    {
+        Main.Settings.Save(Choice.ThreeD);
+        var (_, city) = await OpenCity();
+        foreach (var n in Enumerable.Range(0, Art.Models.Count))
+        {
+            var paint = (BaseMaterial3D)city.MeshOf(n).SurfaceGetMaterial(0);
+            AssertThat(paint.Transparency == BaseMaterial3D.TransparencyEnum.AlphaScissor).IsEqual(Art.Models[n].Cut);
+            if (!Art.Models[n].Cut) continue;
+            AssertThat(paint.CullMode == BaseMaterial3D.CullModeEnum.Disabled).IsTrue();
+            AssertThat(paint.TextureFilter == BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps).IsTrue();   // or leaves glitter from far away
+        }
+    }
+
+    // A model can bring its own simpler versions. They're levels of the one mesh: none of them is drawn along with the model.
+    [TestCase]
+    public async Task ModelsAreDrawnSimplerFromFarAway()
+    {
+        Main.Settings.Save(Choice.ThreeD);
+        var (_, city) = await OpenCity();
+        foreach (var n in Enumerable.Range(0, Art.Models.Count).Where(n => Art.Models[n].Far is { Length: > 0 }))
+        {
+            var mesh = city.MeshOf(n);
+            AssertThat(mesh.GetSurfaceCount()).IsEqual(1);
+            var levels = RenderingServer.MeshGetSurface(mesh.GetRid(), 0)["lods"].AsGodotArray<Godot.Collections.Dictionary>();
+            AssertThat(levels.Count).IsEqual(Art.Models[n].Far!.Length);
+        }
     }
 
     [TestCase]
@@ -292,9 +338,11 @@ public class SceneTest
     }
 
     // This device's own city, from close by and from far away, and how long a moving view takes to draw.
-    [TestCase]
-    public async Task ThisDevicesCityIsDrawnInTime()
+    [TestCase("TwoD")]
+    [TestCase("ThreeD")]
+    public async Task ThisDevicesCityIsDrawnInTime(string choice)
     {
+        Main.Settings.Save(Enum.Parse<Choice>(choice));
         await Open();
         var city = _runner!.Scene().GetNode<CityView>("%City");
         for (var i = 0; i < 200 && city.Pieces == 0; i++) await _runner.AwaitMillis(100);
@@ -304,15 +352,15 @@ public class SceneTest
             city.Look(city.Middle, wide);
             await _runner.AwaitMillis(400);
             var time = System.Diagnostics.Stopwatch.StartNew();
-            const int frames = 20;
+            var frames = Method == "forward_plus" ? 3 : choice == "ThreeD" ? 8 : 20;   // the app never uses Forward+ without a graphics card: it's that slow
             for (var n = 0; n < frames; n++)
             {
                 city.Look(city.Middle + new Vector2(n % 2 == 0 ? .5f : -.5f, 0), city.Wide);
                 await _runner.AwaitIdleFrame();
             }
-            Console.WriteLine($"moving view, {city.Wide:F0} tiles wide, {Method} on {RenderingServer.GetVideoAdapterName()}: {time.Elapsed.TotalMilliseconds / frames:F0} ms a frame");
+            Console.WriteLine($"moving view, {choice}, {city.Wide:F0} tiles wide, {Method} on {RenderingServer.GetVideoAdapterName()}: {time.Elapsed.TotalMilliseconds / frames:F0} ms a frame");
             await _runner.AwaitMillis(400);
-            AssertThat(Colours(Shot(city, $"device-{(wide > 1000 ? "all" : wide)}"))).IsGreater(50);
+            AssertThat(Colours(Shot(city, $"device-{choice}-{(wide > 1000 ? "all" : wide)}"))).IsGreater(50);
         }
     }
 

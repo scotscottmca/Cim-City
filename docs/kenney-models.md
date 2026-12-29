@@ -1,10 +1,10 @@
 ---
-description: "Every Kenney model the rewrite uses, measured and pictured, to design CIM City's own from."
+description: "Every Kenney model the rewrite uses, measured and pictured."
 ---
 
 # The Kenney models in the rewrite
 
-Every Kenney model that `app/` uses (#103). Version 1 replaces each one with CIM City's own, modelled in Blender (#104), and this is what the replacement has to match.
+Every Kenney model in `app/CimCity/art` (#103), the free set. The app is built with ANIMPIC Studio's models, which are recorded in a private repository, and these only stand in for them in a build without access to that (`app/README.md`).
 
 Don't edit this page: `tools/art/bake-app.mjs` writes it from `app/CimCity/art/models.json`, and a test fails if a model in the app has no complete entry there. The use, look and fit are written by hand in that file. Everything else is measured from the kit's own file.
 
@@ -14,7 +14,7 @@ Don't edit this page: `tools/art/bake-app.mjs` writes it from `app/CimCity/art/m
 - **Origin:** on the ground, in the middle of the plot. Up is Y, and south on the map is Z.
 - **Front:** buildings face north (-Z) in the file. The app turns them to face their street.
 - **Parts:** each is one still mesh, with no moving parts, no animation and no bones, so a whole district of one model can be drawn at once.
-- **Size bands:** a class's number of instances chooses the band, and its name chooses between the two models. Each band is taller and wider than the one before, which a replacement has to keep.
+- **Size bands:** a class's number of instances chooses the band, and its name chooses between the two models. Each band is taller and wider than the one before.
 - **2D:** the same models drawn from straight above, so the roof has to say what the building is.
 - **Colours:** the share of the model's surface. City kit models take them from one texture for the whole kit, and Nature Kit models from their materials.
 

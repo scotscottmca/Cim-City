@@ -42,6 +42,19 @@ public class SceneryTest
         AssertThat(string.Join("; ", missing)).IsEqual("");
     }
 
+    // This repository is public, and only Kenney's models may be in one. Every picture beside them is one of theirs too.
+    [TestCase]
+    public void OnlyFreeModelsAreInTheRepository()
+    {
+        var art = Path.Combine(Repo(), "app", "CimCity", "art");
+        using var file = JsonDocument.Parse(File.ReadAllText(Path.Combine(art, "models.json")));
+        var records = file.RootElement.EnumerateArray().ToList();
+        AssertThat(string.Join(" ", records.Where(r => r.TryGetProperty("pack", out _)).Select(r => r.GetProperty("name").GetString()))).IsEqual("");
+        var known = records.Select(r => r.TryGetProperty("texture", out var t) ? t.GetString() : null).Append("top.png").Append("shadows.png").ToHashSet();
+        AssertThat(string.Join(" ", Directory.GetFiles(art, "*.png").Select(Path.GetFileName).Where(f => !known.Contains(f)))).IsEqual("");
+        AssertThat(File.ReadAllLines(Path.Combine(Repo(), ".gitignore")).Contains("/licensed/")).IsTrue();
+    }
+
     // Nothing Kenney's anywhere else in the app, where the test above wouldn't see it.
     [TestCase]
     public void ModelsAreOnlyInTheArtFolder() => AssertThat(Directory.GetFiles(Path.Combine(Repo(), "app", "CimCity"), "*.*", SearchOption.AllDirectories)

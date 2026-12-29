@@ -46,6 +46,7 @@ public partial class CityView : TextureRect
     public float Wide { get; private set; } = 60;
     internal int Pieces { get; private set; }
     internal int Moving { get; private set; }
+    internal int Drawn => _movers.Values.Sum(m => m.VisibleInstanceCount);   // of those, in 3D
     internal event Action<Building?, Settlement?>? Pointed;
     internal event Action? Moved;
 
@@ -145,6 +146,7 @@ public partial class CityView : TextureRect
             foreach (var g in pieces.GroupBy(p => p.Model))
             {
                 if (!_movers.TryGetValue(g.Key, out var many)) _port.AddChild(In3D(g.Key, _movers[g.Key] = many = Many3D(g.Key, Most)));
+                if (many.VisibleInstanceCount < 0) many.VisibleInstanceCount = 0;   // a new one starts at -1, for all of them
                 foreach (var p in g.Take(Most)) Put3D(many, many.VisibleInstanceCount++, p, 1);
             }
         }
@@ -305,7 +307,7 @@ public partial class CityView : TextureRect
     readonly Dictionary<string, ImageTexture> _textures = [];
 
     // The kit's own mesh, with simpler ones for when it's far away.
-    Mesh MeshOf(int model)
+    internal Mesh MeshOf(int model)
     {
         if (_meshes.TryGetValue(model, out var mesh)) return mesh;
         var m = Art.Models[model];
@@ -323,12 +325,44 @@ public partial class CityView : TextureRect
             if (m.Texture is { } name)
             {
                 if (!_textures.TryGetValue(name, out var texture)) _textures[name] = texture = Picture(name);
-                (paint.AlbedoTexture, paint.AlbedoColor, paint.TextureFilter) = (texture, Colors.White, BaseMaterial3D.TextureFilterEnum.Nearest);
+                // A palette of plain colours, or pictures of leaves with nothing between them.
+                (paint.AlbedoTexture, paint.AlbedoColor, paint.TextureFilter) = (texture, Colors.White, m.Cut ? BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps : BaseMaterial3D.TextureFilterEnum.Nearest);
+                if (m.Cut) (paint.Transparency, paint.AlphaScissorThreshold, paint.CullMode) = (BaseMaterial3D.TransparencyEnum.AlphaScissor, .4f, BaseMaterial3D.CullModeEnum.Disabled);
             }
             else if (m.Paint != null && m.Paint.TryGetValue(paint.ResourceName, out var colour)) paint.AlbedoColor = new Color(colour);
         }
-        made.GenerateLods(60, 25, []);
+        if (m.Far is { Length: > 0 } far) return _meshes[model] = Levels(made, far);
+        if (!m.Cut) made.GenerateLods(60, 25, []);   // merging flat leaves tears holes in a tree
         return _meshes[model] = made.GetMesh();
+    }
+
+    // A model that brings its simpler versions has them as further parts of its mesh, each with the size of what it leaves out.
+    // Godot draws one where that's under a pixel. It leaves out the scale of a MultiMesh's instances, so the sizes are in tiles.
+    static ArrayMesh Levels(ImporterMesh parts, double[] far)
+    {
+        if (parts.GetSurfaceCount() != far.Length + 1) throw new InvalidOperationException($"{parts.GetSurfaceCount()} parts for {far.Length} simpler versions");
+        var (points, normals, uvs) = (new List<Vector3>(), new List<Vector3>(), new List<Vector2>());
+        var indices = new int[far.Length + 1][];
+        for (var n = 0; n <= far.Length; n++)
+        {
+            var (part, first) = (parts.GetSurfaceArrays(n), points.Count);
+            points.AddRange(part[(int)Mesh.ArrayType.Vertex].AsVector3Array());
+            normals.AddRange(part[(int)Mesh.ArrayType.Normal].AsVector3Array());
+            uvs.AddRange(part[(int)Mesh.ArrayType.TexUV].AsVector2Array());
+            indices[n] = part[(int)Mesh.ArrayType.Index].AsInt32Array().Select(i => i + first).ToArray();
+        }
+        var all = new Godot.Collections.Array();
+        all.Resize((int)Mesh.ArrayType.Max);
+        all[(int)Mesh.ArrayType.Vertex] = points.ToArray();
+        all[(int)Mesh.ArrayType.Normal] = normals.ToArray();
+        all[(int)Mesh.ArrayType.TexUV] = uvs.ToArray();
+        all[(int)Mesh.ArrayType.Index] = indices[0];
+        var levels = new Godot.Collections.Dictionary();
+        for (var n = 0; n < far.Length; n++) levels[(float)far[n]] = indices[n + 1];
+        var mesh = new ArrayMesh();
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, all, null, levels);
+        mesh.SurfaceSetMaterial(0, parts.GetSurfaceMaterial(0));
+        return mesh;
     }
 
     // ---------- the view ----------
@@ -389,7 +423,7 @@ public partial class CityView : TextureRect
                 && height <= m.Height && m.Covers(g.X - b.At.X, g.Y - b.At.Y) ? b : null;
         if (_camera == null) return Over(Ground(on), 0);
         var (from, way) = Ray(on);
-        for (var height = 4f; height >= 0; height -= .04f)
+        for (var height = Art.Tallest; height >= 0; height -= .04f)
             if (Over(Flat(from + way * ((height - from.Y) / way.Y)), height) is { } b) return b;
         return null;
     }

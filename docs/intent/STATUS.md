@@ -106,7 +106,7 @@ Statement 59 (the ping fails silently) is counted as contradicted only because t
 | # | Statement | Status | Evidence |
 |---|---|---|---|
 | 48 | Changes the device only through the guarded Services desk | Done | As amended. `Program.cs:714-719`, `1049`, `1057`, `1277-1370`, `1391` |
-| 49 | Real models for everything: Kenney's in the beta, CIM City's own in version 1 | Partial | Kenney's only, none of its own yet. Code-drawn items in issue #74 (accepted), plus a facade kit, the yard and the Zoning view not in #74: `index.html:2577-2636`, `2862-2879`, `2959-2975` |
+| 49 | Real models for everything: ANIMPIC's, and CIM City's own for what they lack | Partial | The rewrite's city is all ANIMPIC's. None of its own yet (#104). Today's app is Kenney's only. Code-drawn items in issue #74 (accepted), plus a facade kit, the yard and the Zoning view not in #74: `index.html:2577-2636`, `2862-2879`, `2959-2975` |
 | 50 | No WMI data leaves the device | Done | Navigation locked to the app's origin: `Program.cs:790-805`. No outbound calls of its own |
 | 51 | CPU and memory targets and ceilings | Missing | Not measured. `tests/perf.py` checks frame cost and renderer memory only |
 | 52 | Stops drawing when minimised | Partial | The page pauses on `document.hidden` (`index.html:4198`, `4564`); the host never tells WebView2 it's hidden |
@@ -150,7 +150,7 @@ Statement 59 (the ping fails silently) is counted as contradicted only because t
 | # | Statement | Status | Evidence |
 |---|---|---|---|
 | 67 | Test driven, with the real app run in CI | Partial | Done for the rewrite's skeleton (#80): `app/CimCity.Tests`, and `app/check-app.ps1` runs the exported app in the required check `desktop-windows`. It holds for each issue after it |
-| 68 | Every Kenney model used is documented in detail | Done | For the rewrite: `docs/kenney-models.md`, and a test fails for a model with no complete record (#103) |
+| 68 | Every model used is recorded | Done | For the rewrite: ANIMPIC's in the private repository `cim-city-art`, and the Kenney stand-ins in `docs/kenney-models.md`, where a test fails for a model with no complete record (#103) |
 
 ## Significant code that serves no statement
 
@@ -169,7 +169,7 @@ Settled on 26 December 2026, and written into `docs/intent/INTENT.md` and the is
 - **Older issues:** nine closed. #6, #9, #11, #12 and #56 stay open.
 - **Going public:** first planned with the version 1 release, then done on 28 December 2026, after a check of the history (4, #106).
 - **Usage ping:** the owner's own Cloudflare Worker (57, #94). A hosted service is an idea for later (#102).
-- **Art:** Kenney for the beta, CIM City's own Blender models for version 1 (49, 68, #96, #103, #104).
+- **Art:** ANIMPIC's models for good, and CIM City's own from Blender for what they lack (49, 68, #96, #104). Changed on December 29: before that it was Kenney for the beta and CIM City's own for version 1.
 - **The engine:** Godot 4 with C#, on the condition that test B passes on a server with no GPU before the city layout (#83) starts (#79, settled on 27 December 2026). `docs/intent/engine-choice.md` has the reasons and the risks.
 - **Testing:** the rewrite is test driven (67), with GdUnit4Net, the engine's own test runner, and a small outside check of the exported app (#100, settled on 27 December 2026).
 - **Smaller gaps:** the size bands (13), the layout seed (15), the railway (36), the two data folders (54), when the sample city appears (64), and day and night following the clock (62, unchanged).
