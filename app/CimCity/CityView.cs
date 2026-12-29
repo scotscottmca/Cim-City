@@ -27,8 +27,7 @@ public partial class CityView : TextureRect
     Camera2D? _above;
     Node2D[] _layers = [];
     ArrayMesh? _quad;
-    ShaderMaterial? _sprite;
-    Texture2D? _top, _shadows;
+    ShaderMaterial? _top, _shadows;
 
     float _sharp = 1, _widest = 60;
     Rect2 _all;
@@ -45,7 +44,6 @@ public partial class CityView : TextureRect
     public override void _Ready()
     {
         AddChild(_port);
-        Texture = _port.GetTexture();
         ExpandMode = ExpandModeEnum.IgnoreSize;
         StretchMode = StretchModeEnum.Scale;
         FocusMode = FocusModeEnum.Click;
@@ -84,6 +82,7 @@ public partial class CityView : TextureRect
         foreach (var pieces in still.Values)
             foreach (var kind in pieces.GroupBy(p => Art.Models[p.Model].Joins != null)) Stand(kind, kind.Key ? 0 : 3);
         foreach (var block in _blocks.Values) DrawHouses(block);
+        Texture = _port.GetTexture();   // not before: until something is drawn, it's black
         Pieces = still.Values.Sum(l => l.Count) + _plots.Count;
         Fit();
     }
@@ -147,21 +146,16 @@ public partial class CityView : TextureRect
 
     Node Draw2D(List<Piece> pieces, int layer, bool shadow, float stretch)
     {
-        var sheet = shadow ? _shadows! : _top!;
-        int cell = shadow ? Shade * Reach : Tile;
         var many = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform2D, UseCustomData = true, Mesh = _quad, InstanceCount = pieces.Count };
-        Vector2 whole = sheet.GetSize(), size = new Vector2(cell - 1, cell - 1) / whole;   // half a pixel in, or the next cell shows at the edge
         for (var n = 0; n < pieces.Count; n++)
         {
             var p = pieces[n];
-            var place = Art.Models[p.Model].Cell + p.Turn;
-            var from = new Vector2(place % Row * cell + .5f, place / Row * cell + .5f) / whole;
             // A shadow's cell has the plot at its south-west.
             var at = new Vector2(p.X, p.Y) + (shadow ? new Vector2(1, -1) * (Reach - 1) / 2f : Vector2.Zero);
             many.SetInstanceTransform2D(n, new Transform2D(0, Vector2.One * (shadow ? Reach : stretch), 0, at * Tile));
-            many.SetInstanceCustomData(n, new Color(from.X, from.Y, size.X, size.Y));
+            many.SetInstanceCustomData(n, new Color(Art.Models[p.Model].Cell + p.Turn, 0, 0));
         }
-        var node = new MultiMeshInstance2D { Multimesh = many, Texture = sheet, Material = _sprite };
+        var node = new MultiMeshInstance2D { Multimesh = many, Material = shadow ? _shadows : _top };
         _layers[layer].AddChild(node);
         return node;
     }
@@ -170,11 +164,11 @@ public partial class CityView : TextureRect
     {
         _port.Msaa3D = Viewport.Msaa.Msaa4X;
         _camera = new Camera3D { Fov = Lens, KeepAspect = Camera3D.KeepAspectEnum.Width };
-        _light = new DirectionalLight3D { ShadowEnabled = true, LightEnergy = 1.1f, LightColor = new Color("#fff6e8") };
+        _light = new DirectionalLight3D { ShadowEnabled = true, LightEnergy = .75f, LightColor = new Color("#fff6e8") };
         var air = new Godot.Environment
         {
             BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = new Color("#66A349"),
-            AmbientLightSource = Godot.Environment.AmbientSource.Color, AmbientLightColor = new Color("#e4ecf4"), AmbientLightEnergy = .55f
+            AmbientLightSource = Godot.Environment.AmbientSource.Color, AmbientLightColor = new Color("#e4ecf4"), AmbientLightEnergy = .38f
         };
         _port.AddChild(new WorldEnvironment { Environment = air });
         _port.AddChild(_camera);
@@ -184,9 +178,23 @@ public partial class CityView : TextureRect
 
     void SetUp2D()
     {
-        (_top, _shadows) = (Picture("top.png"), Picture("shadows.png"));
-        // Every sprite is the same square: where its picture is in the sheet comes with it.
-        _sprite = new ShaderMaterial { Shader = new Shader { Code = "shader_type canvas_item; void vertex() { UV = INSTANCE_CUSTOM.xy + UV * INSTANCE_CUSTOM.zw; }" } };
+        // Every sprite is the same square, and which picture it shows comes with it.
+        var shader = new Shader { Code = """
+            shader_type canvas_item;
+            uniform sampler2DArray sheet : filter_linear_mipmap, repeat_disable;
+            uniform float strength;
+            varying flat float cell;
+            void vertex() { cell = INSTANCE_CUSTOM.x; }
+            void fragment() { COLOR = texture(sheet, vec3(UV, cell)) * vec4(1.0, 1.0, 1.0, strength); }
+            """ };
+        ShaderMaterial From(string sheet, int cell, float strength)
+        {
+            var m = new ShaderMaterial { Shader = shader };
+            m.SetShaderParameter("sheet", Cells(sheet, cell));
+            m.SetShaderParameter("strength", strength);
+            return m;
+        }
+        (_top, _shadows) = (From("top.png", Tile, 1), From("shadows.png", Shade * Reach, .3f));
         const float h = Tile / 2f;
         var parts = new Godot.Collections.Array();
         parts.Resize((int)Mesh.ArrayType.Max);
@@ -197,8 +205,7 @@ public partial class CityView : TextureRect
         _quad.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, parts);
         _above = new Camera2D();
         _port.AddChild(_above);
-        _port.CanvasItemDefaultTextureFilter = Viewport.DefaultCanvasItemTextureFilter.LinearWithMipmaps;
-        _layers = Enumerable.Range(0, 4).Select(n => new Node2D { Modulate = n == 2 ? new Color(1, 1, 1, .3f) : Colors.White }).ToArray();
+        _layers = Enumerable.Range(0, 4).Select(_ => new Node2D()).ToArray();
         foreach (var l in _layers) _port.AddChild(l);
     }
 
@@ -208,6 +215,23 @@ public partial class CityView : TextureRect
         image.LoadPngFromBuffer(Art.File(name));
         image.GenerateMipmaps();
         return ImageTexture.CreateFromImage(image);
+    }
+
+    // Each cell of a sheet as a layer of its own: in one picture, the smaller copies for far away mix a cell with the next one.
+    static Texture2DArray Cells(string name, int cell)
+    {
+        using var sheet = new Image();
+        sheet.LoadPngFromBuffer(Art.File(name));
+        var cells = new Godot.Collections.Array<Image>();
+        for (var n = 0; n < Art.Models.Count * 4; n++)
+        {
+            var one = sheet.GetRegion(new Rect2I(n % Row * cell, n / Row * cell, cell, cell));
+            one.GenerateMipmaps();
+            cells.Add(one);
+        }
+        var layers = new Texture2DArray();
+        layers.CreateFromImages(cells);
+        return layers;
     }
 
     readonly Dictionary<string, ImageTexture> _textures = [];
@@ -265,7 +289,11 @@ public partial class CityView : TextureRect
             _camera.LookAtFromPosition(middle + new Vector3(0, MathF.Sin(tilt), MathF.Cos(tilt)) * far, middle);
             _light!.DirectionalShadowMaxDistance = far * 1.6f;
         }
-        else if (_above != null) (_above.Position, _above.Zoom) = (Middle * Tile, Vector2.One * _port.Size.X / (Wide * Tile));
+        else if (_above != null) 
+        {
+            (_above.Position, _above.Zoom) = (Middle * Tile, Vector2.One * _port.Size.X / (Wide * Tile));
+            _layers[2].Visible = Wide < 200;   // from further away a shadow is less than a pixel, and still takes time to draw
+        }
         _port.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
         QueueRedraw();
     }
