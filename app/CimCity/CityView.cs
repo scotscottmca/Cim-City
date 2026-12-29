@@ -331,8 +331,38 @@ public partial class CityView : TextureRect
             }
             else if (m.Paint != null && m.Paint.TryGetValue(paint.ResourceName, out var colour)) paint.AlbedoColor = new Color(colour);
         }
+        if (m.Far is { Length: > 0 } far) return _meshes[model] = Levels(made, far);
         if (!m.Cut) made.GenerateLods(60, 25, []);   // merging flat leaves tears holes in a tree
         return _meshes[model] = made.GetMesh();
+    }
+
+    // A model that brings its simpler versions has them as further parts of its mesh, each with the size of what it leaves out.
+    // Godot draws one where that's under a pixel. It leaves out the scale of a MultiMesh's instances, so the sizes are in tiles.
+    static ArrayMesh Levels(ImporterMesh parts, double[] far)
+    {
+        if (parts.GetSurfaceCount() != far.Length + 1) throw new InvalidOperationException($"{parts.GetSurfaceCount()} parts for {far.Length} simpler versions");
+        var (points, normals, uvs) = (new List<Vector3>(), new List<Vector3>(), new List<Vector2>());
+        var indices = new int[far.Length + 1][];
+        for (var n = 0; n <= far.Length; n++)
+        {
+            var (part, first) = (parts.GetSurfaceArrays(n), points.Count);
+            points.AddRange(part[(int)Mesh.ArrayType.Vertex].AsVector3Array());
+            normals.AddRange(part[(int)Mesh.ArrayType.Normal].AsVector3Array());
+            uvs.AddRange(part[(int)Mesh.ArrayType.TexUV].AsVector2Array());
+            indices[n] = part[(int)Mesh.ArrayType.Index].AsInt32Array().Select(i => i + first).ToArray();
+        }
+        var all = new Godot.Collections.Array();
+        all.Resize((int)Mesh.ArrayType.Max);
+        all[(int)Mesh.ArrayType.Vertex] = points.ToArray();
+        all[(int)Mesh.ArrayType.Normal] = normals.ToArray();
+        all[(int)Mesh.ArrayType.TexUV] = uvs.ToArray();
+        all[(int)Mesh.ArrayType.Index] = indices[0];
+        var levels = new Godot.Collections.Dictionary();
+        for (var n = 0; n < far.Length; n++) levels[(float)far[n]] = indices[n + 1];
+        var mesh = new ArrayMesh();
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, all, null, levels);
+        mesh.SurfaceSetMaterial(0, parts.GetSurfaceMaterial(0));
+        return mesh;
     }
 
     // ---------- the view ----------
