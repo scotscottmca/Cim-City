@@ -22,7 +22,7 @@ sealed class Census(Reader reader, IReadOnlyList<(string ns, Building building)>
 
     // How long to rest after a read that took this long, on this many processors.
     public static TimeSpan Rest(TimeSpan took, int processors) =>
-        TimeSpan.FromMilliseconds(Math.Clamp(took.TotalMilliseconds * Math.Max(1 / (Share * processors) - 1, 0), 20, 10000));
+        TimeSpan.FromMilliseconds(Math.Clamp(took.TotalMilliseconds * Math.Max(1 / (Share * processors) - 1, 0), 5, 10000));
 
     // Set by the window: where the user looks, and whether it's minimised, when nobody sees a building change.
     public (float x, float y) Middle { get => _middle; set { lock (_lock) _middle = value; } }

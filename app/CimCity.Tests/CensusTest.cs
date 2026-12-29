@@ -60,7 +60,7 @@ public class CensusTest
     {
         var took = TimeSpan.FromMilliseconds(100);
         AssertThat(took / (took + Census.Rest(took, processors)) / processors).IsLessEqual(.0201);
-        AssertThat(Census.Rest(TimeSpan.Zero, processors).TotalMilliseconds).IsGreaterEqual(20);
+        AssertThat(Census.Rest(TimeSpan.Zero, processors).TotalMilliseconds).IsGreaterEqual(5);
         AssertThat(Census.Rest(TimeSpan.FromSeconds(5), processors).TotalSeconds).IsLessEqual(10);
     }
 

@@ -36,6 +36,7 @@ public partial class Main : Control
     // Where everything is, once the device has been read, and how many instances each class turned out to have.
     internal CityMap? City { get; private set; }
     readonly Dictionary<Building, Tally> _tallies = [];
+    readonly System.Collections.Concurrent.ConcurrentQueue<(Building building, Tally tally)> _counted = [];
     readonly Dictionary<Building, (Settlement place, District district)> _homes = [];
     CityView _city = null!;
     Census? _census;
@@ -139,19 +140,32 @@ public partial class Main : Control
         Follow();
         try
         {
-            await _census.Run((building, tally) =>
-            {
-                _tallies[building] = tally;
-                _city.Resize(building, Art.Band(tally.Count ?? 0));
-            }, _stop.Token);
-            _log.Write($"{_tallies.Values.Count(t => t.Count != null):N0} classes counted, {_tallies.Values.Count(t => t.Problem != null):N0} couldn't be, and {_tallies.Values.Count(t => t is { Count: null, Problem: null }):N0} never are");
+            // On a thread of its own: on this one, every class would wait for the next frames.
+            var time = Stopwatch.StartNew();
+            await Task.Run(() => _census.Run((building, tally) => _counted.Enqueue((building, tally)), _stop.Token));
+            if (_stop.IsCancellationRequested) return;
+            TakeCounts();
+            _log.Write($"counting took {time.Elapsed.TotalSeconds:F0} s: {_tallies.Values.Count(t => t.Count != null):N0} classes counted, {_tallies.Values.Count(t => t.Problem != null):N0} couldn't be, and {_tallies.Values.Count(t => t is { Count: null, Problem: null }):N0} never are");
         }
         catch (OperationCanceledException) { }   // the window has closed
     }
 
     void Follow() { if (_census != null) _census.Middle = (_city.Middle.X, _city.Middle.Y); }
 
-    public override void _Process(double delta) { if (_census != null) _census.Paused = GetWindow().Mode == Window.ModeEnum.Minimized; }
+    void TakeCounts()
+    {
+        while (_counted.TryDequeue(out var c))
+        {
+            _tallies[c.building] = c.tally;
+            _city.Resize(c.building, Art.Band(c.tally.Count ?? 0));
+        }
+    }
+
+    public override void _Process(double delta)
+    {
+        TakeCounts();
+        if (_census != null) _census.Paused = GetWindow().Mode == Window.ModeEnum.Minimized;
+    }
 
     // The sign over the city: the class whose building is under the pointer.
     void PutUpSign(Building? b)
