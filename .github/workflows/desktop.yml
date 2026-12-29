@@ -4,7 +4,7 @@ on:
   pull_request:   # every PR, so the required checks (branch protection on main) always report
   push:
     branches: [main]
-    paths: ['desktop/**', 'app/**', 'web/**', 'tests/desktop.mjs', '.github/workflows/desktop.yml', '.github/workflows/app.yml']
+    paths: ['desktop/**', 'app/**', 'web/**', 'tests/desktop.mjs', '.github/workflows/desktop.yml', '.github/workflows/app.yml', '!**/*.md']
     tags: ['v*']
 
 permissions:
@@ -16,9 +16,9 @@ concurrency:
 
 jobs:
   # A PR that changes only Markdown or Claude config (.claude/, .mcp.json, .gitignore: nothing the build or tests read)
-  # runs no tests: the test jobs are skipped, and GitHub counts a skipped job as a passed required check. The four docs
-  # build.py renders into the site (and the app's web\) still run everything, as does any .md under web/, tests/ or
-  # desktop/. If the file list can't be read, everything runs.
+  # runs no tests: the test jobs are skipped, and GitHub counts a skipped job as a passed required check. That goes for
+  # Markdown in any folder: the four docs that build.py renders into the app's web\ are tested by site.yml. If the file
+  # list can't be read, everything runs.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -37,7 +37,7 @@ jobs:
           files=$(gh pr diff "$PR" --name-only --repo "$GITHUB_REPOSITORY") || { echo "::warning::could not list the PR's files, so every test runs"; echo test=true >> "$GITHUB_OUTPUT"; exit 0; }
           echo "$files"
           files=$(echo "$files" | grep -vE '^\.claude/|^\.mcp\.json$|^\.gitignore$' || true)
-          if [ -n "$files" ] && { echo "$files" | grep -qvE '\.md$' || echo "$files" | grep -qE '^(web|tests|desktop|app)/|^docs/(guide|privacy|terms|live-contract)\.md$'; }
+          if [ -n "$files" ] && echo "$files" | grep -qvE '\.md$'
           then echo test=true >> "$GITHUB_OUTPUT"
           else echo test=false >> "$GITHUB_OUTPUT"; echo 'Markdown or Claude config only: no tests'
           fi
