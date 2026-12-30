@@ -286,6 +286,7 @@ public partial class Inside : PanelContainer
         ChooseNobody();
         _city.Darken(_match);
         PutUpSigns();
+        _body.ScrollVertical = 0;   // how many match is at the top
     }
 
     // From a flat that the view has moved in to, back to the whole building first.

@@ -759,6 +759,7 @@ public class SceneTest
         await Settled();
         ShotOfAll($"block-question-{choice}");
         AssertThat(Tiles(inside)).IsEqual("17 match|79 instances|21% of the building");
+        AssertThat(inside.GetNode<Control>("%Body").GetGlobalRect().Grow(1).Encloses(inside.GetNode<Control>("%Tiles").GetGlobalRect())).IsTrue();
         AssertThat(Shown(inside)).IsEqual(string.Join(" ", Enumerable.Range(0, 79).Where(Match)));
         if (!Art.HasRooms) return;
         AssertThat(city.CloseUp).IsFalse();   // out of the flat it was in, to see them all
