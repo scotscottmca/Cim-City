@@ -22,6 +22,7 @@ public partial class Inside
     IReadOnlyList<int> _picked = [];
     string _name = "";
     int? _one;
+    float? _wide;   // of what a row says at its end, so that the bars line up
     Tree _several = null!;
     OptionButton _shelved = null!, _property = null!, _test = null!;
     LineEdit _value = null!;
@@ -125,6 +126,8 @@ public partial class Inside
 
         var title = GetNode<Label>("%RowsTitle");
         (title.Text, title.Visible) = (_match == null ? crowd.RowsTitle(_by) : found == 0 ? "Nothing matches" : $"What matches, by {_by}", _by != null || found == 0);
+        var font = GetThemeFont("font", "Label");
+        _wide = _ranked.Take(Most).Select(g => font.GetStringSize(crowd.InRow(g), HorizontalAlignment.Left, -1, 14).X + 2).DefaultIfEmpty(0).Max();
         var top = _ranked.Count == 0 ? 1 : Math.Max(1, _ranked[0].Weight);
         foreach (var g in _ranked.Take(Most)) AddRow(new Told(g.Name, crowd.InRow(g), Share: (double)(g.Weight / top), Sign: crowd.Says(g)), true, null, () => PickGroup(g));
         var (more, rest) = (GetNode<Label>("%More"), _ranked.Skip(Most).ToList());
@@ -164,7 +167,7 @@ public partial class Inside
         var good = _shop.Goods[n];
         if (_match != null && !good.Who.Any(i => _match[i])) return;   // it's dark
         if (_shop.IsBig && !_city.CloseUp && good.Group >= 0 && _groups.FirstOrDefault(g => g.Name == _shop.Groups[good.Group].Name) is { } group) { PickGroup(group); return; }
-        if (good.Who.Count > 1) { PickSome(good.Who, $"in this box"); See(); return; }
+        if (good.Who.Count > 1) { PickSome(good.Who, "in this box"); See(); return; }
         PickOne(good.Who[0]);
     }
 
@@ -176,10 +179,11 @@ public partial class Inside
     }
 
     // Everyone who's picked, or who matches, in a list.
-    void See()
+    async void See()
     {
         if (_crowd == null) return;
         if (_several.Visible) { _several.Hide(); return; }
+        _properties.Hide();
         foreach (var row in _several.GetRoot().GetChildren()) row.Free();
         foreach (var i in Seen().Take(Listed))
         {
@@ -190,6 +194,8 @@ public partial class Inside
             row.SetMetadata(0, i);
         }
         _several.Show();
+        for (var n = 0; n < 2; n++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);   // until then it has no place
+        if (IsInsideTree() && _several.IsVisibleInTree()) _body.EnsureControlVisible(_several);
     }
 
     IEnumerable<int> Seen() => _picked.Count > 0 ? _picked : _ranked.SelectMany(g => g.Members);
@@ -227,7 +233,7 @@ public partial class Inside
 
     void ClearCrowd()
     {
-        (_crowd, _shop, _by, _match, _picked, _one) = (null, null, null, null, [], null);
+        (_crowd, _shop, _by, _match, _picked, _one, _wide) = (null, null, null, null, [], null, null);
         _asked.Clear();
         _spots.Clear();
         _pins.Clear();

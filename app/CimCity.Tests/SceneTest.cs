@@ -151,7 +151,7 @@ public class SceneTest
         city._GuiInput(new InputEventMouseMotion { Position = at });
         var sign = _runner.Scene().GetNode<Control>("%Sign");
         AssertThat(sign.Visible).IsTrue();
-        AssertThat(sign.GetNode<Label>("Text").Text).StartsWith($"{Names.Friendly("Fine")}\nFine\nroot").EndsWith("150 instances");
+        AssertThat(sign.GetNode<Label>("Text").Text).StartsWith($"{Names.Friendly("Fine")}\nFine\nroot").EndsWith("150 instances\nClick to go inside");
         Shot(city, $"building-{choice}");
     }
 
@@ -1056,7 +1056,7 @@ public class SceneTest
     [TestCase]
     public async Task OpeningAClassSaysWhetherItCanBeRead()
     {
-        Main.Reader = Fake;
+        Main.Reader = Fake with { Count = (_, _, _, _) => 0 };   // one with instances would open its building
         var (_, towns) = await Open(10);
         var good = towns.Single(t => t.GetText(0) == @"root\good");
         good.Collapsed = false;

@@ -135,6 +135,7 @@ theme_override_font_sizes/font_size = 14
 
 [node name="By" type="OptionButton" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest/Ask/Shelved"]
 unique_name_in_owner = true
+theme_override_font_sizes/font_size = 14
 layout_mode = 2
 size_flags_horizontal = 3
 fit_to_longest_item = false
@@ -147,6 +148,7 @@ theme_override_font_sizes/font_size = 14
 
 [node name="ShowOnly" type="Button" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest/Ask/Shelved"]
 unique_name_in_owner = true
+theme_override_font_sizes/font_size = 14
 layout_mode = 2
 toggle_mode = true
 text = "everything"
@@ -158,6 +160,7 @@ visible = false
 
 [node name="Property" type="OptionButton" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest/Ask/Filter"]
 unique_name_in_owner = true
+theme_override_font_sizes/font_size = 14
 layout_mode = 2
 size_flags_horizontal = 3
 fit_to_longest_item = false
@@ -165,16 +168,19 @@ clip_text = true
 
 [node name="Test" type="OptionButton" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest/Ask/Filter"]
 unique_name_in_owner = true
+theme_override_font_sizes/font_size = 14
 layout_mode = 2
 
 [node name="Value" type="LineEdit" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest/Ask/Filter"]
 unique_name_in_owner = true
+theme_override_font_sizes/font_size = 14
 layout_mode = 2
 size_flags_horizontal = 3
 placeholder_text = "Value"
 
 [node name="Add" type="Button" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest/Ask/Filter"]
 unique_name_in_owner = true
+theme_override_font_sizes/font_size = 14
 layout_mode = 2
 text = "Add"
 
@@ -208,12 +214,6 @@ visible = false
 theme_override_font_sizes/font_size = 14
 autowrap_mode = 3
 
-[node name="See" type="Button" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest"]
-unique_name_in_owner = true
-layout_mode = 2
-visible = false
-text_overrun_behavior = 3
-
 [node name="Several" type="Tree" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest"]
 unique_name_in_owner = true
 layout_mode = 2
@@ -242,6 +242,12 @@ text = "Linked buildings"
 [node name="Links" type="HFlowContainer" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest"]
 unique_name_in_owner = true
 layout_mode = 2
+
+[node name="See" type="Button" parent="Margin/Column/Middle/Side/Inside/Column"]
+unique_name_in_owner = true
+layout_mode = 2
+visible = false
+text_overrun_behavior = 3
 
 [node name="Back" type="Button" parent="Margin/Column/Middle/Side/Inside/Column"]
 unique_name_in_owner = true

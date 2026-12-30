@@ -158,7 +158,7 @@ public partial class Inside : PanelContainer
 
     // A row: the name, a bar with how full or busy it is, and that in words underneath.
     // In a block with a sign for each floor, its number comes first.
-    static Control Contents(Told told, bool bars, int? number)
+    Control Contents(Told told, bool bars, int? number)
     {
         var all = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center };
         all.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect, LayoutPresetMode.KeepSize, 0);
@@ -185,7 +185,7 @@ public partial class Inside : PanelContainer
         if (told.Short != "")
         {
             var says = Line(told.Short, 14);
-            (says.CustomMinimumSize, says.HorizontalAlignment) = (new Vector2(bars && number != null ? 88 : 76, 0), HorizontalAlignment.Right);
+            (says.CustomMinimumSize, says.HorizontalAlignment) = (new Vector2(_wide ?? (bars && number != null ? 88 : 76), 0), HorizontalAlignment.Right);
             says.TextOverrunBehavior = TextServer.OverrunBehavior.NoTrimming;
             top.AddChild(says);
         }
