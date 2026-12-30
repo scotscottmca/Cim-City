@@ -13,8 +13,9 @@ abstract class Interior
 }
 
 // A model of the inside, what becomes of it, and where it stands, in metres. The windows of a storey belong to the flats left and right of
-// its stairs, by their numbers, or -1 where it has none. In a warm one somebody is at home.
-readonly record struct Fitting(int Model, Part Part, float X = 0, float Y = 0, float Z = 0, int Left = -1, int Right = -1, bool Warm = false);
+// its stairs, by their numbers, or -1 where it has none. In a warm one somebody is at home. Flat
+// is the number of the one that it's in, and of no other.
+readonly record struct Fitting(int Model, Part Part, float X = 0, float Y = 0, float Z = 0, int Left = -1, int Right = -1, bool Warm = false, int Flat = -1);
 
 // The inside of a class with 5 to 99 instances: a flat for each, in the block it is on the map (#85). A block is ANIMPIC's own, cut into
 // entrances and storeys, and each entrance has stairs with a flat on both sides. A flat's number counts from the ground up, and from the
@@ -93,8 +94,8 @@ sealed class Flats : Interior
                     }
                     else if (name.Equals("Win32_DiskPartition", StringComparison.OrdinalIgnoreCase)) (walls, inside) = (Workroom, $"work-{1 + slot % 2}");
                     else inside = $"empty-{1 + slot % Bare}-{turn}";
-                    parts.Add(new(Art.Of($"walls-{walls}-{side}"), Part.Inside, mid, y, 0, Warm: Lit[slot]));
-                    parts.Add(new(Art.Of(inside), Part.Inside, mid, y, 0, Warm: Lit[slot]));
+                    parts.Add(new(Art.Of($"walls-{walls}-{side}"), Part.Inside, mid, y, 0, Warm: Lit[slot], Flat: slot));
+                    parts.Add(new(Art.Of(inside), Part.Inside, mid, y, 0, Warm: Lit[slot], Flat: slot));
                     if (i >= 0) rooms[i] = new Place([mid - 2, y + .05, Middle, mid + 2, y + 2.9, Middle + 4], [mid, y + .3, Middle - .2], []);
                 }
             }

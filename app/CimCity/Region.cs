@@ -15,6 +15,8 @@ sealed record Reader(
     public Func<string, string, int, CancellationToken, IReadOnlyList<Resident>> Residents { get; init; } = (_, _, _, _) => [];
     // The classes at the other end of a class's associations.
     public Func<string, string, CancellationToken, IReadOnlyList<string>> Links { get; init; } = (_, _, _) => [];
+    // The properties an instance of a class has, and what kind of value each of them holds. It reads no instance.
+    public Func<string, string, CancellationToken, IReadOnlyList<(string Name, string Kind)>> Shape { get; init; } = (_, _, _) => [];
 }
 
 // One namespace. Either read can fail alone: Problem is the class list's, InsideProblem that of the namespaces inside it.

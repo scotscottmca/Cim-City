@@ -15,6 +15,7 @@ public partial class Inside
     readonly List<(Control Sign, Vector2 At)> _pins = [];
     readonly Control _lines = new() { MouseFilter = MouseFilterEnum.Ignore };
     Crowd? _crowd;
+    Crowd? _asks;     // the one that answers questions: the same in a shop, and in a house or a block of flats it only does that
     Shop? _shop;      // or null where none is drawn
     string? _by;
     bool[]? _match;   // or null without a question
@@ -70,13 +71,22 @@ public partial class Inside
         var about = GetNode<Label>("%About");
         (about.Text, about.Visible) = (crowd.About, crowd.About != "");
         foreach (var way in crowd.Ways) _shelved.AddItem(way);
-        foreach (var p in crowd.Properties) _property.AddItem(p);
-        if (_by != null) { _shelved.Select(crowd.Ways.ToList().IndexOf(_by)); _property.Select(crowd.Properties.ToList().IndexOf(_by)); }
+        if (_by != null) _shelved.Select(crowd.Ways.ToList().IndexOf(_by));
         _shelved.Disabled = crowd.Ways.Count == 0;
-        GetNode<Control>("%Ask").Show();
+        LetAsk(crowd, _by);
         Say("");
         Tell();
         if (_rows.Count > 0) _rows[0].GrabFocus();
+    }
+
+    // The filters, with this property chosen first. Only a shop has shelves to choose.
+    void LetAsk(Crowd asks, string? first)
+    {
+        _asks = asks;
+        foreach (var p in asks.Properties) _property.AddItem(p);
+        if (first != null) _property.Select(asks.Properties.ToList().IndexOf(first));
+        foreach (var n in new Control[] { GetNode<Control>("%ByTitle"), _shelved }) n.Visible = _crowd != null;
+        GetNode<Control>("%Ask").Show();
     }
 
     // Other shelves for everything.
@@ -90,14 +100,30 @@ public partial class Inside
 
     void Add()
     {
-        if (_crowd == null || _property.Selected < 0) return;
+        if (_asks == null || _property.Selected < 0) return;
         var c = new Condition(_property.GetItemText(_property.Selected), (Test)_test.Selected, _value.Text.Trim());
         _wrong.Text = Crowd.Wrong(c) ?? "";
         _wrong.Visible = _wrong.Text != "";
         if (_wrong.Visible || _asked.Contains(c)) return;
         _asked.Add(c);
         _value.Clear();
-        Tell();
+        AnswerAll();
+    }
+
+    void AnswerAll() { if (_crowd != null) Tell(); else Answer(); }
+
+    // A filter each, which takes itself away.
+    void PutUpChips()
+    {
+        foreach (var n in GetNode("%Chips").GetChildren()) { GetNode("%Chips").RemoveChild(n); n.QueueFree(); }
+        _only.Text = _asked.Count switch { 0 => "everything", 1 => "1 filter", var n => $"{n} filters" };
+        foreach (var c in _asked)
+        {
+            var chip = Edged(new Button { Text = c.Text + "  ×", TooltipText = "Take this filter away" });
+            chip.AddThemeFontSizeOverride("font_size", 13);
+            chip.Pressed += () => { _asked.Remove(c); AnswerAll(); };
+            GetNode("%Chips").AddChild(chip);
+        }
     }
 
     // The tiles, the rows and the signs, for what's asked. Nothing is picked any more.
@@ -109,20 +135,13 @@ public partial class Inside
         _ranked = [.. _groups.OrderByDescending(g => g.Weight)];
         var found = _groups.Sum(g => g.Members.Count);
 
-        foreach (var list in new[] { "%Tiles", "%Rows", "%Chips" }) foreach (var n in GetNode(list).GetChildren()) { GetNode(list).RemoveChild(n); n.QueueFree(); }
+        foreach (var list in new[] { "%Tiles", "%Rows" }) foreach (var n in GetNode(list).GetChildren()) { GetNode(list).RemoveChild(n); n.QueueFree(); }
         _rows.Clear();
         PutDownTiles(_match == null ? crowd.Tiles(_by) : [($"{found:N0}", "match"), ($"{crowd.Residents.Count:N0}", "instances"), ($"{Share(found, crowd.Residents.Count)}%", _shop?.IsWarehouse == true ? "of the warehouse" : "of the shop")]);
         var key = GetNode<Label>("%Key");
         key.Visible = _shop != null;
         if (_shop != null) key.Text = "In the building: " + (_match == null ? crowd.Key(_shop) : "what matches keeps its colour, and everything else goes dark. Nothing moves.");
-        _only.Text = _asked.Count switch { 0 => "everything", 1 => "1 filter", var n => $"{n} filters" };
-        foreach (var c in _asked)
-        {
-            var chip = Edged(new Button { Text = c.Text + "  ×", TooltipText = "Take this filter away" });
-            chip.AddThemeFontSizeOverride("font_size", 13);
-            chip.Pressed += () => { _asked.Remove(c); Tell(); };
-            GetNode("%Chips").AddChild(chip);
-        }
+        PutUpChips();
 
         var title = GetNode<Label>("%RowsTitle");
         (title.Text, title.Visible) = (_match == null ? crowd.RowsTitle(_by) : found == 0 ? "Nothing matches" : $"What matches, by {_by}", _by != null || found == 0);
@@ -234,7 +253,7 @@ public partial class Inside
 
     void ClearCrowd()
     {
-        (_crowd, _shop, _by, _match, _picked, _one, _wide) = (null, null, null, null, [], null, null);
+        (_crowd, _asks, _shop, _by, _match, _picked, _one, _wide) = (null, null, null, null, null, [], null, null);
         _asked.Clear();
         _spots.Clear();
         _pins.Clear();

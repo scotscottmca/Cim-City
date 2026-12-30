@@ -8,7 +8,7 @@ using Microsoft.Management.Infrastructure.Options;
 // Reads WMI on this device, in this process. It only ever reads.
 static class Wmi
 {
-    public static readonly Reader Reader = new(NamespaceNames, ClassNames, ReadClass, CountInstances) { Residents = ReadInstances, Links = LinkedClasses };
+    public static readonly Reader Reader = new(NamespaceNames, ClassNames, ReadClass, CountInstances) { Residents = ReadInstances, Links = LinkedClasses, Shape = ReadShape };
 
     // The names of the namespaces directly inside one. WMI lists a namespace here even when this user can't open it.
     public static IReadOnlyList<string> NamespaceNames(string ns, CancellationToken stop)
@@ -83,6 +83,27 @@ static class Wmi
         stop.ThrowIfCancellationRequested();
         return all;
     }
+
+    // A class's properties, in its own order. This reads the class and none of its instances.
+    public static IReadOnlyList<(string Name, string Kind)> ReadShape(string ns, string name, CancellationToken stop)
+    {
+        using var session = CimSession.Create(null);
+        using var options = new CimOperationOptions { CancellationToken = stop };
+        using var c = session.GetClass(ns, name, options);
+        stop.ThrowIfCancellationRequested();
+        return [.. c.CimClassProperties.Select(p => (p.Name, Kind(p.CimType)))];
+    }
+
+    static string Kind(CimType type) => type.ToString() is var t && t.EndsWith("Array", StringComparison.Ordinal) ? "List of " + One(t[..^5], true) : One(t, false);
+    static string One(string type, bool many) => type switch
+    {
+        "String" or "Char16" => many ? "text" : "Text",
+        "Boolean" => many ? "yes or no" : "Yes or no",
+        "DateTime" => many ? "dates and times" : "Date and time",
+        "Reference" or "Instance" => many ? "other instances" : "Another instance",
+        "Unknown" => many ? "values" : "Not known",
+        _ => many ? "numbers" : "Number"
+    };
 
     // The classes at the other end of a class's associations, sorted: its own, or when it has none, those of the nearest parent
     // that does. A distant parent would link every disk to FireWire. Only classes that can have instances. It reads no instance, but every class of the namespace, which takes a second or so: once for each namespace.
