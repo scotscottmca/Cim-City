@@ -39,7 +39,7 @@ Statement 59 (the ping fails silently) is counted as contradicted only because t
 | 9 | Districts by subject | Contradicted | Alphabetical slices of name families: `index.html:1196-1270`. The rewrite groups by subject (#83): `app/CimCity/Subjects.cs` |
 | 10 | Looks like a real city, not a grid of boxes | Partial | Blocks, closes and bends on a lattice: `index.html:1078-1188`. Accepted in the drift report. The rewrite's streets grow out from a centre (#83): `app/CimCity/Streets.cs` |
 | 11 | Every building reachable by road | Done | `index.html:1205`, `1440`, `2088`, `4746-4747` |
-| 12 | Building size follows instance count | Partial | `floorsOf` with family overrides: `index.html:2073-2079`; sprites stretched: `2541-2550`. The rewrite has eight sizes, each with its own models (#84): `app/CimCity/Art.cs` |
+| 12 | Building size follows instance count | Partial | `floorsOf` with family overrides: `index.html:2073-2079`; sprites stretched: `2541-2550`. The rewrite has eight sizes, each with its own models (#84): `app/CimCity/Art.cs`, and the computer's skyscraper in the centre (#85): `app/CimCity/CityMap.cs` |
 | 13 | Size changes live, with a crew when it crosses a band | Partial | Floors change live (`index.html:4117-4141`, `5110-5118`); no bands, no crew, `crane()` is empty (`5024`). The rewrite has the bands, keeps counting, and sends a crew (#84): `app/CimCity/Crews.cs` |
 | 14 | Different devices give visibly different cities | Partial | Seeds are name hashes only (`index.html:1322`, `1907-1916`), so same-build machines share a layout. The rewrite's seed has the hashed machine ID in it (#83): `app/CimCity/Dice.cs` |
 | 15 | Same device gives the same city on every launch | Partial | Deterministic (`index.html:1192-1194`), but no machine key, and live growth is laid out differently after a relaunch (`4741-4756`). The rewrite has the key (#83) |
@@ -81,7 +81,7 @@ Statement 59 (the ping fails silently) is counted as contradicted only because t
 | # | Statement | Status | Evidence |
 |---|---|---|---|
 | 38 | Enter the building of any class | Partial | Association classes have no building: `index.html:1290`, `3475`. The rewrite has houses only, for classes with 1 to 4 instances (#85): `app/CimCity/House.cs` |
-| 39 | Instances shown as residents, inside a building that matches its outside | Partial | Today's app has one kind of inside: `index.html:3565-3611`. The rewrite has the house, the flats, the shops and the warehouse. The skyscraper is still to come (#85) |
+| 39 | Instances shown as residents, inside a building that matches its outside | Partial | Today's app has one kind of inside: `index.html:3565-3611`. The rewrite has the house, the flats, the shops and the warehouse (#85). Not yet: a class with no instances |
 | 40 | Run read-only queries from inside | Partial | In the rewrite's shops, filters on what was read on the way in (`app/CimCity/Crowd.cs`). Today's app: Residents list and one-by-key reads (`index.html:4107`, `4348`, `4361`); a query is only offered as PowerShell to copy (`3632`) |
 
 ### How it's built

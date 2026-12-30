@@ -1,6 +1,6 @@
 # CIM City, the rewrite
 
-The rewrite on Godot 4 with C# (`docs/intent/INTENT.md`, `docs/intent/engine-choice.md`). Read `docs/godot-notes.md` before changing the code. Today's app is in `desktop/`. For now it's one window with the device as a city, a building for every class (#83, #84), beside a list of every WMI namespace and its classes (#80, #82). It chooses 3D or 2D (#81). The user can go inside every building whose class has instances: a house for one to four, a block of flats for 5 to 99, and a shop, a supermarket or a warehouse for 100 or more (#85). There's no landmark in the centre, search or traffic yet, only the crews that change a building's size.
+The rewrite on Godot 4 with C# (`docs/intent/INTENT.md`, `docs/intent/engine-choice.md`). Read `docs/godot-notes.md` before changing the code. Today's app is in `desktop/`. For now it's one window with the device as a city, a building for every class (#83, #84), beside a list of every WMI namespace and its classes (#80, #82). It chooses 3D or 2D (#81). The user can go inside every building whose class has instances: a house for one to four, a block of flats for 5 to 99, and a shop, a supermarket or a warehouse for 100 or more (#85). The computer itself has a tower in the centre of its city, which has a panel but no inside. There's no search or traffic yet, only the crews that change a building's size.
 
 | Path | What it is |
 |---|---|
