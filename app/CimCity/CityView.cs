@@ -9,7 +9,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs
 {
     const int Tile = 96, Shade = 48, Reach = 3, Row = 16;   // as tools/art/bake-app.html lays out top.png and shadows.png
     const int Side = 16;                                    // tiles along a block, which is drawn or skipped as a whole
-    const float Closest = 8, Tilt = 52, Lens = 30;
+    const float Closest = 8, Tilt = 52, Lens = 30, Ambient = .38f;
     static readonly Vector3 Sun = new(-.5f, 1.25f, .42f);   // as in the sheets
 
     sealed class Block { public readonly List<Building> Buildings = []; public readonly List<Piece> Others = [], Roads = []; public List<Node> Standing = []; }
@@ -246,7 +246,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs
         _air = new Godot.Environment
         {
             BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = new Color("#66A349"),
-            AmbientLightSource = Godot.Environment.AmbientSource.Color, AmbientLightColor = new Color("#e4ecf4"), AmbientLightEnergy = .38f
+            AmbientLightSource = Godot.Environment.AmbientSource.Color, AmbientLightColor = new Color("#e4ecf4"), AmbientLightEnergy = Ambient
         };
         _port.AddChild(new WorldEnvironment { Environment = _air });
         _port.AddChild(_camera);

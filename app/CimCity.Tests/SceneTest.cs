@@ -454,6 +454,7 @@ public class SceneTest
         {
             AssertThat(all.HasPoint(city.RoomOf(n)) && all.Encloses(inside.Signs[n].GetRect())).IsTrue();
             AssertThat(city.RoomAt(city.RoomOf(n)) == n).IsTrue();
+            AssertThat(city.Boxes.Count(b => inside.Signs[n].GetRect().HasPoint(b))).IsEqual(0);   // the boxes say something
             for (var m = 0; m < n; m++) AssertThat(inside.Signs[n].GetRect().Intersects(inside.Signs[m].GetRect())).IsFalse();
         }
     }

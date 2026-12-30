@@ -30,6 +30,6 @@ sealed class House
         parts.Add((rooms, Part.Stays));
         (Parts, Rooms) = (parts, Art.Models[rooms].Places!);
         int[] kinds = [Art.Of("box-a"), Art.Of("box-b")];
-        Boxes = [.. residents.SelectMany((r, who) => Rooms[who].Boxes.Take((int)Math.Round((Disk.Of(name, r)?.Full ?? 0) * 10))).Select(b => new Box(kinds[(int)b[4]], (float)b[0], (float)b[1], (float)b[2], (float)b[3]))];
+        Boxes = [.. residents.SelectMany((r, who) => Rooms[who].Boxes.Take((int)Math.Round((Disk.Of(name, r)?.Full ?? 0) * 10, MidpointRounding.AwayFromZero))).Select(b => new Box(kinds[(int)b[4]], (float)b[0], (float)b[1], (float)b[2], (float)b[3]))];
     }
 }

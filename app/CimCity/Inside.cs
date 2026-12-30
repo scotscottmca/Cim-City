@@ -12,7 +12,7 @@ public partial class Inside : PanelContainer
     readonly List<Button> _signs = [], _rows = [];
     CityView _city = null!;
     Label _class = null!, _where = null!, _says = null!;
-    Control _body = null!;
+    ScrollContainer _body = null!;
     Tree _properties = null!;
     IReadOnlyList<Resident> _residents = [];
 
@@ -23,13 +23,13 @@ public partial class Inside : PanelContainer
 
     public override void _Ready()
     {
-        (_city, _body, _properties) = (GetNode<CityView>("%City"), GetNode<Control>("%Body"), GetNode<Tree>("%Properties"));
+        (_city, _body, _properties) = (GetNode<CityView>("%City"), GetNode<ScrollContainer>("%Body"), GetNode<Tree>("%Properties"));
         (_class, _where, _says) = (GetNode<Label>("%Class"), GetNode<Label>("%Where"), GetNode<Label>("%Says"));
         _where.Modulate = Quiet;
         GetNode<Label>("%About").Modulate = Quiet;
         GetNode<Label>("%LinksTitle").Modulate = Quiet;
         AddThemeStyleboxOverride("panel", Box("#191919", 16));
-        GetNode<Button>("%Back").Pressed += Leave;
+        Edged(GetNode<Button>("%Back")).Pressed += Leave;
         _city.Posed += PutUpSigns;
         _city.RoomClicked += who => { if (who < _rows.Count) { _rows[who].GrabFocus(); Choose(who); } };
         _properties.CreateItem();   // the root row, which is hidden
@@ -83,7 +83,7 @@ public partial class Inside : PanelContainer
         for (var n = 0; n < residents.Count; n++)
         {
             var (who, told) = (n, story.Residents[n]);
-            var row = Chosen(new Button { ToggleMode = true, CustomMinimumSize = new Vector2(0, told.Long != "" ? 56 : 36), TooltipText = $"{told.Title}\n{told.Sign}".Trim() }, "#191919", 8);
+            var row = Chosen(new Button { ToggleMode = true, CustomMinimumSize = new Vector2(0, told.Long != "" ? 46 : 34), TooltipText = $"{told.Title}\n{told.Sign}".Trim() }, "#191919", 8);
             row.Pressed += () => Choose(who);
             row.AddChild(Contents(told, bars));
             GetNode("%Rows").AddChild(row);
@@ -105,6 +105,19 @@ public partial class Inside : PanelContainer
     static Button Chosen(Button b, string colour, int margin)
     {
         foreach (var (state, c) in new[] { ("normal", colour), ("hover", "#333a42"), ("pressed", "#1b64be"), ("hover_pressed", "#1b64be") }) b.AddThemeStyleboxOverride(state, Box(c, margin));
+        return b;
+    }
+
+    // An ordinary button, with an edge so that it can be told from the panel.
+    static Button Edged(Button b)
+    {
+        foreach (var (state, c) in new[] { ("normal", "#232527"), ("hover", "#333a42"), ("pressed", "#1b64be") })
+        {
+            var box = Box(c, 6);
+            box.SetBorderWidthAll(1);
+            box.BorderColor = new Color("#6e6e6e");
+            b.AddThemeStyleboxOverride(state, box);
+        }
         return b;
     }
 
@@ -157,7 +170,7 @@ public partial class Inside : PanelContainer
     {
         foreach (var (text, building) in links)
         {
-            var link = new Button { Text = text, TooltipText = "Go to this building" };
+            var link = Edged(new Button { Text = text, TooltipText = "Go to this building", Alignment = HorizontalAlignment.Left });
             link.AddThemeFontSizeOverride("font_size", 12);
             link.Pressed += () => Followed?.Invoke(building);
             GetNode("%Links").AddChild(link);
@@ -179,6 +192,7 @@ public partial class Inside : PanelContainer
         }
         _properties.Show();
         _properties.ScrollToItem(_properties.GetRoot().GetFirstChild());
+        Callable.From(() => { if (_properties.Visible) _body.EnsureControlVisible(_properties); }).CallDeferred();   // once it has its place
     }
 
     void Leave() { if (Visible) Left?.Invoke(); }

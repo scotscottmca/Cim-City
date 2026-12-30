@@ -142,6 +142,7 @@ public partial class CityView
         foreach (var n in _roof) { n.Transform = _place * new Transform3D(Basis.Identity, Vector3.Up * Up * lift); n.Transparency = fade; n.Visible = fade < 1; n.CastShadow = lift > 0 ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On; }
         foreach (var n in _front) { n.Transform = _place * new Transform3D(Basis.Identity, Vector3.Down * Down * fall); n.Visible = fall < 1; }
         foreach (var n in _sinking) { n.Position = Vector3.Down * _sink * Ease(time / .6f); n.Visible = time < .6f; }
+        if (_air != null) _air.AmbientLightEnergy = Ambient + .3f * Openness;   // the walls keep much of the sun out of the rooms
         Redraw();
         Posed?.Invoke();
     }
@@ -156,7 +157,7 @@ public partial class CityView
         _taken = null;
         DrawAround();
         (_home, _house, _time, _goal) = (null, null, 0, 0);
-        if (_air != null) _air.SsaoEnabled = false;
+        if (_air != null) (_air.SsaoEnabled, _air.AmbientLightEnergy) = (false, Ambient);
         if (!_threeD) { _camera!.ClearCurrent(false); _port.Disable3D = true; foreach (var l in _layers) l.Show(); }
         Redraw();
     }
@@ -187,6 +188,8 @@ public partial class CityView
     Vector2 InPicture(Vector3 metres) => _camera!.UnprojectPosition(_place * metres) * Size / _port.Size;
 
     internal Vector2 SignOf(int who) => _house!.Rooms[who].Sign is var s ? InPicture(new Vector3((float)s[0], (float)s[1], (float)s[2])) : default;
+
+    internal IEnumerable<Vector2> Boxes => _house!.Boxes.Select(b => InPicture(new Vector3(b.X, b.Y + .15f, b.Z)));   // for the tests
 
     // The middle of a resident's room.
     internal Vector2 RoomOf(int who) => _house!.Rooms[who].Room is var r ? InPicture(new Vector3((float)(r[0] + r[3]) / 2, (float)r[1], (float)(r[2] + r[5]) / 2)) : default;
