@@ -18,14 +18,14 @@ static class Scenery
         return new Piece(model, turn, c.X, c.Y);
     }
 
-    // The front faces the street. Town blocks stand on pavement, houses on grass.
-    // A house that opens never has its front on the far side, where nobody could see in: it faces the street or the other way.
+    // The front faces the street. Town blocks stand on pavement, houses and shops on grass.
+    // A building that opens never has its front on the far side, where nobody could see in: it faces the street or the other way.
     public static Piece House(Building b, int size)
     {
         var (model, way) = (Art.Building(b.Class, size), System.Array.IndexOf(Cell.Ways, b.Front - b.At));
         return new(model, Art.Models[model].InView != null && way < 2 ? way + 2 : way, b.At.X, b.At.Y);
     }
-    public static Piece? Ground(Building b, int size) => Art.Models[Art.Building(b.Class, size)] is { Band: < 4, Flats: null } ? null : new Piece(Pavement, 0, b.At.X, b.At.Y);
+    public static Piece? Ground(Building b, int size) => Art.Models[Art.Building(b.Class, size)] is { Band: < 4, Flats: null } or { Trade: not null } ? null : new Piece(Pavement, 0, b.At.X, b.At.Y);
 
     // A fence or roadworks just inside the edge of these plots, but not between two of them (statement 17).
     public static IEnumerable<Piece> Around(IReadOnlyCollection<Cell> cells, Mark mark)

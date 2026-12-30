@@ -896,7 +896,7 @@ public class SceneTest
         Ask(inside, "Name", "is", "svchost.exe");
         await _runner!.AwaitMillis(300);
         ShotOfAll($"shop-question-{choice}");
-        AssertThat(Tiles(inside)).IsEqual("84 match|250 instances|34% of the shop");
+        AssertThat(Tiles(inside)).IsEqual("84 match|250 instances|33% of the shop");
         AssertThat(inside.Rows.Count).IsEqual(1);
         AssertThat(inside.GetNode<Button>("%See").Text).IsEqual("See these 84");
         if (Art.HasRooms)
@@ -919,7 +919,7 @@ public class SceneTest
         AssertThat(several.IsVisibleInTree() && several.GetRoot().GetChildCount() == 5).IsTrue();
         several.GetRoot().GetChild(0).Select(0);
         several.EmitSignal(Tree.SignalName.ItemSelected);
-        AssertThat(inside.GetNode<Tree>("%Properties").GetRoot().GetChild(1).GetText(1)).IsEqual("4");
+        AssertThat(inside.GetNode<Tree>("%Properties").GetRoot().GetChild(1).GetText(1)).IsEqual("964");   // the one with the most memory comes first
         await _runner.AwaitMillis(300);
         ShotOfAll($"shop-list-{choice}");
         inside.GetNode("%Chips").GetChildren().OfType<Button>().Single().EmitSignal(BaseButton.SignalName.Pressed);

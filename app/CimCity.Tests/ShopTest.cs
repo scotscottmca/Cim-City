@@ -18,7 +18,7 @@ public class ShopTest
     static Crowd Things(int n) => new("Win32_Thing", [.. Enumerable.Range(0, n).Select(Thing)]);
     static Resident Process(string name, ulong bytes) => With(("Name", name), ("WorkingSetSize", bytes), ("Handle", $"{bytes % 9973}"));
     static Crowd Processes(int n) => new("Win32_Process", [.. Enumerable.Range(0, n).Select(i => Process(i < 80 ? "svchost.exe" : $"app{i % 40}.exe", i % 50 == 0 ? 3UL << 30 : 5UL << 20))]);
-    static Shop Fill(int n, Crowd? crowd = null) { crowd ??= Things(n); return new Shop(For(n), crowd, crowd.By); }
+    static Shop Fill(int n, Crowd? crowd = null) { crowd ??= Things(n); return new Shop(For(Math.Max(n, 100)), crowd, crowd.By); }
 
     // ---------- the buildings ----------
 

@@ -119,10 +119,108 @@ layout_mode = 2
 theme_override_font_sizes/font_size = 14
 autowrap_mode = 3
 
+[node name="Ask" type="VBoxContainer" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest"]
+unique_name_in_owner = true
+layout_mode = 2
+visible = false
+theme_override_constants/separation = 6
+
+[node name="Shelved" type="HBoxContainer" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest/Ask"]
+layout_mode = 2
+
+[node name="Name" type="Label" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest/Ask/Shelved"]
+layout_mode = 2
+text = "Shelved by"
+theme_override_font_sizes/font_size = 14
+
+[node name="By" type="OptionButton" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest/Ask/Shelved"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+fit_to_longest_item = false
+clip_text = true
+
+[node name="Only" type="Label" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest/Ask/Shelved"]
+layout_mode = 2
+text = "Show only"
+theme_override_font_sizes/font_size = 14
+
+[node name="ShowOnly" type="Button" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest/Ask/Shelved"]
+unique_name_in_owner = true
+layout_mode = 2
+toggle_mode = true
+text = "everything"
+
+[node name="Filter" type="HBoxContainer" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest/Ask"]
+unique_name_in_owner = true
+layout_mode = 2
+visible = false
+
+[node name="Property" type="OptionButton" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest/Ask/Filter"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+fit_to_longest_item = false
+clip_text = true
+
+[node name="Test" type="OptionButton" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest/Ask/Filter"]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="Value" type="LineEdit" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest/Ask/Filter"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+placeholder_text = "Value"
+
+[node name="Add" type="Button" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest/Ask/Filter"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Add"
+
+[node name="Wrong" type="Label" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest/Ask"]
+unique_name_in_owner = true
+layout_mode = 2
+visible = false
+theme_override_font_sizes/font_size = 13
+autowrap_mode = 3
+
+[node name="Chips" type="HFlowContainer" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest/Ask"]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="RowsTitle" type="Label" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest"]
+unique_name_in_owner = true
+layout_mode = 2
+visible = false
+theme_override_font_sizes/font_size = 14
+text_overrun_behavior = 3
+
 [node name="Rows" type="VBoxContainer" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_constants/separation = 2
+
+[node name="More" type="Label" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest"]
+unique_name_in_owner = true
+layout_mode = 2
+visible = false
+theme_override_font_sizes/font_size = 14
+autowrap_mode = 3
+
+[node name="See" type="Button" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest"]
+unique_name_in_owner = true
+layout_mode = 2
+visible = false
+text_overrun_behavior = 3
+
+[node name="Several" type="Tree" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest"]
+unique_name_in_owner = true
+layout_mode = 2
+visible = false
+custom_minimum_size = Vector2(0, 220)
+columns = 2
+hide_root = true
 
 [node name="Properties" type="Tree" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest"]
 unique_name_in_owner = true

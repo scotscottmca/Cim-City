@@ -33,7 +33,8 @@ public partial class Inside : PanelContainer
         AddThemeStyleboxOverride("panel", Box("#191919", 16));
         Edged(GetNode<Button>("%Back")).Pressed += Leave;
         _city.Posed += PutUpSigns;
-        _city.RoomClicked += who => { if (who < _rows.Count) { _rows[who].GrabFocus(); Choose(who); } };
+        SetUpCrowd();
+        _city.RoomClicked += who => { if (_crowd != null) PickGood(who); else if (who < _rows.Count) { _rows[who].GrabFocus(); Choose(who); } };
         _properties.CreateItem();   // the root row, which is hidden
         _properties.SetColumnTitle(0, "Property");
         _properties.SetColumnTitle(1, "Value");
@@ -71,32 +72,13 @@ public partial class Inside : PanelContainer
         var about = GetNode<Label>("%About");
         (about.Text, about.Visible) = (story.About, story.About != "");
         GetNode<Label>("%Key").Text = $"In the building: {story.Key}";
-        foreach (var (value, label) in story.Tiles)
-        {
-            var (tile, lines) = (new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }, new VBoxContainer());
-            tile.AddThemeStyleboxOverride("panel", Box("#232527", 8));
-            lines.AddThemeConstantOverride("separation", 0);
-            lines.AddChild(Line(value, 20));
-            lines.AddChild(Line(label, 13, true));
-            tile.AddChild(lines);
-            GetNode("%Tiles").AddChild(tile);
-        }
+        PutDownTiles(story.Tiles);
         var bars = story.Residents.Any(r => r.Share != null);
         for (var n = 0; n < residents.Count; n++)
         {
             var (who, told) = (n, story.Residents[n]);
-            var row = Chosen(new Button { ToggleMode = true, CustomMinimumSize = new Vector2(0, told.Long != "" ? 46 : 34), TooltipText = $"{told.Title}\n{told.Sign}".Trim() }, "#191919", 8);
-            row.Pressed += () => Choose(who);
-            row.AddChild(Contents(told, bars, home?.Floors.Count > 0 ? n + 1 : null));
-            GetNode("%Rows").AddChild(row);
-            _rows.Add(row);
-            if (home == null) continue;
-            var sign = Chosen(new Button { ToggleMode = true, Text = told.Title + (told.Sign == "" ? "" : "\n" + told.Sign), ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, FocusMode = FocusModeEnum.None }, "#191919e6", 6);
-            sign.AddThemeFontSizeOverride("font_size", 13);
-            sign.TooltipText = sign.Text;
-            sign.Pressed += () => Choose(who);
-            _city.AddChild(sign);
-            _signs.Add(sign);
+            var row = AddRow(told, bars, home?.Floors.Count > 0 ? n + 1 : null, () => Choose(who));
+            if (home != null) AddSign(told.Title + (told.Sign == "" ? "" : "\n" + told.Sign), () => Choose(who));
         }
         foreach (var floor in home?.Floors ?? [])
         {
@@ -109,6 +91,41 @@ public partial class Inside : PanelContainer
         Say("");
         PutUpSigns();
         _rows[0].GrabFocus();
+    }
+
+    Button AddRow(Told told, bool bars, int? number, Action chosen)
+    {
+        var row = Chosen(new Button { ToggleMode = true, CustomMinimumSize = new Vector2(0, told.Long != "" ? 46 : 34), TooltipText = $"{told.Title}\n{told.Sign}".Trim() }, "#191919", 8);
+        row.Pressed += chosen;
+        row.AddChild(Contents(told, bars, number));
+        GetNode("%Rows").AddChild(row);
+        _rows.Add(row);
+        return row;
+    }
+
+    Button AddSign(string text, Action chosen)
+    {
+        var sign = Chosen(new Button { ToggleMode = true, Text = text, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, FocusMode = FocusModeEnum.None }, "#191919e6", 6);
+        sign.AddThemeFontSizeOverride("font_size", 13);
+        sign.TooltipText = sign.Text;
+        sign.Pressed += chosen;
+        _city.AddChild(sign);
+        _signs.Add(sign);
+        return sign;
+    }
+
+    void PutDownTiles(IReadOnlyList<(string Value, string Label)> tiles)
+    {
+        foreach (var (value, label) in tiles)
+        {
+            var (tile, lines) = (new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }, new VBoxContainer());
+            tile.AddThemeStyleboxOverride("panel", Box("#232527", 8));
+            lines.AddThemeConstantOverride("separation", 0);
+            lines.AddChild(Line(value, 20));
+            lines.AddChild(Line(label, 13, true));
+            tile.AddChild(lines);
+            GetNode("%Tiles").AddChild(tile);
+        }
     }
 
     // Blue when it's chosen, and lighter under the pointer.
@@ -195,10 +212,17 @@ public partial class Inside : PanelContainer
         GetNode<Control>("%LinksTitle").Visible = links.Count > 0;
     }
 
-    async void Choose(int who)
+    void Choose(int who)
     {
         for (var n = 0; n < _rows.Count; n++) _rows[n].SetPressedNoSignal(n == who);
         for (var n = 0; n < _signs.Count; n++) _signs[n].SetPressedNoSignal(n == who);
+        _city.MoveTo(who);
+        ShowAll(who);
+    }
+
+    // Everything that one of them says about itself.
+    async void ShowAll(int who)
+    {
         foreach (var row in _properties.GetRoot().GetChildren()) row.Free();
         foreach (var (property, value) in _residents[who].Properties)
         {
@@ -208,7 +232,6 @@ public partial class Inside : PanelContainer
             row.SetTooltipText(1, text);
         }
         _properties.Show();
-        _city.MoveTo(who);
         _properties.ScrollToItem(_properties.GetRoot().GetFirstChild());
         for (var n = 0; n < 2; n++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);   // until then it has no place
         if (IsInsideTree() && _properties.IsVisibleInTree()) _body.EnsureControlVisible(_properties);
@@ -219,7 +242,8 @@ public partial class Inside : PanelContainer
     {
         if (!Visible) return;
         if (!_city.CloseUp) { Left?.Invoke(); return; }
-        _city.MoveTo(null);
+        if (_crowd != null) { PickNobody(); return; }
+        _city.MoveTo((int?)null);
         foreach (var b in _rows.Concat(_signs)) b.SetPressedNoSignal(false);
         _properties.Hide();
     }
@@ -238,6 +262,7 @@ public partial class Inside : PanelContainer
         _rows.Clear();
         GetNode<Button>("%Back").Text = "Back to the city";
         _residents = [];
+        ClearCrowd();
         _properties.Hide();
         GetNode<Control>("%LinksTitle").Hide();
     }
@@ -252,8 +277,10 @@ public partial class Inside : PanelContainer
     // Each sign in the middle of its spot. Signs that would touch move apart, up and down.
     void PutUpSigns()
     {
+        if (_city.Furnished) GetNode<Button>("%Back").Text = _city.CloseUp ? "Back to the building" : "Back to the city";
+        _pins.Clear();
+        _lines.QueueRedraw();
         if (_signs.Count == 0 || !_city.Furnished) return;
-        GetNode<Button>("%Back").Text = _city.CloseUp ? "Back to the building" : "Back to the city";
         const float gap = 6;
         var places = new List<Rect2>();
         var up = new List<Control>();
@@ -269,13 +296,17 @@ public partial class Inside : PanelContainer
         for (var n = 0; n < _signs.Count; n++)
         {
             var sign = _signs[n];
-            (sign.Visible, sign.Modulate) = (_city.Openness > 0 && _city.SignIsUp(n), new Color(1, 1, 1, _city.Openness));
+            var spot = _crowd != null ? _city.Spot(_spots[n].X, _spots[n].Y, _spots[n].Z) : _city.SignOf(n);
+            var seen = _crowd != null ? new Rect2(Vector2.Zero, _city.Size).HasPoint(spot) : _city.SignIsUp(n);
+            (sign.Visible, sign.Modulate) = (_city.Openness > 0 && seen, new Color(1, 1, 1, _city.Openness));
             if (!sign.Visible) continue;
             up.Add(sign);
             var font = sign.GetThemeFont("font");
             var wide = sign.Text.Split('\n').Max(l => font.GetStringSize(l, HorizontalAlignment.Left, -1, 13).X) + 16;
             var size = new Vector2(Math.Min(wide, Math.Min(_city.SignWidth(n), _city.Size.X - 8)), sign.GetCombinedMinimumSize().Y);
-            places.Add(new Rect2(_city.SignOf(n) - size / 2, size));
+            // Over what it's about in a shop, where a line leads there.
+            places.Add(new Rect2(spot - size / 2 - (_crowd != null ? new Vector2(0, size.Y / 2 + 14) : Vector2.Zero), size));
+            if (_crowd != null) _pins.Add((sign, spot));
         }
         for (var turn = 0; turn < 40; turn++)
         {
