@@ -665,6 +665,101 @@ public class SceneTest
         ShotOfAll($"device-{name}");
     }
 
+    // ---------- the computer's tower (#85) ----------
+
+    const string Computer = "Win32_ComputerSystem";
+    static readonly Resident Pc = new([("Name", "TEST-PC"), ("Manufacturer", "Contoso"), ("Model", "Model 5"), ("NumberOfLogicalProcessors", 8u), ("TotalPhysicalMemory", 34359738368ul), ("Workgroup", "WORKGROUP")], ["Name"]);
+
+    // A made-up city, big enough for a tower. Its first view is of the centre, so the tower is counted among the first.
+    async Task<(Main main, CityView city, Building tower)> OpenAtTheTower(Reader? own = null)
+    {
+        Main.Reader = own ?? Fake with
+        {
+            Namespaces = (_, _) => [],
+            Classes = (_, _) => [Computer, "Fine", .. Enumerable.Range(0, 520).Select(n => "Win32_Service" + n)],
+            Count = (_, name, _, _) => name == Computer ? 1 : name.Length * 7 % 120,
+            Residents = (_, _, _, _) => [Pc],
+            Links = (_, _, _) => ["Fine"]
+        };
+        Main.MachineId = () => "0f8fad5b-d9cb-469f-a165-70867728950e";
+        await Open(30);
+        var (main, city) = ((Main)_runner!.Scene(), City);
+        for (var i = 0; i < 300 && (city.Pieces == 0 || main.Residents(Homes(main).First(b => b.Class == Computer)) != "1 instance"); i++) await _runner.AwaitMillis(100);
+        await _runner.AwaitMillis(1500);
+        return (main, city, Homes(main).First(b => b.Class == Computer));
+    }
+
+    [TestCase("TwoD")]
+    [TestCase("ThreeD")]
+    public async Task TheComputerHasATowerInTheCentre(string choice)
+    {
+        Main.Settings.Save(Enum.Parse<Choice>(choice));
+        var (main, city, tower) = await OpenAtTheTower();
+        AssertThat(tower.Tower).IsTrue();
+        if (Art.Computer is not { } model) { AssertThat(city.Landmark == null).IsTrue(); return; }   // the free models have no tower
+        AssertThat(city.Landmark == tower).IsTrue();
+        AssertThat(city.Label.Text).IsEqual($"The computer\n{System.Environment.MachineName}");
+        var all = new Rect2(Vector2.Zero, city.Size);
+        foreach (var wide in new[] { 200f, 50f, 14f, 8f })
+        {
+            city.Look(new Vector2(tower.At.X, tower.At.Y), wide);
+            await _runner!.AwaitMillis(300);
+            AssertThat(city.Label.IsVisibleInTree() && all.Encloses(city.Label.GetRect())).IsTrue();
+            AssertThat(Math.Abs(city.Label.GetRect().GetCenter().X - city.Size.X / 2)).IsLess(city.Size.X / 6);
+            ShotOfAll($"tower-{wide:F0}-{choice}");
+        }
+        city.Look(new Vector2(tower.At.X + 60, tower.At.Y), 14);
+        AssertThat(city.Label.Visible).IsFalse();
+
+        city.Look(new Vector2(tower.At.X, tower.At.Y), 14);
+        var at = city.On(new Vector2(tower.At.X, tower.At.Y + .3f), .05f);
+        AssertThat(city.At(at) == tower).IsTrue();
+        city._GuiInput(new InputEventMouseMotion { Position = at });
+        AssertThat(_runner!.Scene().GetNode<Control>("%Sign").GetNode<Label>("Text").Text).IsEqual($"{Names.Friendly(Computer)}\n{Computer}\nroot, City Centre\n1 instance\nClick to see its properties");
+
+        // The panel, with everything the computer says about itself at once. Nothing opens, and there are no rooms.
+        Click(city, at);
+        for (var i = 0; i < 300 && (Indoors.Rows.Count < 1 || !city.Open || Indoors.GetNode("%Links").GetChildCount() == 0); i++) await _runner.AwaitMillis(100);
+        await _runner.AwaitMillis(500);
+        AssertThat(city.Open && !city.Furnished && !city.Label.Visible).IsTrue();
+        AssertThat(Indoors.Signs.Count).IsEqual(0);
+        AssertThat(Indoors.GetNode<Label>("%Class").Text).IsEqual("The computer");
+        AssertThat(Indoors.GetNode<Label>("%Where").Text).IsEqual($"{Computer} in root");
+        AssertThat(Indoors.GetNode<Label>("%Key").Text).IsEqual("In the building: nothing. What's in the computer is the city around it.");
+        AssertThat(Tiles(Indoors)).IsEqual("1 instance|32.0 GB memory|8 logical CPUs");
+        AssertThat(Text(Indoors.Rows.Single())).IsEqual("TEST-PC Contoso Model 5");
+        AssertThat(Indoors.GetNode<Tree>("%Properties").IsVisibleInTree()).IsTrue();
+        AssertThat(Indoors.GetNode<Tree>("%Properties").GetRoot().GetChildCount()).IsEqual(6);
+        AssertThat(Indoors.GetNode<Button>("%Back").Text).IsEqual("Back to the city");
+        ShotOfAll($"tower-panel-{choice}");
+        Indoors.GetNode<Button>("%Back").EmitSignal(BaseButton.SignalName.Pressed);
+        await WaitOutside();
+        AssertThat(city.Label.IsVisibleInTree()).IsTrue();
+        AssertThat(city.At(at) == tower).IsTrue();
+    }
+
+    // This device's own computer, read by the app itself.
+    [TestCase]
+    public async Task ThisDevicesOwnComputerSaysWhatItIs()
+    {
+        var (_, city, _) = await OpenAtTheTower(Fake with
+        {
+            Namespaces = (_, _) => [],
+            Classes = (_, _) => [.. Wmi.Reader.Classes(@"root\cimv2", CancellationToken.None)],
+            Count = (_, name, _, _) => name == Computer ? 1 : 0,
+            Residents = (_, name, most, stop) => Wmi.Reader.Residents(@"root\cimv2", name, most, stop),
+            Links = (_, name, stop) => Wmi.Reader.Links(@"root\cimv2", name, stop)
+        });
+        var row = List.GetRoot().GetChildren().Single().GetChildren().First(c => Raw(c) == Computer);
+        row.Select(0);
+        List.EmitSignal(Tree.SignalName.ItemActivated);
+        for (var i = 0; i < 300 && (Indoors.Rows.Count < 1 || !city.Open || Indoors.GetNode("%Links").GetChildCount() == 0); i++) await _runner!.AwaitMillis(100);
+        await _runner!.AwaitMillis(500);
+        AssertThat(Text(Indoors.Rows.Single())).StartsWith(System.Environment.MachineName);
+        AssertThat(Indoors.GetNode("%Links").GetChildCount()).IsGreater(5);
+        ShotOfAll("device-computer");
+    }
+
     // ---------- inside a block of flats (#85) ----------
 
     const string Nets = "Win32_NetworkAdapter", Groups = "Win32_LoadOrderGroup";

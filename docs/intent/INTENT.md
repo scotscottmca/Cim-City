@@ -23,7 +23,7 @@ Where this file and the code disagree, the disagreement is the finding. Don't qu
 9. Inside each settlement, classes are grouped into districts by subject, such as hardware, networking, processes, services, security and storage.
 10. The layout looks as much like a real city and suburbs as possible, not a grid of boxes.
 11. Every building is reachable by road. No building stands without a road to it. Associations may shape the road layout, but don't have to.
-12. Buildings are mostly decorative, but a building's size follows its class's instance count (residents): more instances get a bigger building model, fewer get a smaller one. One building in a city's centre is an exception, because its size means importance: a skyscraper for the class that the most associations refer to, which in `root\cimv2` is the computer itself. A city where no class stands out has none, and no skyscraper stands outside a centre.
+12. Buildings are mostly decorative, but a building's size follows its class's instance count (residents): more instances get a bigger building model, fewer get a smaller one. One building is an exception, because its size means importance: a skyscraper for the computer itself (`Win32_ComputerSystem`), in the centre of its city. No other class has one.
 13. Building size changes live. When a class's instance count crosses a size band, a construction crew upgrades or downsizes the building. The bands are 0, 1, 2 to 4, 5 to 19, 20 to 99, 100 to 499, 500 to 1,999, and 2,000 or more.
 14. Two devices with different WMI contents produce visibly different cities. No two cities should look alike.
 15. The same device produces the same city on every launch. The layout is worked out from the device itself (its namespaces and classes, plus Windows' own machine ID, `MachineGuid`), not at random. The machine ID is hashed with a CimCity salt before it's used. Only the hash is ever saved, and neither leaves the device.
@@ -66,7 +66,7 @@ Where this file and the code disagree, the disagreement is the finding. Don't qu
 ## Inside a building
 
 38. The user can enter the building of any class.
-39. Inside, the class's instances are shown as residents. The inside matches the outside, with every resident in view: a house for 1 to 4 has a room for each, a block of flats for 5 to 99 has a flat for each, and a shop for 100 or more, or a warehouse for 2,000 or more, has a product or box for each, on shelves grouped by a property. Past what the warehouse holds, a box stands for 10 or 100. The skyscraper of statement 12 has its class's instance in the penthouse, and a floor below for each class linked to it.
+39. Inside, the class's instances are shown as residents. The inside matches the outside, with every resident in view: a house for 1 to 4 has a room for each, a block of flats for 5 to 99 has a flat for each, and a shop for 100 or more, or a warehouse for 2,000 or more, has a product or box for each, on shelves grouped by a property. Past what the warehouse holds, a box stands for 10 or 100. The skyscraper of statement 12 has no inside: what's in the computer is the city around it.
 40. From inside, the user can run read-only queries against the class.
 
 ## How it's built

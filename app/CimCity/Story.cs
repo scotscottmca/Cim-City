@@ -16,8 +16,8 @@ sealed class Story
     public IReadOnlyList<Told> Residents { get; }
 
     // linked is what's in the class that Needs names, or null when it couldn't be read. spare is null in a house, and in a block of flats the
-    // number of flats that are nobody's.
-    public Story(string name, IReadOnlyList<Resident> residents, IReadOnlyList<Resident>? linked = null, int? spare = null)
+    // number of flats that are nobody's. tower is for the computer where it has one, which nobody goes in to.
+    public Story(string name, IReadOnlyList<Resident> residents, IReadOnlyList<Resident>? linked = null, int? spare = null, bool tower = false)
     {
         var tiles = new List<(string, string)> { ($"{residents.Count:N0}", residents.Count == 1 ? "instance" : "instances") };
         var titles = residents.Select((r, n) => Title(r, n)).ToList();
@@ -25,6 +25,14 @@ sealed class Story
         {
             (About, Key, Residents) = (block.about, block.key, block.told);
             tiles.AddRange(block.tiles);
+        }
+        else if (tower)
+        {
+            About = "This computer itself. Most of the other classes describe a part of it.";
+            Key = "nothing. What's in the computer is the city around it.";
+            if (residents[0]["TotalPhysicalMemory"] is ulong memory) tiles.Add((Bytes(memory), "memory"));
+            if (residents[0]["NumberOfLogicalProcessors"] is uint n) tiles.Add(($"{n:N0}", n == 1 ? "logical CPU" : "logical CPUs"));
+            Residents = [.. residents.Select((r, i) => new Told(titles[i], "", $"{Resident.Text(r["Manufacturer"])} {Resident.Text(r["Model"])}".Trim()))];
         }
         else if (Disk.Has(name))
         {

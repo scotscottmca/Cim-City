@@ -7,14 +7,20 @@ using System.Text.Json;
 // One model of the art folder, from models.json, which tools/art/bake-app.mjs fills in. Room is for the inside of a building, in
 // metres, and those are in rooms.json. A house that opens has the number of its colour Scheme, and InView: the box, in metres, that has to be in view
 // when it's open. A block of flats has its number of entrances and of storeys in Flats. A shop is for UpTo so many instances, and Trade is where its shelves stand. SameAs is the
-// model whose file it shares, in other colours. The rest of what's in that file is the record of each model (statement 68, docs/kenney-models.md).
-sealed record Model(string Name, string? Texture, double[] Size, double Low, double Scale, int Cell, int? Band, string? Joins, Dictionary<string, string>? Paint, bool Cut = false, double[]? Far = null, bool Room = false, int? Scheme = null, double[]? InView = null, Place[]? Places = null, int[]? Flats = null, string? SameAs = null, int? UpTo = null, Trade? Trade = null)
+// model whose file it shares, in other colours. Narrow is for a tower on a square:
+// from this height in metres, it's only from this x and z to that x and z. The rest of what's in that file is the record of each model (statement 68, docs/kenney-models.md).
+sealed record Model(string Name, string? Texture, double[] Size, double Low, double Scale, int Cell, int? Band, string? Joins, Dictionary<string, string>? Paint, bool Cut = false, double[]? Far = null, bool Room = false, int? Scheme = null, double[]? InView = null, Place[]? Places = null, int[]? Flats = null, string? SameAs = null, int? UpTo = null, Trade? Trade = null, double[]? Narrow = null)
 {
     public float Height => (float)(Size[1] * Scale);
     // How high its middle is. A block of flats has a lawn, which the pavement would hide if the block didn't stand on top of it.
     public float Rise => (float)(-Low * Scale) + (Flats != null ? Art.Models[Art.Of("pavement")].Height : 0);
-    // Whether a point this far from the middle of its plot, at any turn, is over the model.
-    public bool Covers(double x, double y) => Math.Max(Math.Abs(x), Math.Abs(y)) <= Math.Max(Size[0], Size[2]) * Scale / 2;
+    // Whether a point this far from the middle of its plot, and this high, is in the model or over it. Only a narrow one needs to know its turn.
+    public bool Covers(double x, double y, double height = 0, int turn = 0)
+    {
+        if (Narrow is not { } n || height / Scale + Low <= n[0]) return Math.Max(Math.Abs(x), Math.Abs(y)) <= Math.Max(Size[0], Size[2]) * Scale / 2;
+        for (; turn > 0; turn--) (x, y) = (y, -x);
+        return x >= n[1] * Scale && y >= n[2] * Scale && x <= n[3] * Scale && y <= n[4] * Scale;
+    }
 }
 
 // A resident's room: its floor, or all of it in a flat (the least x, y and z, then the most), the spot its sign points at, and where up to ten boxes go: x, y, z, degrees and
@@ -41,6 +47,9 @@ static class Art
     // Only the licensed models have rooms: a build without them shows a class's residents in the panel alone.
     public static readonly bool HasRooms = Index.ContainsKey("rooms-1");
 
+    // The computer's tower. Only the licensed models have one: without it, the computer's building is like any other.
+    public static readonly int? Computer = Index.TryGetValue("computer", out var tower) ? tower : null;
+
     // The sizes a building can have, each from a number of instances, and its models. They're the eight bands of statement 13, but where a band
     // is blocks of flats or shops, there's a size for each of them, so that it has room for everyone.
     static readonly (int From, int[] Models)[] Sizes = [.. new[] { 0, 1, 2, 5, 20, 100, 500, 2000 }.SelectMany((from, band) =>
@@ -62,7 +71,7 @@ static class Art
     public static int Holds(int size) => Sizes[size].From switch { 0 => 0, < 5 => House.Most, _ => size + 1 < Sizes.Length ? Sizes[size + 1].From - 1 : Most };
     public static bool IsCrowd(int size) => Sizes[size].From >= 100;   // too many for a room each
 
-    public static readonly float Tallest = Models.Where(m => m.Band != null).Max(m => m.Height);
+    public static readonly float Tallest = Models.Where(m => m.Band != null || m.Narrow != null).Max(m => m.Height);
 
     // A class keeps its own of a size's models in every size: its name chooses.
     public static int Building(string name, int size) => Sizes[size].Models[Dice.Seed(1, name) % (ulong)Sizes[size].Models.Length];

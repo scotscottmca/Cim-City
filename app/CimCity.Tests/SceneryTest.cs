@@ -150,6 +150,28 @@ public class SceneryTest
         foreach (var m in Art.Models.Where(m => m.Band != null)) AssertThat(Math.Max(m.Size[0], m.Size[2]) * m.Scale).IsLess(1);
     }
 
+    // The computer's tower is itself whatever its class counts, stands on its own square, and is taller than anything else. The free models have none.
+    [TestCase]
+    public void TheComputersTowerIsTheTallest()
+    {
+        var tower = new Building("Win32_ComputerSystem", new Cell(3, 4), new Cell(3, 5), true);
+        if (Art.Computer is not { } n) { AssertThat(Scenery.House(tower, 1).Model).IsEqual(Art.Building(tower.Class, 1)); return; }
+        foreach (var size in new[] { 0, 1, Art.Size(Art.Top) }) AssertThat(Scenery.House(tower, size) == new Piece(n, 2, 3, 4)).IsTrue();
+        AssertThat(Scenery.House(tower with { Tower = false }, 1).Model == n).IsFalse();
+        AssertThat(Scenery.Ground(tower, 1) == null).IsTrue();
+        var m = Art.Models[n];
+        AssertThat(m.Height).IsGreater(Art.Models.Where(o => o.Band != null).Max(o => o.Height) * 1.4f);
+        AssertThat(Math.Max(m.Size[0], m.Size[2]) * m.Scale).IsLess(1);
+        // Up there only the tower itself can be pointed at, and not the air over its square.
+        AssertThat(m.Covers(.45, .45) && m.Covers(-.45, -.45)).IsTrue();
+        var (x, z) = ((m.Narrow![1] + m.Narrow[3]) / 2 * m.Scale, (m.Narrow[2] + m.Narrow[4]) / 2 * m.Scale);
+        foreach (var (turn, at) in new[] { (0, (x, z)), (1, (-z, x)), (2, (-x, -z)), (3, (z, -x)) })
+        {
+            AssertThat(m.Covers(at.Item1, at.Item2, 1, turn)).IsTrue();
+            foreach (var corner in new[] { -.45, .45 }) AssertThat(m.Covers(corner, .45, 1, turn) || m.Covers(corner, -.45, 1, turn)).IsFalse();
+        }
+    }
+
     // A plot that can't be read is closed on every side, and plots next to each other are closed as one.
     [TestCase]
     public void WhatCannotBeReadIsClosedOffAllTheWayRound()

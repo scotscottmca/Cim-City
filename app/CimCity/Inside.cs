@@ -65,8 +65,8 @@ public partial class Inside : PanelContainer
         _body.Visible = text == "";
     }
 
-    // home is what's drawn, or null where no rooms are.
-    internal void Furnish(Story story, IReadOnlyList<Resident> residents, Interior? home)
+    // home is what's drawn, or null where no rooms are. told is whether the first one tells everything about itself at once.
+    internal void Furnish(Story story, IReadOnlyList<Resident> residents, Interior? home, bool told = false)
     {
         _residents = residents;
         var about = GetNode<Label>("%About");
@@ -76,9 +76,9 @@ public partial class Inside : PanelContainer
         var bars = story.Residents.Any(r => r.Share != null);
         for (var n = 0; n < residents.Count; n++)
         {
-            var (who, told) = (n, story.Residents[n]);
-            var row = AddRow(told, bars, home?.Floors.Count > 0 ? n + 1 : null, () => Choose(who));
-            if (home != null) AddSign(told.Title + (told.Sign == "" ? "" : "\n" + told.Sign), () => Choose(who));
+            var (who, says) = (n, story.Residents[n]);
+            var row = AddRow(says, bars, home?.Floors.Count > 0 ? n + 1 : null, () => Choose(who));
+            if (home != null) AddSign(says.Title + (says.Sign == "" ? "" : "\n" + says.Sign), () => Choose(who));
         }
         foreach (var floor in home?.Floors ?? [])
         {
@@ -91,6 +91,7 @@ public partial class Inside : PanelContainer
         Say("");
         PutUpSigns();
         _rows[0].GrabFocus();
+        if (told) Choose(0);
     }
 
     Button AddRow(Told told, bool bars, int? number, Action chosen)

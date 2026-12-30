@@ -49,6 +49,8 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs
     internal int Pieces { get; private set; }
     internal int Moving { get; private set; }
     internal int Drawn => _movers.Values.Sum(m => m.VisibleInstanceCount);   // of those, in 3D
+    internal Building? Landmark { get; private set; }   // the computer's tower, with its label. Null where there's none
+    internal readonly Label Label = new() { Visible = false, MouseFilter = MouseFilterEnum.Ignore, HorizontalAlignment = HorizontalAlignment.Center };
     internal event Action<Building?, Settlement?>? Pointed;
     internal event Action? Moved;
     internal event Action<Building>? Clicked;
@@ -56,6 +58,10 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs
     public override void _Ready()
     {
         AddChild(_port);
+        Label.AddThemeStyleboxOverride("normal", new StyleBoxFlat { BgColor = new Color("#1b64be"), ContentMarginLeft = 10, ContentMarginRight = 10, ContentMarginTop = 5, ContentMarginBottom = 5, CornerRadiusTopLeft = 6, CornerRadiusTopRight = 6, CornerRadiusBottomLeft = 6, CornerRadiusBottomRight = 6 });
+        Label.AddThemeFontSizeOverride("font_size", 14);
+        AddChild(Label);
+        MoveChild(Label, 0);   // the sign over the city goes in front of it
         ExpandMode = ExpandModeEnum.IgnoreSize;
         StretchMode = StretchModeEnum.Scale;
         FocusMode = FocusModeEnum.Click;
@@ -88,6 +94,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs
                 Of(b.At.X, b.At.Y).Buildings.Add(b);
                 _plots[b.At] = b;
                 _sizes[b] = 0;
+                if (b.Tower && Art.Computer != null) (Landmark, Label.Text) = (b, $"The computer\n{System.Environment.MachineName}");
             }
         }
         Vector2 low = new(map.Roads.Min(c => c.X), map.Roads.Min(c => c.Y)), high = new(map.Roads.Max(c => c.X), map.Roads.Max(c => c.Y));
@@ -409,8 +416,19 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs
             (_above.Position, _above.Zoom) = (Middle * Tile, Vector2.One * _port.Size.X / (Wide * Tile));
             _layers[2].Visible = Wide < 200;   // from further away a shadow is less than a pixel, and still takes time to draw
         }
+        PutUpLabel();
         _port.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
         QueueRedraw();
+    }
+
+    // Over the tower's top, or as near to it as there's room for, while any of the tower is in view.
+    void PutUpLabel()
+    {
+        if (Landmark is not { } b || Indoors || _threeD && _camera!.IsPositionBehind(new Vector3(b.At.X, 0, b.At.Y))) { Label.Visible = false; return; }
+        Vector2 plot = new(b.At.X, b.At.Y), foot = On(plot), top = _threeD ? On(plot, Art.Models[Art.Computer!.Value].Height) : On(plot + new Vector2(0, -.5f)), size = Label.GetCombinedMinimumSize();
+        if (!(Label.Visible = new Rect2(foot, Vector2.Zero).Expand(top).Grow(1).Intersects(new Rect2(Vector2.Zero, Size)))) return;
+        Label.Size = size;
+        Label.Position = (top - new Vector2(size.X / 2, size.Y + 8)).Clamp(new Vector2(4, 4), (Size - size - new Vector2(4, 4)).Max(new Vector2(4, 4)));
     }
 
     // The place on the ground under a point of this control, in tiles, and the other way round.
@@ -432,8 +450,8 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs
     internal Building? At(Vector2 on)
     {
         Building? Over(Vector2 g, float height) =>
-            _plots.TryGetValue(new Cell(Mathf.RoundToInt(g.X), Mathf.RoundToInt(g.Y)), out var b) && Art.Models[Art.Building(b.Class, _sizes[b])] is var m
-                && height <= m.Height && m.Covers(g.X - b.At.X, g.Y - b.At.Y) ? b : null;
+            _plots.TryGetValue(new Cell(Mathf.RoundToInt(g.X), Mathf.RoundToInt(g.Y)), out var b) && Scenery.House(b, _sizes[b]) is var p && Art.Models[p.Model] is var m
+                && height <= m.Height && m.Covers(g.X - b.At.X, g.Y - b.At.Y, height, p.Turn) ? b : null;
         if (!_threeD) return Over(Ground(on), 0);
         var (from, way) = Ray(on);
         for (var height = Art.Tallest; height >= 0; height -= .04f)
