@@ -78,6 +78,15 @@ A class with 5 to 99 instances. What isn't here is the same as in a house.
 - **Signs:** a block with one or two entrances has a sign on every flat. A bigger one has a sign beside each floor, such as "8 to 15", which are the numbers in the panel. Choosing a flat or a row there moves the view in to that flat, with signs on the ones round it. **Back to the building** or Escape shows the whole block again.
 - **Too many for the block:** when the class has grown since it was counted, the front stays on and the panel says so.
 
+### Filters in a house and in a block of flats
+
+- **Show only** asks a question, as in a shop (below). It's there from two instances.
+- **What matches** stays as it was, every other room goes dark, and nothing moves. The panel lists only what matches, and a dark room can't be chosen.
+
+### A class with no instances
+
+Its house stays shut, because nobody lives there. Choosing it moves the view to it, and the panel lists the properties that an instance would have, with the kind of value in each, such as text or a number. That reads the class's definition only. A class that's never counted, or that can't be read, can't be chosen: its sign says why.
+
 ### Inside a shop, a supermarket or a warehouse
 
 A class with 100 instances or more: a corner shop up to 499, a supermarket up to 1,999, and a warehouse from 2,000. What isn't here is the same as in a house.
