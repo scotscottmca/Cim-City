@@ -23,7 +23,7 @@ static class Scenery
     public static Piece House(Building b, int band)
     {
         var (model, way) = (Art.Building(b.Class, band), System.Array.IndexOf(Cell.Ways, b.Front - b.At));
-        return new(model, Art.Models[model].Fit != null && way < 2 ? way + 2 : way, b.At.X, b.At.Y);
+        return new(model, Art.Models[model].InView != null && way < 2 ? way + 2 : way, b.At.X, b.At.Y);
     }
     public static Piece? Ground(Building b, int band) => band < 4 ? null : new Piece(Pavement, 0, b.At.X, b.At.Y);
 

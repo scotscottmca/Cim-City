@@ -16,7 +16,7 @@ public class HouseTest
     static List<Resident> Some(int n) => Enumerable.Range(1, n).Select(i => With(("Name", $"Thing {i}"))).ToList();
     const ulong TB = 1UL << 40, GB = 1UL << 30;
 
-    static Model AHouse => Art.Models.First(m => m.Fit != null);
+    static Model AHouse => Art.Models.First(m => m.InView != null);
     static IEnumerable<string> Parts(House h) => h.Parts.Select(p => Art.Models[p.Model].Name);
 
     [TestCase]
@@ -36,7 +36,7 @@ public class HouseTest
         {
             var house = new House(AHouse, "Win32_Thing", Some(n));
             AssertThat(house.Rooms.Count).IsEqual(n);
-            var fit = AHouse.Fit!;
+            var fit = AHouse.InView!;
             foreach (var r in house.Rooms.Select(r => r.Room)) AssertThat(r[0] < r[3] && r[2] < r[5] && r[0] >= fit[0] && r[3] <= fit[3] && r[2] >= fit[2] && r[5] <= fit[5]).IsTrue();
             foreach (var a in house.Rooms) foreach (var b in house.Rooms.Where(b => b != a))
                 AssertThat(Math.Min(a.Room[3], b.Room[3]) - Math.Max(a.Room[0], b.Room[0]) < .01 || Math.Min(a.Room[5], b.Room[5]) - Math.Max(a.Room[2], b.Room[2]) < .01).IsTrue();
@@ -50,7 +50,7 @@ public class HouseTest
         if (!Art.HasRooms) return;
         foreach (var m in Art.Models.Where(m => m.Band is 1 or 2))
         {
-            AssertThat(m.Fit != null && m.Scheme != null).IsTrue();
+            AssertThat(m.InView != null && m.Scheme != null).IsTrue();
             AssertThat(string.Join(" ", Parts(new House(m, "X", Some(4))))).IsEqual($"shell-{m.Scheme} front-{m.Scheme} roof-{m.Scheme} inner-{m.Scheme}-4 rooms-4");
             AssertThat(string.Join(" ", Parts(new House(m, "X", Some(1))))).IsEqual($"shell-{m.Scheme} front-{m.Scheme} roof-{m.Scheme} rooms-1");
         }

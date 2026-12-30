@@ -61,7 +61,7 @@ public partial class CityView
         // What stands between the viewer and the house. A viewer who isn't there yet looks from the south.
         var near = _blocks.Values.SelectMany(Upright).Where(p => Math.Abs(p.X - piece.X) < 4 && Math.Abs(p.Y - piece.Y) < 4 && p != piece).ToList();
         foreach (var p in near) if (new[] { 0, _inside.Round }.Any(round => Hides(p, round))) _away.Add(p);
-        if (_model.Fit != null)
+        if (_model.InView != null)
         {
             _taken = b;
             foreach (var (part, list) in new (string, List<GeometryInstance3D>?)[] { ("shell", null), ("front", _front), ("roof", _roof) }) Bring(Art.Of($"{part}-{_model.Scheme}"), Transform3D.Identity, list);
@@ -167,7 +167,7 @@ public partial class CityView
     {
         if (Size.X < 50 || Size.Y < 50) return;
         var s = _model.Size;
-        var fit = _model.Fit ?? [-s[0] / 2, 0, -s[2] / 2, s[0] / 2, s[1], s[2] / 2];
+        var fit = _model.InView ?? [-s[0] / 2, 0, -s[2] / 2, s[0] / 2, s[1], s[2] / 2];
         var corners = (from x in new[] { 0, 3 } from y in new[] { 1, 4 } from z in new[] { 2, 5 } select _place * new Vector3((float)fit[x], (float)fit[y], (float)fit[z])).ToList();
         var half = MathF.Tan(Mathf.DegToRad(Lens / 2));
         Vector2 edge = new(14, 34), free = Size - edge * 2;
