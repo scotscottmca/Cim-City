@@ -16,147 +16,143 @@ public class HouseTest
     static List<Resident> Some(int n) => Enumerable.Range(1, n).Select(i => With(("Name", $"Thing {i}"))).ToList();
     const ulong TB = 1UL << 40, GB = 1UL << 30;
 
-    static IEnumerable<Thing> Of(House house, string model) => house.Things.Where(t => Art.Models[t.Model].Name == model);
-    // How far a thing reaches from its middle, as it's turned.
-    static (float x, float z) Half(Thing t)
-    {
-        var (size, turned) = (Art.Models[t.Model].Size, Math.Abs(MathF.Sin(t.Degrees * MathF.PI / 180)) > .7f);
-        float w = (float)size[0] * t.Wide / 2, d = (float)size[2] * t.Deep / 2;
-        return turned ? (d, w) : (w, d);
-    }
-
-    [TestCase(1, 1, 1)]
-    [TestCase(2, 2, 1)]
-    [TestCase(3, 4, 2)]
-    [TestCase(4, 4, 2)]
-    public void EveryResidentHasARoomOfItsOwn(int residents, int rooms, int floors)
-    {
-        var house = new House("Win32_Thing", "house-2a", Some(residents));
-        AssertThat(house.Rooms.Count).IsEqual(rooms);
-        AssertThat(string.Join(" ", house.Rooms.Where(r => r.Resident != null).Select(r => r.Resident!.Value))).IsEqual(string.Join(" ", Enumerable.Range(0, residents)));
-        AssertThat(house.Rooms.Select(r => r.Y).Distinct().Count()).IsEqual(floors);
-        // No two rooms share any space.
-        foreach (var a in house.Rooms) foreach (var b in house.Rooms.Where(b => b != a)) AssertThat(a.Y != b.Y || Math.Abs(a.X - b.X) >= House.RoomWide).IsTrue();
-        foreach (var r in house.Rooms) AssertThat(r.X >= 0 && r.X + House.RoomWide <= house.Wide + .001f && r.Y + House.FloorHigh <= house.High + .001f).IsTrue();
-    }
+    static Model AHouse => Art.Models.First(m => m.Fit != null);
+    static IEnumerable<string> Parts(House h) => h.Parts.Select(p => Art.Models[p.Model].Name);
 
     [TestCase]
     public void AHouseIsForOneToFourResidents()
     {
         AssertThat(string.Join(" ", new[] { 0, 1, 4, 5, 2000 }.Select(House.Fits))).IsEqual("False True True False False");
-        AssertThrown(() => new House("Win32_Thing", "house-2a", Some(5))).IsInstanceOf<ArgumentException>();
-    }
-
-    [TestCase]
-    public void TwoFloorsHaveStairsAndOneDoesNot()
-    {
         if (!Art.HasRooms) return;   // a build without the licensed models draws no rooms
-        AssertThat(string.Join(" ", Enumerable.Range(1, 4).Select(n => Of(new House("Win32_Thing", "house-2a", Some(n)), "stairs").Count()))).IsEqual("0 0 1 1");
+        AssertThrown(() => new House(AHouse, "Win32_Thing", Some(5))).IsInstanceOf<ArgumentException>();
     }
 
-    // The roof is that of the building the user went into.
+    // The floor of each room is inside the house, and no two rooms share any of it.
     [TestCase]
-    public void EveryHouseOnTheMapHasItsOwnRoof()
+    public void EveryResidentHasARoomOfItsOwn()
+    {
+        if (!Art.HasRooms) return;
+        for (var n = 1; n <= House.Most; n++)
+        {
+            var house = new House(AHouse, "Win32_Thing", Some(n));
+            AssertThat(house.Rooms.Count).IsEqual(n);
+            var fit = AHouse.Fit!;
+            foreach (var r in house.Rooms.Select(r => r.Room)) AssertThat(r[0] < r[3] && r[2] < r[5] && r[0] >= fit[0] && r[3] <= fit[3] && r[2] >= fit[2] && r[5] <= fit[5]).IsTrue();
+            foreach (var a in house.Rooms) foreach (var b in house.Rooms.Where(b => b != a))
+                AssertThat(Math.Min(a.Room[3], b.Room[3]) - Math.Max(a.Room[0], b.Room[0]) < .01 || Math.Min(a.Room[5], b.Room[5]) - Math.Max(a.Room[2], b.Room[2]) < .01).IsTrue();
+        }
+    }
+
+    // The inside belongs to the outside: the walls are those of the house on the map, in its colours.
+    [TestCase]
+    public void TheRoomsAreThoseOfTheHouseOnTheMap()
     {
         if (!Art.HasRooms) return;
         foreach (var m in Art.Models.Where(m => m.Band is 1 or 2))
         {
-            var house = new House("Win32_Thing", m.Name, Some(4));
-            var roof = house.Things.Single(t => Art.Models[t.Model].Name.StartsWith("roof-"));
-            AssertThat(Art.Models[roof.Model].Name).IsEqual("roof-" + m.Name["house-".Length..]);
-            AssertThat(Half(roof).x * 2).IsGreaterEqual(house.Wide);
-            AssertThat(Math.Abs(roof.Y - house.High)).IsLess(.05f);
+            AssertThat(m.Fit != null && m.Colours != null).IsTrue();
+            AssertThat(string.Join(" ", Parts(new House(m, "X", Some(4))))).IsEqual($"shell-{m.Colours} front-{m.Colours} roof-{m.Colours} inner-{m.Colours}-4 rooms-4");
+            AssertThat(string.Join(" ", Parts(new House(m, "X", Some(1))))).IsEqual($"shell-{m.Colours} front-{m.Colours} roof-{m.Colours} rooms-1");
         }
+        AssertThat(Art.Models.Where(m => m.Band == 1).Select(m => m.Colours).Distinct().Count()).IsGreater(2);
+        // A class that grows from one instance to two keeps its colours.
+        foreach (var n in Enumerable.Range(0, 50)) AssertThat(Art.Models[Art.Building("Class" + n, 1)].Colours == Art.Models[Art.Building("Class" + n, 2)].Colours).IsTrue();
     }
 
-    // Whatever the class, its furniture stands inside the room and nothing stands in anything else.
+    // The viewer looks at the front, and that's never on the far side: the front faces its street, or else the way opposite.
     [TestCase]
-    public void FurnitureStandsInItsRoomAndNotInOtherFurniture()
+    public void AHousesFrontCanBeSeenFromTheSouth()
     {
         if (!Art.HasRooms) return;
-        string[] shell = ["room-wall", "room-wall-far", "room-floor", "stairs"], on = ["monitor", "keyboard", "plant", "tv", "books-a", "books-b"], under = ["chair"];
-        var wrong = new List<string>();
-        var houses = Enumerable.Range(0, 12).Select(n => (name: "Win32_Thing" + n, all: Some(4)))
-            .Append((name: "Win32_LogicalDisk", all: Enumerable.Range(0, 4).Select(n => Disk($"{n}:", "", TB, 0)).ToList()));
-        foreach (var (name, all) in houses)
+        foreach (var way in Enumerable.Range(0, 4))
         {
-            var house = new House(name, "house-2a", all);
-            var things = house.Things.Where(t => Art.Models[t.Model].Name is var m && !shell.Contains(m) && !m.StartsWith("roof-")).ToList();
-            foreach (var t in things)
-            {
-                var (x, z) = Half(t);
-                if (!house.Rooms.Any(r => t.X - x >= r.X && t.X + x <= r.X + House.RoomWide && t.Y >= r.Y && t.Y < r.Y + House.FloorHigh) || Math.Abs(t.Z) + z > House.Deep / 2 + .02f)
-                    wrong.Add($"{name}: {Art.Models[t.Model].Name} at {t.X:F1} {t.Y:F1} {t.Z:F1}");
-            }
-            var standing = things.Where(t => Art.Models[t.Model].Name is var m && !on.Contains(m) && !under.Contains(m)).ToList();
-            foreach (var a in standing)
-                foreach (var b in standing.SkipWhile(b => b != a).Skip(1))
-                    if (Math.Abs(a.Y - b.Y) < 1 && Math.Abs(a.X - b.X) < Half(a).x + Half(b).x - .02f && Math.Abs(a.Z - b.Z) < Half(a).z + Half(b).z - .02f)
-                        wrong.Add($"{name}: {Art.Models[a.Model].Name} in {Art.Models[b.Model].Name} at {a.X:F1} {a.Y:F1}");
+            var at = new Cell(5, 5);
+            AssertThat(Scenery.House(new Building("X", at, at + Cell.Ways[way]), 1).Turn).IsEqual(way switch { 0 or 2 => 2, _ => 3 });
         }
-        AssertThat(string.Join("; ", wrong.Distinct())).IsEqual("");
     }
 
-    // The books show how full a disk is: each of 20 squares is 5%.
+    // A cardboard box for each tenth of a disk that's in use, and all of them inside its own room.
     [TestCase(1000UL, 1000UL, 0)]
-    [TestCase(1000UL, 820UL, 4)]
-    [TestCase(1000UL, 350UL, 13)]
-    [TestCase(1000UL, 0UL, 20)]
-    public void BooksShowHowFullADiskIs(ulong size, ulong free, int squares)
+    [TestCase(1000UL, 820UL, 2)]
+    [TestCase(1000UL, 350UL, 7)]
+    [TestCase(1000UL, 0UL, 10)]
+    public void BoxesShowHowFullADiskIs(ulong size, ulong free, int boxes)
     {
         if (!Art.HasRooms) return;
-        var house = new House("Win32_LogicalDisk", "house-1a", [Disk("C:", "", size, free)]);
-        AssertThat(Of(house, "bookcase").Count()).IsEqual(5);
-        AssertThat(Of(house, "books-a").Count() + Of(house, "books-b").Count()).IsEqual(squares);
+        for (var n = 1; n <= House.Most; n++)
+        {
+            var house = new House(AHouse, "Win32_LogicalDisk", [.. Enumerable.Repeat(Disk("C:", "", size, free), n)]);
+            AssertThat(house.Boxes.Count).IsEqual(boxes * n);
+            foreach (var r in house.Rooms.Select(r => r.Room)) AssertThat(house.Boxes.Count(b => b.X > r[0] && b.X < r[3] && b.Z > r[2] && b.Z < r[5])).IsEqual(boxes);
+            // None of them stands in another.
+            foreach (var a in house.Boxes) foreach (var b in house.Boxes.Where(b => b != a)) AssertThat(Math.Abs(a.Y - b.Y) > .25 || Math.Abs(a.X - b.X) > .3 || Math.Abs(a.Z - b.Z) > .3 || a.X == b.X && a.Z == b.Z && a.Y == b.Y).IsTrue();
+        }
         // The other class with disks in it names the same thing differently.
-        var volume = new House("Win32_Volume", "house-1a", [With(("Name", @"C:\"), ("Capacity", size), ("FreeSpace", free), ("DriveType", 3u))]);
-        AssertThat(Of(volume, "books-a").Count() + Of(volume, "books-b").Count()).IsEqual(squares);
+        AssertThat(new House(AHouse, "Win32_Volume", [With(("Name", @"C:\"), ("Capacity", size), ("FreeSpace", free), ("DriveType", 3u))]).Boxes.Count).IsEqual(boxes);
+        AssertThat(new House(AHouse, "Win32_Thing", Some(3)).Boxes.Count).IsEqual(0);
     }
 
-    // Nothing in a room says something that isn't so: a drive with no disk in it isn't an empty disk, and other classes have no bookcases.
+    // ---------- what the panel says ----------
+
+    static string Said(Story s) => string.Join(" | ", s.Tiles.Select(t => $"{t.Value} {t.Label}"));
+    static string Told(Story s) => string.Join(" | ", s.Residents.Select(r => $"{r.Title}: {r.Short}; {r.Long}; {(r.Share is { } x ? $"{x:F2}" : "-")}"));
+
+    // Sizes as Windows' own Explorer gives them, cut off and not rounded.
+    [TestCase]
+    public void DisksSayHowFullTheyAre()
+    {
+        var s = new Story("Win32_LogicalDisk", [Disk("C:", "", 930 * GB, 764 * GB), Disk("P:", "Plex", 16 * TB, 4803 * GB, 4)]);
+        AssertThat(Said(s)).IsEqual("2 instances | 16.9 TB in total | 5.43 TB free");
+        AssertThat(Told(s)).IsEqual("C:: 18% full; 764 GB free of 930 GB; 0.18 | P:  Plex: 71% full; Network, 4.69 TB free of 16.0 TB; 0.71");
+        AssertThat(s.Residents[1].Sign).IsEqual("Network, 71% full, 4.69 TB free");
+        AssertThat(Told(new Story("Win32_LogicalDisk", [Disk("X:", "", 100 * GB, GB / 4)]))).IsEqual("X:: 99% full; 256 MB free of 100 GB; 1.00");
+    }
+
+    // Nothing says something that isn't so: a drive with no disk in it isn't an empty disk.
     [TestCase]
     public void OnlyWhatIsKnownIsShown()
     {
         var empty = Disk("E:", null, null, null, 5);
-        AssertThat(House.Title("Win32_LogicalDisk", empty, 0)).IsEqual("E:");
-        AssertThat(House.Note("Win32_LogicalDisk", empty)).IsEqual("Nothing in it");
-        if (!Art.HasRooms) return;
-        AssertThat(Of(new House("Win32_LogicalDisk", "house-1a", [empty]), "bookcase").Count()).IsEqual(0);
-        AssertThat(Of(new House("Win32_Thing", "house-1a", Some(1)), "bookcase").Count()).IsEqual(0);
+        var s = new Story("Win32_LogicalDisk", [empty]);
+        AssertThat(Told(s)).IsEqual("E:: Nothing in it; ; -");
+        AssertThat(Said(s)).IsEqual("1 instance");
+        AssertThat(Told(new Story("Win32_LogicalDisk", [Disk("Z:", null, null, null, 4)]))).IsEqual("Z:: Not connected; Network; -");
+        if (Art.HasRooms) AssertThat(new House(AHouse, "Win32_LogicalDisk", [empty]).Boxes.Count).IsEqual(0);
     }
 
     [TestCase]
-    public void ANetworkDiskHasOtherWalls()
+    public void AProcessorSaysHowBusyItIs()
     {
-        if (!Art.HasRooms) return;
-        var house = new House("Win32_LogicalDisk", "house-2a", [Disk("C:", "", TB, GB), Disk("P:", "Plex", TB, GB, 4)]);
-        var far = Of(house, "room-wall-far").ToList();
-        AssertThat(far.Count).IsGreater(0);
-        AssertThat(far.All(t => t.X >= house.Rooms[1].X && t.X <= house.Rooms[1].X + House.RoomWide)).IsTrue();
-        AssertThat(Of(house, "room-wall").Any(t => t.X > house.Rooms[1].X + .1f)).IsFalse();
+        Resident Chip(object? load) => With(("DeviceID", "CPU0"), ("Name", "Some Chip"), ("NumberOfCores", 8u), ("MaxClockSpeed", 3600u), ("LoadPercentage", load));
+        var s = new Story("Win32_Processor", [Chip((ushort)18), Chip(null)]);
+        AssertThat(Said(s)).IsEqual("2 instances | 16 cores | 3.6 GHz top speed");
+        AssertThat(Told(s)).IsEqual("Some Chip: 18% busy; ; 0.18 | Some Chip: ; ; -");
     }
 
-    // Sizes as Windows' own Explorer gives them.
+    // Any other class: how many there are, what they're called, and that the furniture means nothing.
     [TestCase]
-    public void ADisksSignSaysHowFullItIs()
+    public void AnyOtherClassSaysWhatItCan()
     {
-        var disk = Disk("F:", "Storage2", 2 * TB, 700 * GB);
-        AssertThat(House.Title("Win32_LogicalDisk", disk, 0)).IsEqual("F:  Storage2");
-        AssertThat(House.Note("Win32_LogicalDisk", disk)).IsEqual("66% full, 700 GB free");
-        AssertThat(House.Note("Win32_LogicalDisk", Disk("P:", "Plex", 16 * TB, 5 * TB, 4))).IsEqual("Network, 69% full, 5.0 TB free");
-        AssertThat(House.Note("Win32_LogicalDisk", Disk("X:", "", 100 * GB, GB / 2))).IsEqual("99% full, 512 MB free");
-        AssertThat(House.Note("Win32_Thing", Some(1)[0])).IsEqual("");
+        var s = new Story("Win32_Thing", Some(3));
+        AssertThat(Said(s)).IsEqual("3 instances");
+        AssertThat(Told(s)).IsEqual("Thing 1: ; ; - | Thing 2: ; ; - | Thing 3: ; ; -");
+        AssertThat(s.Key).IsEqual("a room for each instance. The furniture means nothing.");
+        AssertThat(s.About).IsEqual("");
+        AssertThat(new Story("Win32_LogicalDisk", Some(1)).Key).IsEqual("a room for each disk, with a cardboard box for each tenth of it that's in use.");
     }
+
+    static string Title(string name, Resident r) => new Story(name, [r]).Residents[0].Title;
 
     [TestCase]
     public void AResidentGoesByTheBestNameItHas()
     {
-        AssertThat(House.Title("X", With(("Name", "svc"), ("DisplayName", "A Service")), 0)).IsEqual("A Service");
-        AssertThat(House.Title("X", With(("Caption", "Longer"), ("Name", " Short ")), 0)).IsEqual("Short");
+        AssertThat(Title("X", With(("Name", "svc"), ("DisplayName", "A Service")))).IsEqual("A Service");
+        AssertThat(Title("X", With(("Caption", "Longer"), ("Name", " Short ")))).IsEqual("Short");
         // Windows puts its folder and its partition after the operating system's name.
-        AssertThat(House.Title("Win32_OperatingSystem", With(("Name", @"Windows Server|C:\Windows|\Device\Harddisk0")), 0)).IsEqual("Windows Server");
-        AssertThat(House.Title("X", new Resident([("Colour", "red"), ("Tag", "T-1")], ["Tag"]), 0)).IsEqual("T-1");
-        AssertThat(House.Title("X", With(("Name", ""), ("Colour", "red")), 2)).IsEqual("Number 3");
+        AssertThat(Title("Win32_OperatingSystem", With(("Name", @"Windows Server|C:\Windows|\Device\Harddisk0")))).IsEqual("Windows Server");
+        AssertThat(Title("X", new Resident([("Colour", "red"), ("Tag", "T-1")], ["Tag"]))).IsEqual("T-1");
+        AssertThat(new Story("X", [.. Some(2), With(("Name", ""), ("Colour", "red"))]).Residents[2].Title).IsEqual("Number 3");
+        AssertThat(Title("Win32_LogicalDisk", Disk("F:", "Storage2", TB, GB))).IsEqual("F:  Storage2");
     }
 
     [TestCase]
@@ -171,7 +167,9 @@ public class HouseTest
         AssertThat(Resident.Text(new byte[100000]).Length).IsLess(5000);
     }
 
-    // The real thing, compared with what .NET says about this device.
+    // ---------- the real thing ----------
+
+    // Compared with what .NET says about this device.
     [TestCase]
     public void ThisDevicesDisksAreRead()
     {
@@ -181,11 +179,27 @@ public class HouseTest
         AssertThat(Resident.Text(c["Size"])).IsEqual($"{new System.IO.DriveInfo("C").TotalSize}");
         AssertThat(c.Properties.Count).IsGreater(30);
         AssertThat(string.Join(" ", c.Keys)).IsEqual("DeviceID");
+        AssertThat(Said(new Story("Win32_Processor", Wmi.Reader.Residents(@"root\cimv2", "Win32_Processor", 4, CancellationToken.None))).Contains("GHz")).IsTrue();
     }
 
     [TestCase]
     public void NoMoreIsReadThanIsAskedFor() =>
         AssertThat(Wmi.Reader.Residents(@"root\cimv2", "Win32_Process", 5, CancellationToken.None).Count).IsEqual(5);
+
+    // The classes at the other end of a class's associations. Never one with no instances of its own, or a distant parent's.
+    [TestCase]
+    public void TheClassesThatAClassIsLinkedToAreRead()
+    {
+        var time = System.Diagnostics.Stopwatch.StartNew();
+        var disk = Wmi.Reader.Links(@"root\cimv2", "Win32_LogicalDisk", CancellationToken.None);
+        Console.WriteLine($"links in {time.Elapsed.TotalSeconds:F1} s: {string.Join(" ", disk)}");
+        AssertThat(string.Join(" ", new[] { "Win32_DiskPartition", "Win32_Directory", "Win32_QuotaSetting" }.Except(disk))).IsEqual("");
+        AssertThat(string.Join(" ", disk.Order(StringComparer.OrdinalIgnoreCase).Distinct())).IsEqual(string.Join(" ", disk));
+        AssertThat(disk.Contains("Win32_LogicalDisk") || disk.Contains("Win32_1394Controller")).IsFalse();
+        time.Restart();
+        AssertThat(Wmi.Reader.Links(@"root\cimv2", "Win32_Processor", CancellationToken.None).Contains("Win32_CacheMemory")).IsTrue();
+        AssertThat(time.Elapsed.TotalSeconds).IsLess(2);   // a namespace's associations are read once
+    }
 
     // Reading one of Windows Installer's classes may repair programs.
     [TestCase]
