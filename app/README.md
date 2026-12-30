@@ -1,10 +1,10 @@
 # CIM City, the rewrite
 
-The rewrite on Godot 4 with C# (`docs/intent/INTENT.md`, `docs/intent/engine-choice.md`). Read `docs/godot-notes.md` before changing the code. Today's app is in `desktop/`. For now it's one window with the device as a city, a building for every class (#83, #84), beside a list of every WMI namespace and its classes (#80, #82). It chooses 3D or 2D (#81). The user can go inside a house, the building of a class with one to four instances (#85). There are no other interiors, search or traffic yet, only the crews that change a building's size.
+The rewrite on Godot 4 with C# (`docs/intent/INTENT.md`, `docs/intent/engine-choice.md`). Read `docs/godot-notes.md` before changing the code. Today's app is in `desktop/`. For now it's one window with the device as a city, a building for every class (#83, #84), beside a list of every WMI namespace and its classes (#80, #82). It chooses 3D or 2D (#81). The user can go inside a house, the building of a class with one to four instances, and a block of flats, for 5 to 99 (#85). There are no other interiors, search or traffic yet, only the crews that change a building's size.
 
 | Path | What it is |
 |---|---|
-| `CimCity/` | The Godot project. `Main.cs` is the window, `Wmi.cs` reads WMI, `Region.cs` walks every namespace, `Unreadable.cs` says why something can't be read, `Drawing.cs` chooses 3D or 2D, `Settings.cs` keeps the user's choice, `CityMap.cs` lays the city out with `Streets.cs`, `Subjects.cs` and `Dice.cs`, `CityView.cs` draws it, `Scenery.cs` says which model stands where, `Art.cs` knows the models, `CityView.Inside.cs` flies into a house and opens it, `House.cs` says what stands in it, `Inside.cs` is the panel and the signs, `Story.cs` says what's in them, `Resident.cs` is one instance, `Census.cs` counts the instances, `Crews.cs` drives the crews that change a building's size, `Names.cs` gives each class its friendly name, `AppLog.cs` writes the log, `Caches.cs` removes the renderer caches that Godot leaves in `%APPDATA%\CimCity` (#109) |
+| `CimCity/` | The Godot project. `Main.cs` is the window, `Wmi.cs` reads WMI, `Region.cs` walks every namespace, `Unreadable.cs` says why something can't be read, `Drawing.cs` chooses 3D or 2D, `Settings.cs` keeps the user's choice, `CityMap.cs` lays the city out with `Streets.cs`, `Subjects.cs` and `Dice.cs`, `CityView.cs` draws it, `Scenery.cs` says which model stands where, `Art.cs` knows the models, `CityView.Inside.cs` flies into a building and opens it, `House.cs` and `Flats.cs` say what stands in it, `Inside.cs` is the panel and the signs, `Story.cs` says what's in them, `Resident.cs` is one instance, `Census.cs` counts the instances, `Crews.cs` drives the crews that change a building's size, `Names.cs` gives each class its friendly name, `AppLog.cs` writes the log, `Caches.cs` removes the renderer caches that Godot leaves in `%APPDATA%\CimCity` (#109) |
 | `CimCity/art/` | Kenney's models, the free set, and what's recorded about each in `models.json` (#103). `docs/kenney-models.md` is the same record with pictures |
 | `CimCity.Tests/` | The tests, run by GdUnit4Net |
 | `check-app.ps1` | Checks the exported app from outside |
@@ -15,7 +15,7 @@ What can't be read stays in the list and on the map, and hovering over it in eit
 - **Fenced off:** you don't have permission. As a standard user that's about a dozen namespaces. On the map there's a wooden fence round the plot, or round each group of plots of a namespace.
 - **Roadworks:** anything else, such as a timeout or a provider that failed. On the map there are concrete barriers, striped lights and cones instead of the fence.
 
-Double-click a class, or press Enter, to check whether it can be read, or to go inside when it's a house. Counting tries the classes by itself too (see below), but a class it couldn't count is only marked on the map, not in the list. It never reads a Windows Installer class such as `Win32_Product`, because that makes Windows check, and perhaps repair, every installed program.
+Double-click a class, or press Enter, to check whether it can be read, or to go inside when it's a house or a block of flats. Counting tries the classes by itself too (see below), but a class it couldn't count is only marked on the map, not in the list. It never reads a Windows Installer class such as `Win32_Product`, because that makes Windows check, and perhaps repair, every installed program.
 
 It writes `%LOCALAPPDATA%\CimCity\app.log`, which holds the last launch only, and, once you change something in Settings, `%APPDATA%\CimCity\settings.json`.
 
@@ -40,11 +40,11 @@ Once every namespace has been read, `CityMap.Lay` places all of it on a grid of 
 - **Moving around:** drag, or use the arrow keys. Zoom with the wheel or with + and -. Choosing a row in the list goes to that namespace or class.
 - **Pointing at a building** shows its class, namespace, district and number of instances.
 - **Names:** every class has a friendly name, with the raw one underneath: "Signed Drivers Depot" over `Win32_PnPSignedDriver`. `Names.cs` works it out from the raw name: it drops the prefix, splits the words, spells out common abbreviations, and adds a kind of building for the class's district.
-- **Size:** a class's number of instances gives its building one of eight sizes: 0, 1, 2 to 4, 5 to 19, 20 to 99, 100 to 499, 500 to 1,999, and 2,000 or more. Its name chooses between the models of that size.
+- **Size:** a class's number of instances gives its building one of eight sizes: 0, 1, 2 to 4, 5 to 19, 20 to 99, 100 to 499, 500 to 1,999, and 2,000 or more. Its name chooses between the models of that size. The licensed set's blocks of flats, for 5 to 99, have 17 sizes of their own, so that there's a flat for every instance.
 - **Counting** goes on in the background, the classes nearest the middle of the view first, and stops while the window is minimised. After each read it rests long enough to keep reading to 2% of the processor's time, so a device with 8,500 classes takes about 8 minutes on an 8-core PC. Then it goes round again for as long as the app is open, at the same pace, and every other class it counts is one near the middle of the view. No class is counted more often than every 30 seconds, and one that couldn't be read the first time isn't tried again, because Windows logs every failed read. It stops at 2,000 instances and gives up on a class after 5 seconds. Until a class is counted, its building has the smallest size.
 - **Never counted:** abstract classes, associations, Windows Installer's classes, and the slow ones that today's app also leaves out, such as `CIM_DataFile`, the event log and the performance counters. They keep the smallest size.
-- **Crews:** the first count sets a building's size at once. When a later count puts the class in another band, a truck drives over from the middle of its town, closes half the road for 8 seconds while the building changes, and drives back. At most six are out at a time, nearest the middle of the view first.
-- **A count that hovers on a band's edge** doesn't keep calling crews. A building shrinks only once its count is a tenth below the band's edge, and has one crew in ten minutes at most. The sign always shows the real count.
+- **Crews:** the first count sets a building's size at once. When a later count gives the class another size, a truck drives over from the middle of its town, closes half the road for 8 seconds while the building changes, and drives back. At most six are out at a time, nearest the middle of the view first.
+- **A count that hovers on the edge of a size** doesn't keep calling crews. A building shrinks only once its count is a tenth below that edge, and has one crew in ten minutes at most. The sign always shows the real count.
 - **A read that fails later on** closes the building off and leaves its size alone.
 - **Drawing:** the city is drawn into a picture of its own, only when something in it changes. In 3D each model is one `MultiMesh` in each block of 16 by 16 tiles. In 2D the same models are pictures from straight above, at half resolution on a software adapter.
 
@@ -59,6 +59,24 @@ Once every namespace has been read, `CityMap.Lay` places all of it on a grid of 
 - **When it's read:** once, on the way in. If the class then has none, more than four, or can't be read, the roof stays on and the panel says why.
 - **At once:** on a software adapter, in 2D, and where Windows is set to show no animations, there's no flight. In 2D the house and what's near it are drawn in 3D while the user is inside.
 - **No room models:** Kenney's set has none, so a build without the licensed models keeps the roof on and shows the panel alone.
+
+### Inside a block of flats
+
+A class with 5 to 99 instances. What isn't here is the same as in a house.
+
+- **The block** is ANIMPIC's New York corner block, cut into entrances and storeys, in beige or brick. It has one to four entrances and 3 to 13 storeys, with stairs at each entrance and a flat on both sides on every floor. The front lifts off, with the steps and trees before it. The roof stays.
+- **Flats:** one for each instance, from the ground up and from left to right. The ones left over are laundries on the lowest floors. They're dark, and the panel says that they aren't instances.
+- **Lit and furnished, or dark and bare:** for three classes that says which instances are in use, and the panel says what it means:
+
+  | Class | In use | How it's known |
+  |---|---|---|
+  | `Win32_NetworkAdapter` | Connected | `NetConnectionStatus` |
+  | `Win32_DiskPartition` | Has a drive letter. The others are workrooms | `Win32_LogicalDiskToPartition` |
+  | `Win32_LoadOrderGroup` | Has a driver or service in it | `Win32_LoadOrderGroupServiceMembers` |
+
+  In any other class, or when the association can't be read, every flat is furnished and lit, and the panel says that the furniture means nothing.
+- **Signs:** a block with one or two entrances has a sign on every flat. A bigger one has a sign beside each floor, such as "8 to 15", which are the numbers in the panel. Choosing a flat or a row there moves the view in to that flat, with signs on the ones round it. **Back to the building** or Escape shows the whole block again.
+- **Too many for the block:** when the class has grown since it was counted, the front stays on and the panel says so.
 
 ### The models
 
@@ -85,7 +103,7 @@ tar --passphrase (Get-Content ~/cim-city-art-password.txt) -xf CimCity.zip
 
 A thing that no ANIMPIC pack has is CIM City's own, scripted and modelled in Blender (#104). Kenney's models are never mixed with ANIMPIC's. They only stand in for them, and no release is built with them. So that both kinds of build work, a new model goes into both sets under the same name:
 
-- **ANIMPIC:** edit `models.json` in `cim-city-art` and run its `bake.mjs`. It also makes up to four simpler versions of each model, for far away. What's inside a building is in this set only: it's marked `room`, is in metres, and ends up in `rooms.json`. Every piece of the house was placed by hand in `house.json`, and nothing in the app arranges furniture. Push the result there, then put its commit in `ref` in `.github/workflows/app.yml`, because CI builds with exactly that one.
+- **ANIMPIC:** edit `models.json` in `cim-city-art` and run its `bake.mjs`. It also makes up to four simpler versions of each model, for far away. What's inside a building is in this set only: it's marked `room`, is in metres, and ends up in `rooms.json`. Every piece in the house and in the rooms of the flats was placed by hand, in `house.json` and `flats.json`, and nothing in the app arranges furniture. `Flats.cs` only puts the parts of a block together, and chooses which finished room goes in which flat. Push the result there, then put its commit in `ref` in `.github/workflows/app.yml`, because CI builds with exactly that one.
 - **Kenney:**
   1. Edit its entry in `CimCity/art/models.json`: the kit, the file, how wide it is on its plot, what it's used for and what it looks like.
   2. Run `node tools/art/bake-app.mjs` with `KENNEY_PACK` set to the path of Kenney Game Assets All-in-1 3.9.0. It copies the models, measures them, draws the 2D pictures and writes `docs/kenney-models.md`.

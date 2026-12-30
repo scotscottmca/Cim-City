@@ -6,16 +6,19 @@ using System.Text.Json;
 
 // One model of the art folder, from models.json, which tools/art/bake-app.mjs fills in. Room is for the inside of a building, in
 // metres, and those are in rooms.json. A house that opens has the number of its colour Scheme, and InView: the box, in metres, that has to be in view
-// when it's open. The rest of what's in that file is the record of each model (statement 68, docs/kenney-models.md).
-sealed record Model(string Name, string? Texture, double[] Size, double Low, double Scale, int Cell, int? Band, string? Joins, Dictionary<string, string>? Paint, bool Cut = false, double[]? Far = null, bool Room = false, int? Scheme = null, double[]? InView = null, Place[]? Places = null)
+// when it's open. A block of flats has its number of entrances and of storeys in Flats. SameAs is the
+// model whose file it shares, in other colours. The rest of what's in that file is the record of each model (statement 68, docs/kenney-models.md).
+sealed record Model(string Name, string? Texture, double[] Size, double Low, double Scale, int Cell, int? Band, string? Joins, Dictionary<string, string>? Paint, bool Cut = false, double[]? Far = null, bool Room = false, int? Scheme = null, double[]? InView = null, Place[]? Places = null, int[]? Flats = null, string? SameAs = null)
 {
     public float Height => (float)(Size[1] * Scale);
+    // How high its middle is. A block of flats has a lawn, which the pavement would hide if the block didn't stand on top of it.
+    public float Rise => (float)(-Low * Scale) + (Flats != null ? Art.Models[Art.Of("pavement")].Height : 0);
     // Whether a point this far from the middle of its plot, at any turn, is over the model.
     public bool Covers(double x, double y) => Math.Max(Math.Abs(x), Math.Abs(y)) <= Math.Max(Size[0], Size[2]) * Scale / 2;
 }
 
-// A resident's room: its floor (the least x, y and z, then the most), the spot its sign points at, and where up to ten boxes go: x, y, z, degrees and
-// which of the two kinds. In metres from the middle of the house, whose front is towards -z.
+// A resident's room: its floor, or all of it in a flat (the least x, y and z, then the most), the spot its sign points at, and where up to ten boxes go: x, y, z, degrees and
+// which of the two kinds. In metres from the middle of the building, whose front is towards -z.
 sealed record Place(double[] Room, double[] Sign, double[][] Boxes);
 
 // Which model stands for what. The files are inside the app itself.
@@ -38,20 +41,29 @@ static class Art
     // Only the licensed models have rooms: a build without them shows a class's residents in the panel alone.
     public static readonly bool HasRooms = Index.ContainsKey("rooms-1");
 
-    // The eight size bands (statement 13), by number of instances.
-    static readonly int[] From = [0, 1, 2, 5, 20, 100, 500, 2000];
+    // The sizes a building can have, each from a number of instances, and its models. They're the eight bands of statement 13, but where a band
+    // is blocks of flats, there's a size for each block, so that it has a flat for everyone.
+    static readonly (int From, int[] Models)[] Sizes = [.. new[] { 0, 1, 2, 5, 20, 100, 500, 2000 }.SelectMany((from, band) =>
+    {
+        var all = Enumerable.Range(0, Models.Count).Where(n => Models[n].Band == band).ToArray();
+        if (Models[all[0]].Flats == null) return [(from, all)];
+        var blocks = all.GroupBy(n => Flats.Holds(Models[n])).OrderBy(g => g.Key).ToList();
+        return blocks.Select((g, n) => (n == 0 ? from : blocks[n - 1].Key + 1, g.ToArray()));
+    })];
     public const int Top = 2000;   // counting further changes nothing
-    public static int Band(int instances) => Array.FindLastIndex(From, n => instances >= n);
+    public static int Size(int instances) => Array.FindLastIndex(Sizes, s => instances >= s.From);
 
-    // The band for a building that stands in one already. It shrinks only once the count is a tenth below its band's edge, so that a
+    // The size for a building that has one already. It shrinks only once the count is a tenth below its size's edge, so that a
     // count that hovers there leaves it alone.
-    public static int Band(int instances, int now) => Band(instances) is var band && band < now && instances >= From[now] * .9 ? now : band;
+    public static int Size(int instances, int now) => Size(instances) is var size && size < now && instances >= Sizes[now].From * .9 ? now : size;
+
+    // How many instances have a room each in a building of this size, or none where there's no way in yet (#85).
+    public static int Holds(int size) => Sizes[size].From switch { 0 or >= 100 => 0, < 5 => House.Most, _ => Sizes[size + 1].From - 1 };
 
     public static readonly float Tallest = Models.Where(m => m.Band != null).Max(m => m.Height);
 
-    // A band's models. A class keeps its own of them in every band: its name chooses.
-    static readonly int[][] Buildings = Enumerable.Range(0, From.Length).Select(b => Enumerable.Range(0, Models.Count).Where(n => Models[n].Band == b).ToArray()).ToArray();
-    public static int Building(string name, int band) => Buildings[band][Dice.Seed(1, name) % (ulong)Buildings[band].Length];
+    // A class keeps its own of a size's models in every size: its name chooses.
+    public static int Building(string name, int size) => Sizes[size].Models[Dice.Seed(1, name) % (ulong)Sizes[size].Models.Length];
 
     // The road piece that opens exactly these ways (bit 0 north, then east, south and west), and its quarter turns clockwise.
     static readonly (int model, int turn)[] Roads = Enumerable.Range(0, 16).Select(ways =>

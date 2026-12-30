@@ -1,14 +1,17 @@
 ---
-description: "Where CimCity stands as of December 29, 2026: what's shipped, what's open, and the recommended next steps."
+description: "Where CimCity stands as of December 30, 2026: what's shipped, what's open, and the recommended next steps."
 ---
 
 # Project status
 
-**December 29, 2026.** This repository started fresh on November 24 from the archive repository's main. The archive keeps the full history, the old issue numbers (#1 to #184) and the long status notes with every measurement.
+**December 30, 2026.** This repository started fresh on November 24 from the archive repository's main. The archive keeps the full history, the old issue numbers (#1 to #184) and the long status notes with every measurement.
 
 **The owner's rule for now:** no performance or device testing until feature work is done. Functional suites (smoke, live, zoom, a11y, story) still run on every PR.
 
 ## Shipped
+
+December 30:
+- **Go inside a block of flats in the rewrite** (#85, still open): a class with 5 to 99 instances is now a block with a flat for each of them, one to four entrances wide and 3 to 13 storeys high. The front lifts off to show them. For network adapters, disk partitions and load order groups, furnished flats with lit windows are in use, and dark ones aren't. Spare flats are laundries. The biggest blocks have a sign for each floor, and choosing a flat moves the view in to it. The block is ANIMPIC's own from their New York pack, and its rooms were furnished by hand.
 
 December 29:
 - **Go inside a house in the rewrite** (#85, still open): click the building of a class with one to four instances, or press Enter on its row. The view glides down to the house, the roof lifts off, and each instance has a furnished room with a sign. A panel beside it has totals, a row for each instance, all the properties of the chosen one and the buildings of linked classes. For disks, each cardboard box is a tenth of the disk that's in use. The house is ANIMPIC's own, with every piece placed by hand. With no graphics card there's no flight, and in 2D the house opens in 3D.
@@ -99,7 +102,7 @@ The machine this is developed on is a ConfigMgr site server with the client inst
 The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`, statement 42). Today's app gets fixes only. New features go into the rewrite, using the drift report as its checklist.
 
 1. **Decide on associations (#84):** the app doesn't count them, because reading one can take minutes, although statement 12 gives every building its size from its count. It's all that's left of the issue.
-2. **Then the rest of the first milestone, "Explore the city":** the rest of the interiors and the queries (#85): next the flats, then the shop or warehouse for bigger classes, then the skyscraper in the city centre, each with the same kind of panel. After those, search with the taxi tour (#86).
+2. **Then the rest of the first milestone, "Explore the city":** the rest of the interiors and the queries (#85): next the shop or warehouse for bigger classes, then the skyscraper in the city centre, each with the same kind of panel. After those, search with the taxi tour (#86).
 3. **Check the city without a GPU (#81):** over Remote Desktop on a server with none, and in a Session Host session.
 4. **Polish the city's new look (#96):** the smallest size, which most classes have, has only two houses, so streets repeat. From far away the crossings look busy, and trees, fences and roadworks are hard to see.
 5. **On today's app:** decide on the browser opening after a script navigation (#111). Fixes only.
@@ -114,7 +117,7 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 |---|---|---|---|---|
 | #81 | P1 | Explore the city | Rewrite: choose 3D or 2D from the graphics adapter | The choice and its setting are built. The city is drawn both ways. Left: check it over Remote Desktop with no GPU and in a Remote Desktop Session Host session. |
 | #84 | P2 | Explore the city | Rewrite: buildings, size and names | Built, but for associations, which are never counted and keep the smallest size. |
-| #85 | P2 | Explore the city | Rewrite: building interiors and read-only queries | The house is built, for 1 to 4 instances. Left: flats, the warehouse, the skyscraper and queries. |
+| #85 | P2 | Explore the city | Rewrite: building interiors and read-only queries | The house and the flats are built, for 1 to 99 instances. Left: the warehouse, the skyscraper and queries. |
 | #86 | P2 | Explore the city | Rewrite: search, go direct, and the taxi tour | Can start. |
 | #110 | P3 | Explore the city | Rewrite: Godot's controller support adds DirectInput registry keys | Find a switch, or a change to statement 54. |
 | #87 | P2 | v1 | Rewrite: transit layers | Can start. |

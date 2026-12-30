@@ -4,7 +4,8 @@ using System.Globalization;
 using System.Linq;
 
 // One resident in the panel and on its sign. Share is how full or how busy it is, or null when there's no such thing.
-sealed record Told(string Title, string Short = "", string Long = "", double? Share = null, string Sign = "");
+// Used is whether it's in use, or null where that can't be said.
+sealed record Told(string Title, string Short = "", string Long = "", double? Share = null, string Sign = "", bool? Used = null);
 
 // What the panel says about a class and its instances (#85). A few classes are known here, and any other says what it can. No Godot here.
 sealed class Story
@@ -14,14 +15,21 @@ sealed class Story
     public string Key { get; }   // what the inside of the building shows
     public IReadOnlyList<Told> Residents { get; }
 
-    public Story(string name, IReadOnlyList<Resident> residents)
+    // linked is what's in the class that Needs names, or null when it couldn't be read. spare is null in a house, and in a block of flats the
+    // number of flats that are nobody's.
+    public Story(string name, IReadOnlyList<Resident> residents, IReadOnlyList<Resident>? linked = null, int? spare = null)
     {
         var tiles = new List<(string, string)> { ($"{residents.Count:N0}", residents.Count == 1 ? "instance" : "instances") };
         var titles = residents.Select((r, n) => Title(r, n)).ToList();
-        if (Disk.Has(name))
+        if (spare != null && Block(name, residents, linked) is { } block)
+        {
+            (About, Key, Residents) = (block.about, block.key, block.told);
+            tiles.AddRange(block.tiles);
+        }
+        else if (Disk.Has(name))
         {
             About = Disk.About(name);
-            Key = (residents.Count == 1 ? "one disk, with the whole house to itself, and" : "a room for each disk, with") + " a cardboard box for each tenth of it that's in use.";
+            Key = spare != null ? "a flat for each disk. The furniture means nothing." : (residents.Count == 1 ? "one disk, with the whole house to itself, and" : "a room for each disk, with") + " a cardboard box for each tenth of it that's in use.";
             var disks = residents.Select(r => Disk.Of(name, r)!).ToList();
             if (disks.Any(d => d.Full != null)) tiles.AddRange([(Bytes(disks.Sum(d => (decimal)d.Size)), "in total"), (Bytes(disks.Sum(d => (decimal)d.Free)), "free")]);
             Residents = [.. disks.Select((d, n) => d.Tell(d.Label == "" ? titles[n] : $"{titles[n]}  {d.Label}"))];
@@ -29,7 +37,7 @@ sealed class Story
         else if (name.Equals("Win32_Processor", StringComparison.OrdinalIgnoreCase))
         {
             About = "The processor in this device.";
-            Key = residents.Count == 1 ? "one resident, with the whole house to itself." : "a room for each processor.";
+            Key = spare != null ? "a flat for each processor. The furniture means nothing." : residents.Count == 1 ? "one resident, with the whole house to itself." : "a room for each processor.";
             var cores = residents.Sum(r => r["NumberOfCores"] as uint? ?? 0);
             if (cores > 0) tiles.Add(($"{cores:N0}", cores == 1 ? "core" : "cores"));
             if (residents.Max(r => r["MaxClockSpeed"] as uint? ?? 0) is > 0 and var fastest) tiles.Add(($"{fastest / 1000.0:F1} GHz", "top speed"));
@@ -37,10 +45,81 @@ sealed class Story
         }
         else
         {
-            Key = (residents.Count == 1 ? "one resident, with the whole house to itself." : "a room for each instance.") + " The furniture means nothing.";
+            Key = (spare != null ? "a flat for each instance." : residents.Count == 1 ? "one resident, with the whole house to itself." : "a room for each instance.") + " The furniture means nothing.";
             Residents = [.. titles.Select(t => new Told(t))];
         }
+        if (spare > 0) Key += spare == 1 ? " The laundry is a spare flat, not an instance." : $" The laundries are {spare} spare flats, not instances.";
         Tiles = tiles;
+    }
+
+    // ---------- the classes whose flats show which are in use ----------
+
+    static bool Is(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
+
+    // The association that says which of a class's instances are in use.
+    public static string? Needs(string name) => name.ToLowerInvariant() switch
+    {
+        "win32_diskpartition" => "Win32_LogicalDiskToPartition",
+        "win32_loadordergroup" => "Win32_LoadOrderGroupServiceMembers",
+        _ => null
+    };
+
+    // The order in which they fill a block of flats, from the ground up.
+    public static IReadOnlyList<Resident> Sorted(string name, IReadOnlyList<Resident> residents) => name.ToLowerInvariant() switch
+    {
+        "win32_networkadapter" => [.. residents.OrderBy(r => !Connected(r))],
+        "win32_diskpartition" => [.. residents.OrderBy(r => r["DiskIndex"] as uint? ?? 0).ThenBy(r => r["Index"] as uint? ?? 0)],
+        "win32_loadordergroup" => [.. residents.OrderBy(r => r["GroupOrder"] as uint? ?? 0)],
+        _ => residents
+    };
+
+    static bool Connected(Resident adapter) => adapter["NetConnectionStatus"] is (ushort)2;
+
+    // What a reference names, such as C: in Win32_LogicalDisk (DeviceID = "C:").
+    static string Named(Resident link, string end) => Resident.Text(link[end]) is var t && t.IndexOf('"') is >= 0 and var from ? t[(from + 1)..Math.Max(from + 1, t.LastIndexOf('"'))] : "";
+
+    static (string about, string key, List<(string, string)> tiles, List<Told> told)? Block(string name, IReadOnlyList<Resident> residents, IReadOnlyList<Resident>? linked)
+    {
+        if (Is(name, "Win32_NetworkAdapter"))
+        {
+            var told = residents.Select((r, n) =>
+            {
+                var (on, card, connection) = (Connected(r), Title(r, n), Resident.Text(r["NetConnectionID"]).Trim());
+                var speed = on && r["Speed"] is ulong s and > 0 and < 1_000_000_000_000_000 ? s >= 1e9 ? $"{s / 1e9:0.##} Gb/s" : $"{s / 1e6:0.##} Mb/s" : "";
+                return new Told(connection == "" ? card : connection, on ? speed : "Not connected", connection == "" ? "" : card, Used: on);
+            }).ToList();
+            var connected = told.Count(t => t.Used == true);
+            return ("Network cards, and the drivers Windows adds that act like one.", "furnished flats with lit windows are connected. Empty, dark ones aren't.",
+                [($"{connected:N0}", "connected"), ($"{told.Count - connected:N0}", "not connected")], told);
+        }
+        if (Is(name, "Win32_DiskPartition"))
+        {
+            var letters = linked?.ToLookup(l => Named(l, "Antecedent"), l => Named(l, "Dependent"), StringComparer.OrdinalIgnoreCase);
+            var told = residents.Select(r =>
+            {
+                var letter = letters == null ? "" : string.Join(", ", letters[Resident.Text(r["DeviceID"])].Order());
+                var (type, disk, size) = (Resident.Text(r["Type"]).Split(": ")[^1], $"Disk {Resident.Text(r["DiskIndex"])}", Bytes(r["Size"] as ulong? ?? 0));
+                if (type is "Unknown" or "") type = "Unknown type";
+                return new Told(letter != "" ? letter : type, size, letter != "" ? $"{disk}, {type}" : disk, Sign: $"{disk}, {size}", Used: letters == null ? null : letter != "");
+            }).ToList();
+            var disks = residents.Select(r => Resident.Text(r["DiskIndex"])).Distinct().Count();
+            var tiles = new List<(string, string)> { ($"{disks:N0}", disks == 1 ? "physical disk" : "physical disks") };
+            if (letters != null) tiles.Add(($"{told.Count(t => t.Used == true):N0}", "with a drive letter"));
+            return ("The sections that each physical disk is split into.", letters == null ? "a flat for each partition. The furniture means nothing." : "furnished flats with lit windows have a drive letter. Workrooms have none.", tiles, told);
+        }
+        if (Is(name, "Win32_LoadOrderGroup"))
+        {
+            const string about = "The groups that Windows starts its drivers and services in, one after another.", order = "the groups in loading order, from the ground up.";
+            if (linked == null) return (about, order + " The furniture means nothing.", [], [.. residents.Select((r, n) => new Told(Title(r, n)))]);
+            // Windows spells some names with other capitals here than in the group itself.
+            var members = linked.ToLookup(l => Named(l, "GroupComponent"), StringComparer.OrdinalIgnoreCase);
+            var counts = residents.Select(r => members[Resident.Text(r["Name"])].Count()).ToList();
+            var told = residents.Select((r, n) => (r, n)).Select(x => (x.r, x.n, says: counts[x.n] switch { 0 => "No members", 1 => "1 member", var c => $"{c:N0} members" }))
+                .Select(x => new Told(Title(x.r, x.n), x.says, "", counts[x.n] / (double)Math.Max(1, counts.Max()), x.says, counts[x.n] > 0)).ToList();
+            var some = counts.Count(c => c > 0);
+            return (about, order + " Furnished flats with lit windows have a driver or service in the group. Empty, dark ones have none.", [($"{some:N0}", "with members"), ($"{counts.Count - some:N0}", "with none")], told);
+        }
+        return null;
     }
 
     static readonly string[] Names = ["DisplayName", "FriendlyName", "Name", "Caption", "DeviceID", "InstanceID"];
