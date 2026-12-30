@@ -8,8 +8,8 @@ using System.Threading;
 // By class count, and never by name (statement 8).
 enum Kind { Village, Town, City }
 
-// A class's building: its plot, and the road tile it faces.
-sealed record Building(string Class, Cell At, Cell Front);
+// A class's building: its plot, and the road tile it faces. The computer's own is a tower.
+sealed record Building(string Class, Cell At, Cell Front, bool Tower = false);
 
 // Its spare plots are parks, until a class that's new takes one.
 sealed record District(string Name, IReadOnlyList<Building> Buildings, IReadOnlyList<Cell> Parks);
@@ -22,6 +22,9 @@ sealed class CityMap
 {
     public required IReadOnlyList<Settlement> Settlements { get; init; }
     public required IReadOnlySet<Cell> Roads { get; init; }
+
+    // The class that stands for the computer itself. In a city it has a tower, in the centre and in no subject's district (statement 12).
+    public const string Computer = "Win32_ComputerSystem", Centre = "City Centre";
 
     public static Kind KindOf(int classes) => classes >= 500 ? Kind.City : classes >= 50 ? Kind.Town : Kind.Village;
 
@@ -57,7 +60,7 @@ sealed class CityMap
         {
             Roads = roads,
             Settlements = plans.Select((p, n) => new Settlement(p.Town, KindOf(p.Town.Classes.Count), at[n], p.Districts.Select(d => new District(d.Name,
-                d.Buildings.Select(b => new Building(b.Class, b.At + at[n], b.Front + at[n])).ToList(), d.Parks.Select(c => c + at[n]).ToList())).ToList())).ToList()
+                d.Buildings.Select(b => b with { At = b.At + at[n], Front = b.Front + at[n] }).ToList(), d.Parks.Select(c => c + at[n]).ToList())).ToList())).ToList()
         };
     }
 
@@ -73,19 +76,28 @@ sealed class CityMap
     {
         var seed = Dice.Seed(device, town.Path);
         var dice = new Dice(seed);
-        var subjects = Subjects.Districts(town.Classes).Select(d => (name: d.Key, classes: d.Value, room: Room(d.Value.Count))).ToList();
-        var room = subjects.Sum(d => d.room);
+        var computer = KindOf(town.Classes.Count) != Kind.City ? null : town.Classes.FirstOrDefault(c => c.Equals(Computer, StringComparison.OrdinalIgnoreCase));
+        var subjects = Subjects.Districts(town.Classes.Where(c => c != computer)).Select(d => (name: d.Key, classes: d.Value, room: Room(d.Value.Count))).ToList();
+        var room = subjects.Sum(d => d.room) + (computer != null ? 1 : 0);
         var streets = new Streets(dice, room + 4);   // the four gates take a plot each
         var gates = streets.OpenGates();
         var plots = streets.Plots.OrderBy(streets.Out).ThenBy(c => c).Take(room).ToList();
 
+        var used = plots.ToHashSet();
         var districts = new List<District>();
+        if (computer != null)
+        {
+            // The first with a street to its south, where the viewer is: that's where its front and its gardens are.
+            var way = Cell.Ways[2];
+            var at = plots.First(c => streets.Roads.Contains(c + way));
+            plots.Remove(at);
+            districts.Add(new District(Centre, [new Building(computer, at, at + way, true)], []));
+        }
         foreach (var (name, own) in Divide(plots, subjects.OrderBy(d => Dice.Seed(seed, d.name)).Select(d => (d.name, d.room)).ToList(), dice))
             districts.Add(Settle(name, subjects.First(d => d.name == name).classes, own, streets.Roads));
         districts.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
 
         // Streets that lead to nothing go.
-        var used = plots.ToHashSet();
         var ends = new Stack<Cell>(streets.Roads.Order());
         while (ends.TryPop(out var c))
         {

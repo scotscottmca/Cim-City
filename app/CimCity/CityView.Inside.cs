@@ -13,6 +13,7 @@ public partial class CityView
     static readonly Vector3 From = new(-7.6f, 17.5f, -10.9f); // where the viewer is from an open house, whose front is towards -z
     static readonly Vector3 Facing = new(-8, 8.5f, -31);      // and from a block of flats
     static readonly Vector3 Above = new(6.6f, 12.6f, -10.6f); // and from a shop
+    static readonly Vector3 Toward = new(46, 50, -84);        // and from the computer's tower, which has no inside: the camera only flies to it
     static readonly Vector3 Away = new(0, 8.5f, -2.5f);       // in metres: where the front of a block goes
     const float Nearer = .7f;                                 // in seconds: how long the view takes to move in to one flat
 
@@ -44,7 +45,7 @@ public partial class CityView
     internal Model Home => _model;   // the model of the house the user is in
     internal bool Indoors => _home != null;
     internal bool Furnished => _house != null;
-    internal bool Open => Indoors && _time > 0 && _time == _goal && _closer == (_box == null ? 0 : 1) && (_house != null || !Art.HasRooms);
+    internal bool Open => Indoors && _time > 0 && _time == _goal && _closer == (_box == null ? 0 : 1) && (_house != null || !Art.HasRooms || _model.Narrow != null);
     internal float Openness => _house == null ? 0 : Ease((_time - 2.1f) / (Opened - 2.1f));
     internal float Distance { get; private set; }   // of the camera
     internal bool CloseUp => _box != null;           // the view has moved in to one flat or some shelves, or is on its way there
@@ -65,7 +66,7 @@ public partial class CityView
         if (!_threeD) { _port.Disable3D = false; _camera!.MakeCurrent(); foreach (var l in _layers) l.Hide(); }
 
         _place = new Transform3D(Basis.FromScale(Vector3.One * (float)_model.Scale) * new Basis(Vector3.Up, -piece.Turn * MathF.PI / 2), new Vector3(piece.X, _model.Rise, piece.Y));
-        var way = _place.Basis * (_model.Flats != null ? Facing : _model.Trade != null ? Above : From);
+        var way = _place.Basis * (_model.Flats != null ? Facing : _model.Trade != null ? Above : _model.Narrow != null ? Toward : From);
         _inside = new View(Vector3.Zero, 1, MathF.Atan2(way.X, way.Z), MathF.Atan2(way.Y, new Vector2(way.X, way.Z).Length()));
         FitHouse();
 
@@ -84,7 +85,8 @@ public partial class CityView
         }
         else
         {
-            var all = _blocks.Values.SelectMany(k => k.Roads.Concat(Paved(k)).Concat(Upright(k))).Where(p => Math.Abs(p.X - piece.X) < 5 && Math.Abs(p.Y - piece.Y) < 5 && !_away.Contains(p));
+            var reach = _model.Narrow != null ? 12 : 5;   // the tower is seen from further away
+            var all = _blocks.Values.SelectMany(k => k.Roads.Concat(Paved(k)).Concat(Upright(k))).Where(p => Math.Abs(p.X - piece.X) < reach && Math.Abs(p.Y - piece.Y) < reach && !_away.Contains(p));
             foreach (var g in all.GroupBy(p => p.Model)) _visit.Add(Draw3D(g.Key, [.. g], 1));
             _visit.Add(Draw3D(_grass.Model, [_grass], Math.Max(_all.Size.X, _all.Size.Y) + _widest * 4));
         }

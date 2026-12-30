@@ -172,6 +172,41 @@ public class CityMapTest
         AssertThat(Buildings(map).Count(b => !before.Contains((b.Class, b.At)))).IsBetween(1, 30);
     }
 
+    // Statement 12: the computer has a tower in the centre of its city, on a plot of its own, and faces the street to the south, where the viewer is.
+    [TestCase]
+    public void TheComputersTowerStandsInTheCentreOfItsCity()
+    {
+        var towns = Device().Select(t => t.Path == @"root\cimv2" ? t with { Classes = [.. t.Classes, "Win32_ComputerSystem"] } : t).ToList();
+        for (var device = 0; device < 12; device++)
+        {
+            var map = CityMap.Lay(towns, Dice.Device($"device {device}"));
+            var tower = Buildings(map).Single(b => b.Tower);
+            AssertThat(tower.Class).IsEqual("Win32_ComputerSystem");
+            AssertThat(Buildings(map).Count(b => b.Class == tower.Class)).IsEqual(1);
+            var city = map.Settlements.Single(s => s.Town.Path == @"root\cimv2");
+            var own = city.Districts.Single(d => d.Buildings.Contains(tower));
+            AssertThat(own.Name == "City Centre" && own.Buildings.Count == 1 && own.Parks.Count == 0).IsTrue();
+            AssertThat(tower.Front == tower.At + new Cell(0, 1) && map.Roads.Contains(tower.Front)).IsTrue();
+            int Far(Cell c) => Math.Abs(c.X - city.Centre.X) + Math.Abs(c.Y - city.Centre.Y);
+            var plots = Plots(city).ToList();
+            AssertThat(plots.Distinct().Count()).IsEqual(plots.Count);
+            AssertThat(plots.Count(c => Far(c) < Far(tower.At)) * 10).IsLess(plots.Count);
+        }
+    }
+
+    // In a town or a village it's a building like any other, and a city without that class has no tower.
+    [TestCase]
+    public void NoTowerStandsOutsideACity()
+    {
+        foreach (var (classes, towers) in new[] { (498, 0), (499, 1) })
+        {
+            var map = CityMap.Lay([Town(@"root\cimv2", classes) is var t ? t with { Classes = [.. t.Classes, "Win32_ComputerSystem"] } : t], 1);
+            AssertThat(Buildings(map).Count(b => b.Tower)).IsEqual(towers);
+            AssertThat(Buildings(map).Count(b => b.Class == "Win32_ComputerSystem")).IsEqual(1);
+        }
+        AssertThat(Buildings(Big.Value).Count(b => b.Tower)).IsEqual(0);
+    }
+
     // Statement 17: it can't be entered, but it's there, with ground to fence off and a road to it.
     [TestCase]
     public void ANamespaceThatCannotBeReadHasGroundAndARoad()

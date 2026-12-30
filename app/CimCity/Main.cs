@@ -196,7 +196,7 @@ public partial class Main : Control
     {
         var sign = GetNode<Control>("%Sign");
         sign.Visible = b != null || closed != null;
-        if (b != null) sign.GetNode<Label>("Text").Text = $"{Named(b.Class)}\n{_homes[b].place.Town.Path}, {_homes[b].district.Name}\n{Residents(b)}{(CanGoIn(b) ? "\nClick to go inside" : "")}";
+        if (b != null) sign.GetNode<Label>("Text").Text = $"{Named(b.Class)}\n{_homes[b].place.Town.Path}, {_homes[b].district.Name}\n{Residents(b)}{(!CanGoIn(b) ? "" : b == _city.Landmark ? "\nClick to see its properties" : "\nClick to go inside")}";
         else if (closed?.Town.Problem is { } p) sign.GetNode<Label>("Text").Text = $"{closed.Town.Path}\n{Whole(p)}";
     }
 
@@ -213,10 +213,11 @@ public partial class Main : Control
     async void GoIn(Building b)
     {
         if (!CanGoIn(b)) return;
+        var tower = b == _city.Landmark;   // it has no inside: the view goes to it, and the panel tells about it
         var (visit, ns, most) = (++_visits, _homes[b].place.Town.Path, Art.Holds(_city.SizeOf(b)));
         GetNode<Control>("%Sign").Hide();
         _region.Hide();
-        _inside.Enter(Names.Friendly(b.Class), b.Class, ns);
+        _inside.Enter(tower ? "The computer" : Names.Friendly(b.Class), b.Class, ns);
         try
         {
             _city.GoIn(b);
@@ -250,10 +251,10 @@ public partial class Main : Control
             }
             var flats = Art.HasRooms && _city.Home.Flats != null;
             if (most > House.Most) residents = Story.Sorted(b.Class, residents);
-            var story = new Story(b.Class, residents, linked, most <= House.Most ? null : flats ? Flats.Holds(_city.Home) - residents.Count : 0);
-            Interior? home = !Art.HasRooms ? null : flats ? new Flats(_city.Home, b.Class, [.. story.Residents.Select(r => r.Used)]) : new House(_city.Home, b.Class, residents);
+            var story = new Story(b.Class, residents, linked, most <= House.Most ? null : flats ? Flats.Holds(_city.Home) - residents.Count : 0, tower);
+            Interior? home = !Art.HasRooms || tower ? null : flats ? new Flats(_city.Home, b.Class, [.. story.Residents.Select(r => r.Used)]) : new House(_city.Home, b.Class, residents);
             if (home != null) _city.Furnish(home);
-            _inside.Furnish(story, residents, home);
+            _inside.Furnish(story, residents, home, tower);
 
             await Link(b, ns, visit);
         }
