@@ -43,6 +43,13 @@ public class FlatsTest
         }
     }
 
+    // Its lawn is lower than the pavement is thick.
+    [TestCase]
+    public void ABlockStandsOnThePavement()
+    {
+        foreach (var on in Art.Models.Where(m => m.Flats != null)) AssertThat(on.Rise + on.Low * on.Scale).IsGreaterEqual(Art.Models[Art.Of("pavement")].Height - 1e-6);
+    }
+
     [TestCase]
     public void EveryInstanceHasAFlatOfItsOwn()
     {

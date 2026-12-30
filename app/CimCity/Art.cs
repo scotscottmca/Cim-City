@@ -11,6 +11,8 @@ using System.Text.Json;
 sealed record Model(string Name, string? Texture, double[] Size, double Low, double Scale, int Cell, int? Band, string? Joins, Dictionary<string, string>? Paint, bool Cut = false, double[]? Far = null, bool Room = false, int? Scheme = null, double[]? InView = null, Place[]? Places = null, int[]? Flats = null, string? File = null)
 {
     public float Height => (float)(Size[1] * Scale);
+    // How high its middle is. A block of flats has a lawn, which the pavement would hide if the block didn't stand on top of it.
+    public float Rise => (float)(-Low * Scale) + (Flats != null ? Art.Models[Art.Of("pavement")].Height : 0);
     // Whether a point this far from the middle of its plot, at any turn, is over the model.
     public bool Covers(double x, double y) => Math.Max(Math.Abs(x), Math.Abs(y)) <= Math.Max(Size[0], Size[2]) * Scale / 2;
 }

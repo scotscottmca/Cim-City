@@ -168,7 +168,7 @@ public partial class Inside : PanelContainer
         if (told.Short != "")
         {
             var says = Line(told.Short, 14);
-            (says.CustomMinimumSize, says.HorizontalAlignment) = (new Vector2(76, 0), HorizontalAlignment.Right);
+            (says.CustomMinimumSize, says.HorizontalAlignment) = (new Vector2(bars && number != null ? 88 : 76, 0), HorizontalAlignment.Right);
             says.TextOverrunBehavior = TextServer.OverrunBehavior.NoTrimming;
             top.AddChild(says);
         }

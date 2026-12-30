@@ -212,7 +212,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs
         var size = (float)m.Scale;
         var basis = new Basis(Vector3.Up, -p.Turn * MathF.PI / 2).Scaled(new Vector3(size * stretch, size, size * stretch));
         // The grass a little lower, so that it never shows through a road.
-        many.SetInstanceTransform(n, new Transform3D(basis, new Vector3(p.X, stretch > 1 ? -.03f : -(float)m.Low * size, p.Y)));
+        many.SetInstanceTransform(n, new Transform3D(basis, new Vector3(p.X, stretch > 1 ? -.03f : m.Rise, p.Y)));
     }
 
     Node Draw2D(List<Piece> pieces, int layer, bool shadow, float stretch)

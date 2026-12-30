@@ -61,7 +61,7 @@ public partial class CityView
         if (_camera == null) SetUp3D();
         if (!_threeD) { _port.Disable3D = false; _camera!.MakeCurrent(); foreach (var l in _layers) l.Hide(); }
 
-        _place = new Transform3D(Basis.FromScale(Vector3.One * (float)_model.Scale) * new Basis(Vector3.Up, -piece.Turn * MathF.PI / 2), new Vector3(piece.X, -(float)(_model.Low * _model.Scale), piece.Y));
+        _place = new Transform3D(Basis.FromScale(Vector3.One * (float)_model.Scale) * new Basis(Vector3.Up, -piece.Turn * MathF.PI / 2), new Vector3(piece.X, _model.Rise, piece.Y));
         var way = _place.Basis * (_model.Flats != null ? Facing : From);
         _inside = new View(Vector3.Zero, 1, MathF.Atan2(way.X, way.Z), MathF.Atan2(way.Y, new Vector2(way.X, way.Z).Length()));
         FitHouse();
