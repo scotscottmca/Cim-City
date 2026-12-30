@@ -548,23 +548,24 @@ public class SceneTest
         var (_, city, _, at) = await OpenAtTheDisks(WithDisks(residents == 3 ? 4 : residents, () => Disks[..residents]));
         Click(city, at);
         var inside = await WaitInside(residents);
+        AssertThat(inside.GetNode<Control>("%Ask").IsVisibleInTree()).IsEqual(residents > 1);   // there's nothing to filter in one
         AssertThat(Tiles(inside)).StartsWith(residents == 1 ? "1 instance|" : $"{residents} instances|");
         SignsPointAtTheirRooms(inside, city);
         ShotOfAll($"house-of-{residents}");
     }
 
-    // Dragging the map with the pointer on a house isn't a click, and a class with no instances has no way in yet.
+    // Dragging the map with the pointer on a house isn't a click, and a class that's never counted has no way in.
     [TestCase]
     public async Task OnlyAClickOnAHouseGoesIn()
     {
-        var (main, city, _, at) = await OpenAtTheDisks(WithDisks(4) with { Count = (_, name, _, _) => name == "Fine" ? 0 : 4 });
+        var (main, city, _, at) = await OpenAtTheDisks(WithDisks(4) with { Count = (_, name, _, _) => name == "Fine" ? null : 4 });
         Click(city, at, new Vector2(40, 0));
         AssertThat(Indoors.IsVisibleInTree()).IsFalse();
         var fine = Homes(main).First(b => b.Class == "Fine");
         city.Look(new Vector2(fine.At.X, fine.At.Y), 12);
         at = city.On(new Vector2(fine.At.X, fine.At.Y), .1f);
         city._GuiInput(new InputEventMouseMotion { Position = at });
-        AssertThat(_runner!.Scene().GetNode<Control>("%Sign").GetNode<Label>("Text").Text).EndsWith("0 instances");
+        AssertThat(_runner!.Scene().GetNode<Control>("%Sign").GetNode<Label>("Text").Text).Contains("Never counted").NotContains("Click");
         Click(city, at);
         AssertThat(Indoors.IsVisibleInTree() || city.Indoors).IsFalse();
     }
@@ -663,6 +664,168 @@ public class SceneTest
         inside.Rows[0].EmitSignal(BaseButton.SignalName.Pressed);
         await _runner!.AwaitMillis(300);
         ShotOfAll($"device-{name}");
+    }
+
+    // ---------- filters in a house and in a block of flats (#85) ----------
+
+    // How light the picture is in the middle of everyone's room.
+    static List<float> Light(CityView city, int residents)
+    {
+        using var img = city.Texture.GetImage();
+        var scale = new Vector2(img.GetWidth(), img.GetHeight()) / city.Size;
+        return [.. Enumerable.Range(0, residents).Select(n => city.RoomOf(n) * scale).Select(at =>
+            (from x in Enumerable.Range(-6, 13) from y in Enumerable.Range(-6, 13) select img.GetPixel((int)at.X + x, (int)at.Y + y).Luminance).Average())];
+    }
+
+    // What matches stays as it was, and everything else is dark.
+    static void OnlyTheseAreLit(CityView city, List<float> before, Func<int, bool> match)
+    {
+        var after = Light(city, before.Count);
+        for (var n = 0; n < before.Count; n++)
+        {
+            AssertThat(city.IsDark(n)).IsEqual(!match(n));
+            if (match(n)) AssertThat(MathF.Abs(after[n] - before[n])).IsLess(.02f);
+            else AssertThat(after[n]).IsLess(before[n] * .6f);
+        }
+    }
+
+    static string Shown(Inside inside) => string.Join(" ", Enumerable.Range(0, inside.Rows.Count).Where(n => inside.Rows[n].Visible));
+
+    [TestCase("TwoD")]
+    [TestCase("ThreeD")]
+    public async Task AQuestionInAHouseKeepsWhatMatchesLit(string choice)
+    {
+        Main.Settings.Save(Enum.Parse<Choice>(choice));
+        var (_, city, _, at) = await OpenAtTheDisks(WithDisks(4));
+        Click(city, at);
+        var inside = await WaitInside(4);
+        var (tiles, key) = (Tiles(inside), inside.GetNode<Label>("%Key").Text);
+        var before = Art.HasRooms ? Light(city, 4) : [];
+        AssertThat(inside.GetNode<Control>("%By").IsVisibleInTree()).IsFalse();   // nothing is on shelves here
+        inside.Rows[3].EmitSignal(BaseButton.SignalName.Pressed);
+        inside.GetNode<Button>("%ShowOnly").EmitSignal(BaseButton.SignalName.Pressed);
+        AssertThat(inside.GetNode<Control>("%Filter").IsVisibleInTree()).IsTrue();
+        Ask(inside, "DriveType", "is", "3");
+        await _runner!.AwaitMillis(400);
+        ShotOfAll($"house-question-{choice}");
+        AssertThat(Tiles(inside)).IsEqual("3 match|4 instances|75% of the building");
+        AssertThat(Shown(inside)).IsEqual("0 1 2");
+        AssertThat(inside.GetNode<Button>("%ShowOnly").Text).IsEqual("1 filter");
+        AssertThat(inside.GetNode<Tree>("%Properties").IsVisibleInTree() || inside.Rows[3].ButtonPressed).IsFalse();   // the one that was chosen is dark now
+        if (Art.HasRooms)
+        {
+            OnlyTheseAreLit(city, before, n => n < 3);
+            AssertThat(string.Join(" ", inside.Signs.Select(s => s.Visible))).IsEqual("True True True False");
+            Click(city, city.RoomOf(3));
+            AssertThat(inside.GetNode<Tree>("%Properties").IsVisibleInTree()).IsFalse();
+            Click(city, city.RoomOf(1));
+            AssertThat(inside.GetNode<Tree>("%Properties").GetRoot().GetChild(0).GetText(1)).IsEqual("D:");
+        }
+        // Both have to hold, and a chip takes its own away.
+        Ask(inside, "Size", "more than", "1500");
+        AssertThat(Shown(inside)).IsEqual("2");
+        Ask(inside, "Name", "contains", "nothing like it");
+        AssertThat(Tiles(inside)).StartsWith("0 match|");
+        AssertThat(inside.GetNode<Label>("%RowsTitle").Text).IsEqual("Nothing matches");
+        foreach (var _ in Enumerable.Range(0, 3)) inside.GetNode("%Chips").GetChildren().OfType<Button>().First().EmitSignal(BaseButton.SignalName.Pressed);
+        await _runner.AwaitMillis(400);
+        AssertThat(Tiles(inside)).IsEqual(tiles);
+        AssertThat(inside.GetNode<Label>("%Key").Text).IsEqual(key);
+        AssertThat(Shown(inside)).IsEqual("0 1 2 3");
+        if (Art.HasRooms) OnlyTheseAreLit(city, before, _ => true);
+        // Nothing of the question is left for the next visit.
+        Ask(inside, "DriveType", "is", "4");
+        inside.GetNode<Button>("%Back").EmitSignal(BaseButton.SignalName.Pressed);
+        await WaitOutside();
+        Click(city, at);
+        await WaitInside(4);
+        AssertThat(Tiles(inside)).IsEqual(tiles);
+        AssertThat(Shown(inside)).IsEqual("0 1 2 3");
+    }
+
+    [TestCase("TwoD")]
+    [TestCase("ThreeD")]
+    public async Task AQuestionInABlockKeepsWhatMatchesLit(string choice)
+    {
+        Main.Settings.Save(Enum.Parse<Choice>(choice));
+        var (_, city, _, at) = await OpenAtTheDisks(WithOne(Groups, LoadOrder, () => Members), Groups);
+        Click(city, at);
+        var inside = await WaitInside(79);
+        var before = Art.HasRooms ? Light(city, 79) : [];
+        bool Match(int n) => LoadOrder[n]["Name"] is string s && s.Contains('7');
+        if (Art.HasRooms) { Click(city, city.RoomOf(43)); await Settled(); }
+        inside.GetNode<Button>("%ShowOnly").EmitSignal(BaseButton.SignalName.Pressed);
+        Ask(inside, "Name", "contains", "7");
+        await Settled();
+        ShotOfAll($"block-question-{choice}");
+        AssertThat(Tiles(inside)).IsEqual("17 match|79 instances|21% of the building");
+        AssertThat(Shown(inside)).IsEqual(string.Join(" ", Enumerable.Range(0, 79).Where(Match)));
+        if (!Art.HasRooms) return;
+        AssertThat(city.CloseUp).IsFalse();   // out of the flat it was in, to see them all
+        for (var n = 0; n < 79; n++) AssertThat(city.IsDark(n)).IsEqual(!Match(n));
+        // The rooms are small from here, so this is about most of them.
+        var after = Light(city, 79);
+        AssertThat(Enumerable.Range(0, 79).Count(n => Match(n) ? MathF.Abs(after[n] - before[n]) < .03f : after[n] < before[n] * .7f)).IsGreater(74);
+        // Close to one that matches, only those that match have a sign.
+        Click(city, city.RoomOf(Enumerable.Range(0, 79).First(n => !Match(n))));
+        AssertThat(city.CloseUp).IsFalse();
+        Click(city, city.RoomOf(72));
+        await Settled();
+        ShotOfAll($"block-question-one-{choice}");
+        AssertThat(city.CloseUp && inside.Signs[72].Visible).IsTrue();
+        for (var n = 0; n < 79; n++) if (inside.Signs[n].Visible) AssertThat(Match(n)).IsTrue();
+    }
+
+    // ---------- a class with no instances (#85) ----------
+
+    // Nobody lives there, so nothing opens. The view goes to the house, and the panel tells what an instance would say about itself.
+    [TestCase("TwoD")]
+    [TestCase("ThreeD")]
+    public async Task AnEmptyClassSaysWhatAnInstanceWouldTell(string choice)
+    {
+        Main.Settings.Save(Enum.Parse<Choice>(choice));
+        _fine = 0;
+        var fail = false;
+        var (main, city, home, at) = await OpenAtTheDisks(WithDisks(4) with
+        {
+            Shape = (_, _, _) => fail ? throw new InvalidOperationException("the provider said no") : [("Name", "Text"), ("Size", "Number"), ("Tags", "List of text")],
+            Links = (_, _, _) => ["Win32_LogicalDisk"]
+        }, "Fine");
+        city._GuiInput(new InputEventMouseMotion { Position = at });
+        AssertThat(_runner!.Scene().GetNode<Control>("%Sign").GetNode<Label>("Text").Text).EndsWith("0 instances\nClick to see its properties");
+        var far = city.Wide;
+        Click(city, at);
+        for (var i = 0; i < 200 && (!city.Open || Indoors.GetNode("%Links").GetChildCount() == 0); i++) await _runner.AwaitMillis(100);
+        await _runner.AwaitMillis(500);
+        ShotOfAll($"empty-{choice}");
+        AssertThat(city.Open && !city.Furnished).IsTrue();
+        AssertThat(Indoors.GetNode<Label>("%Class").Text).IsEqual(Names.Friendly("Fine"));
+        AssertThat(Tiles(Indoors)).IsEqual("0 instances|3 properties");
+        AssertThat(Indoors.GetNode<Label>("%Key").Text).IsEqual("In the building: nobody. The class has no instances on this device now.");
+        var properties = Indoors.GetNode<Tree>("%Properties");
+        AssertThat(properties.IsVisibleInTree()).IsTrue();
+        AssertThat(properties.GetColumnTitle(1)).IsEqual("Kind of value");
+        AssertThat(string.Join("|", properties.GetRoot().GetChildren().Select(r => $"{r.GetText(0)}={r.GetText(1)}"))).IsEqual("Name=Text|Size=Number|Tags=List of text");
+        AssertThat(Indoors.Rows.Count + Indoors.Signs.Count).IsEqual(0);
+        AssertThat(Indoors.GetNode<Control>("%Ask").IsVisibleInTree()).IsFalse();
+        Indoors.GetNode<Button>("%Back").EmitSignal(BaseButton.SignalName.Pressed);
+        await WaitOutside();
+        AssertThat(city.At(at) == home && city.Wide == far).IsTrue();
+
+        fail = true;
+        Click(city, at);
+        for (var i = 0; i < 100 && Indoors.GetNode<Label>("%Says").Text.StartsWith("Reading"); i++) await _runner.AwaitMillis(50);
+        AssertThat(Indoors.GetNode<Label>("%Says").Text).IsEqual("Roadworks. Couldn't read: an error\nthe provider said no");
+        Indoors.GetNode<Button>("%Back").EmitSignal(BaseButton.SignalName.Pressed);
+        await WaitOutside();
+
+        // The next house has its own columns again.
+        var disks = Homes(main).First(b => b.Class == "Win32_LogicalDisk");
+        city.Look(new Vector2(disks.At.X, disks.At.Y), 12);
+        Click(city, city.On(new Vector2(disks.At.X, disks.At.Y), .1f));
+        await WaitInside(4);
+        Indoors.Rows[0].EmitSignal(BaseButton.SignalName.Pressed);
+        AssertThat(properties.GetColumnTitle(1)).IsEqual("Value");
     }
 
     // ---------- the computer's tower (#85) ----------
@@ -1152,7 +1315,7 @@ public class SceneTest
     [TestCase]
     public async Task OpeningAClassSaysWhetherItCanBeRead()
     {
-        Main.Reader = Fake with { Count = (_, _, _, _) => 0 };   // one with instances would open its building
+        Main.Reader = Fake with { Count = (_, _, _, _) => null };   // one that's counted would show its building
         var (_, towns) = await Open(10);
         var good = towns.Single(t => t.GetText(0) == @"root\good");
         good.Collapsed = false;

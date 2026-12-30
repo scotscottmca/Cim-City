@@ -45,7 +45,7 @@ public partial class CityView
     internal Model Home => _model;   // the model of the house the user is in
     internal bool Indoors => _home != null;
     internal bool Furnished => _house != null;
-    internal bool Open => Indoors && _time > 0 && _time == _goal && _closer == (_box == null ? 0 : 1) && (_house != null || !Art.HasRooms || _model.Narrow != null);
+    internal bool Open => Indoors && _time > 0 && _time == _goal && _closer == (_box == null ? 0 : 1) && (_house != null || !Art.HasRooms || _model.InView == null);   // some never open: the computer's tower, and the house of a class with no instances
     internal float Openness => _house == null ? 0 : Ease((_time - 2.1f) / (Opened - 2.1f));
     internal float Distance { get; private set; }   // of the camera
     internal bool CloseUp => _box != null;           // the view has moved in to one flat or some shelves, or is on its way there
@@ -66,7 +66,8 @@ public partial class CityView
         if (!_threeD) { _port.Disable3D = false; _camera!.MakeCurrent(); foreach (var l in _layers) l.Hide(); }
 
         _place = new Transform3D(Basis.FromScale(Vector3.One * (float)_model.Scale) * new Basis(Vector3.Up, -piece.Turn * MathF.PI / 2), new Vector3(piece.X, _model.Rise, piece.Y));
-        var way = _place.Basis * (_model.Flats != null ? Facing : _model.Trade != null ? Above : _model.Narrow != null ? Toward : From);
+        // A model that never opens can have its front on the far side. The viewer stays on the near one, as on the map.
+        var way = (_model.InView == null && _model.Narrow == null ? new Basis(Vector3.Up, MathF.PI) : _place.Basis) * (_model.Flats != null ? Facing : _model.Trade != null ? Above : _model.Narrow != null ? Toward : From);
         _inside = new View(Vector3.Zero, 1, MathF.Atan2(way.X, way.Z), MathF.Atan2(way.Y, new Vector2(way.X, way.Z).Length()));
         FitHouse();
 
@@ -115,7 +116,7 @@ public partial class CityView
         foreach (var part in house.Parts) if (part.Part == Part.Inside) Bring(part);
         foreach (var b in house.Boxes) Bring(new Fitting(b.Model, Part.Inside, b.X, b.Y, b.Z), b.Degrees);
         if (house is Shop shop) Stock(shop);
-        if (house is Flats flats) foreach (var (node, surface, flat) in _panes) node.SetSurfaceOverrideMaterial(surface, flats.Lit[flat] ? Lamp : null);
+        LightWindows();
         if (_air != null && !_half && _threeD) (_air.SsaoEnabled, _air.SsaoRadius, _air.SsaoIntensity) = (true, .6f * (float)_model.Scale, 2);   // where things touch
         Walk(0);
     }
@@ -134,7 +135,69 @@ public partial class CityView
         }
         _port.AddChild(node);
         _visit.Add(node);
+        _rooms.Add((node, f.Flat));
         (f.Part switch { Part.Roof => _roof, Part.Front => _front, Part.Inside => _within, _ => null })?.Add((node, at));
+    }
+
+    // A question: the rooms of those that match stay as they were, and the others go dark. Null for no question.
+    internal void Darken(bool[]? match)
+    {
+        if (_house == null || _house.Rooms.Count == 0) return;
+        _dark = [.. Enumerable.Range(0, _house.Rooms.Count).Where(n => match != null && !match[n])];
+        foreach (var (node, _) in _rooms) node.MaterialOverlay = null;
+        LightWindows();
+        if (_dark.Count > 0)
+        {
+            // A flat has its own walls and furniture. A house has them all in one model, so there it goes by where each room is.
+            var flats = (_house as Flats)?.Homes;
+            var dark = flats == null ? null : _dark.Select(n => flats[n]).ToHashSet();
+            var rooms = _dark.Select(n => _house.Rooms[n].Room).ToList();
+            var shade = new ShaderMaterial { Shader = Shade };
+            shade.SetShaderParameter("strength", AsItLooks ? .7f : .9f);
+            shade.SetShaderParameter("back", new Projection(_place.AffineInverse()));
+            shade.SetShaderParameter("count", dark == null ? rooms.Count : 0);
+            if (dark == null)
+            {
+                // The rooms of a house, with up to four values each: the least x and z, then the most.
+                var floors = new Vector4[House.Most];
+                for (var n = 0; n < rooms.Count; n++) floors[n] = new((float)rooms[n][0] - .03f, (float)rooms[n][2] - .03f, (float)rooms[n][3] + .03f, (float)rooms[n][5] + .03f);
+                shade.SetShaderParameter("floors", floors);
+            }
+            foreach (var (node, flat) in _rooms) if (dark == null || dark.Contains(flat)) node.MaterialOverlay = shade;
+        }
+        Redraw();
+        Posed?.Invoke();
+    }
+    readonly List<(GeometryInstance3D node, int flat)> _rooms = [];   // everything in the building, and the flat it's in
+    HashSet<int> _dark = [];
+
+    internal bool IsDark(int who) => _dark.Contains(who);
+
+    // Shadow over what's already drawn: over all of a model, or over some of the rooms in it.
+    Shader Shade => _shade ??= new Shader { Code = """
+        shader_type spatial;
+        render_mode unshaded, cull_back, depth_draw_never, shadows_disabled, fog_disabled;
+        uniform float strength;
+        uniform mat4 back;
+        uniform int count;
+        uniform vec4 floors[4];
+        varying vec3 at;
+        void vertex() { at = (back * MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+        void fragment() {
+            bool dark = count == 0;
+            for (int n = 0; n < count; n++) if (at.x > floors[n].x && at.z > floors[n].y && at.x < floors[n].z && at.z < floors[n].w) dark = true;
+            if (!dark) discard;
+            ALBEDO = vec3(0.0);
+            ALPHA = strength;
+        }
+        """ };
+    Shader? _shade;
+
+    void LightWindows()
+    {
+        if (_house is not Flats flats) return;
+        var dark = _dark.Select(n => flats.Homes[n]).ToHashSet();
+        foreach (var (node, surface, flat) in _panes) node.SetSurfaceOverrideMaterial(surface, flats.Lit[flat] && !dark.Contains(flat) ? Lamp : null);
     }
 
     // Glass with a light behind it.
@@ -210,6 +273,8 @@ public partial class CityView
         _shelves.Clear();
         _stock.Clear();
         _panes.Clear();
+        _rooms.Clear();
+        _dark = [];
         _visit.Clear();
         _away.Clear();
         _taken = null;

@@ -196,7 +196,7 @@ public partial class Main : Control
     {
         var sign = GetNode<Control>("%Sign");
         sign.Visible = b != null || closed != null;
-        if (b != null) sign.GetNode<Label>("Text").Text = $"{Named(b.Class)}\n{_homes[b].place.Town.Path}, {_homes[b].district.Name}\n{Residents(b)}{(!CanGoIn(b) ? "" : b == _city.Landmark ? "\nClick to see its properties" : "\nClick to go inside")}";
+        if (b != null) sign.GetNode<Label>("Text").Text = $"{Named(b.Class)}\n{_homes[b].place.Town.Path}, {_homes[b].district.Name}\n{Residents(b)}{(!CanGoIn(b) ? "" : b == _city.Landmark || _tallies[b].Count == 0 ? "\nClick to see its properties" : "\nClick to go inside")}";
         else if (closed?.Town.Problem is { } p) sign.GetNode<Label>("Text").Text = $"{closed.Town.Path}\n{Whole(p)}";
     }
 
@@ -205,8 +205,8 @@ public partial class Main : Control
         : t.Count is not { } n ? "Never counted: it's abstract, it links other classes, or reading it is slow or has side effects"
         : n >= Art.Top ? $"{Art.Top:N0} instances or more" : Count(n, "instance", "instances");
 
-    // A class with no instances has nothing to show inside so far (#85).
-    bool CanGoIn(Building b) => _tallies.TryGetValue(b, out var t) && t.Problem == null && t.Count is > 0 and var n && n <= Art.Holds(_city.SizeOf(b));
+    // A class with no instances has nobody inside: its house stays shut, and the panel tells what an instance would say.
+    bool CanGoIn(Building b) => _tallies.TryGetValue(b, out var t) && t.Problem == null && t.Count is { } n && n <= Art.Holds(_city.SizeOf(b));
 
     // The view flies to the building while its residents are read, and then it opens. The panel takes the place of the list.
     const int Linked = 5000;   // instances of an association, at most
@@ -221,6 +221,15 @@ public partial class Main : Control
         try
         {
             _city.GoIn(b);
+            if (most == 0)
+            {
+                var (shape, unread) = await Region.Get(t => _reader.Shape(ns, b.Class, t), ClassLimit, _stop.Token);
+                if (_stop.IsCancellationRequested || visit != _visits) return;
+                if (unread != null) { _inside.Say(Whole(unread)); _log.Write($"{ns}:{b.Class}, its properties: {Text(unread)} ({unread.Reason})"); return; }
+                _inside.FurnishEmpty(shape!);
+                await Link(b, ns, visit);
+                return;
+            }
             var crowd = Art.IsCrowd(_city.SizeOf(b));
             var (residents, problem) = await Region.Get(t => _reader.Residents(ns, b.Class, most + 1, t), crowd ? CrowdLimit : ClassLimit, _stop.Token);
             if (_stop.IsCancellationRequested || visit != _visits) return;   // the user has left again
@@ -254,7 +263,7 @@ public partial class Main : Control
             var story = new Story(b.Class, residents, linked, most <= House.Most ? null : flats ? Flats.Holds(_city.Home) - residents.Count : 0, tower);
             Interior? home = !Art.HasRooms || tower ? null : flats ? new Flats(_city.Home, b.Class, [.. story.Residents.Select(r => r.Used)]) : new House(_city.Home, b.Class, residents);
             if (home != null) _city.Furnish(home);
-            _inside.Furnish(story, residents, home, tower);
+            _inside.Furnish(story, residents, home, residents.Count > 1 && !tower ? new Crowd(b.Class, residents) : null, tower);
 
             await Link(b, ns, visit);
         }

@@ -183,6 +183,20 @@ public class HouseTest
         AssertThat(Said(new Story("Win32_Processor", Wmi.Reader.Residents(@"root\cimv2", "Win32_Processor", 4, CancellationToken.None))).Contains("GHz")).IsTrue();
     }
 
+    // What an instance of a class would have, for a class that has none. In words, not in WMI's.
+    [TestCase]
+    public void TheKindsOfValueOfAClassAreRead()
+    {
+        string Shape(string name) => string.Join("|", Wmi.Reader.Shape(@"root\cimv2", name, CancellationToken.None).Select(p => $"{p.Name}={p.Kind}"));
+        var disk = Shape("Win32_LogicalDisk");
+        foreach (var p in new[] { "DeviceID=Text", "Size=Number", "Compressed=Yes or no", "InstallDate=Date and time", "PowerManagementCapabilities=List of numbers" }) AssertThat($"|{disk}|").Contains($"|{p}|");
+        AssertThat(Shape("Win32_LogicalDiskToPartition")).Contains("Antecedent=Another instance");
+        AssertThat(Shape("Win32_TapeDrive")).Contains("Name=Text");   // hardly any device has one of these
+        // The same properties that an instance has.
+        AssertThat(string.Join("|", Wmi.Reader.Shape(@"root\cimv2", "Win32_LogicalDisk", CancellationToken.None).Select(p => p.Name).Order()))
+            .IsEqual(string.Join("|", Wmi.Reader.Residents(@"root\cimv2", "Win32_LogicalDisk", 1, CancellationToken.None)[0].Properties.Select(p => p.Name).Order()));
+    }
+
     [TestCase]
     public void NoMoreIsReadThanIsAskedFor() =>
         AssertThat(Wmi.Reader.Residents(@"root\cimv2", "Win32_Process", 5, CancellationToken.None).Count).IsEqual(5);

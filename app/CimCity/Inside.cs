@@ -16,6 +16,8 @@ public partial class Inside : PanelContainer
     ScrollContainer _body = null!;
     Tree _properties = null!;
     IReadOnlyList<Resident> _residents = [];
+    Story? _story;      // of a house or a block of flats
+    bool _drawn;        // whether its rooms are
 
     internal event Action? Left;
     internal event Action<Building>? Followed;        // a linked building was chosen
@@ -34,11 +36,13 @@ public partial class Inside : PanelContainer
         Edged(GetNode<Button>("%Back")).Pressed += Leave;
         _city.Posed += PutUpSigns;
         SetUpCrowd();
-        _city.RoomClicked += who => { if (_crowd != null) PickGood(who); else if (who < _rows.Count) { _rows[who].GrabFocus(); Choose(who); } };
+        _city.RoomClicked += who => { if (_crowd != null) PickGood(who); else if (who < _rows.Count && _match?[who] != false) { _rows[who].GrabFocus(); Choose(who); } };
         _properties.CreateItem();   // the root row, which is hidden
         _properties.SetColumnTitle(0, "Property");
-        _properties.SetColumnTitle(1, "Value");
+        _properties.SetColumnTitle(1, Value);
     }
+
+    const string Value = "Value";
 
     static StyleBoxFlat Box(string colour, int margin)
     {
@@ -65,14 +69,29 @@ public partial class Inside : PanelContainer
         _body.Visible = text == "";
     }
 
-    // home is what's drawn, or null where no rooms are. told is whether the first one tells everything about itself at once.
-    internal void Furnish(Story story, IReadOnlyList<Resident> residents, Interior? home, bool told = false)
+    // Nobody lives there. What an instance of the class would tell about itself is all there is to say.
+    internal void FurnishEmpty(IReadOnlyList<(string Name, string Kind)> shape)
     {
-        _residents = residents;
+        GetNode<Label>("%About").Hide();
+        GetNode<Label>("%Key").Text = "In the building: nobody. The class has no instances on this device now.";
+        PutDownTiles([("0", "instances"), ($"{shape.Count:N0}", shape.Count == 1 ? "property" : "properties")]);
+        var title = GetNode<Label>("%RowsTitle");
+        (title.Text, title.Visible) = ("What an instance would tell", shape.Count > 0);
+        _properties.SetColumnTitle(1, "Kind of value");
+        PutDown(shape);
+        _properties.Visible = shape.Count > 0;
+        Say("");
+    }
+
+    // home is what's drawn, or null where no rooms are. asks answers questions about them, or is null when there's nothing to ask. told is
+    // whether the first one tells everything about itself at once.
+    internal void Furnish(Story story, IReadOnlyList<Resident> residents, Interior? home, Crowd? asks = null, bool told = false)
+    {
+        (_residents, _story, _drawn) = (residents, story, home != null);
         var about = GetNode<Label>("%About");
         (about.Text, about.Visible) = (story.About, story.About != "");
-        GetNode<Label>("%Key").Text = $"In the building: {story.Key}";
-        PutDownTiles(story.Tiles);
+        if (asks != null) LetAsk(asks, asks.Properties.Contains("Name") ? "Name" : asks.By);
+        Answer();
         var bars = story.Residents.Any(r => r.Share != null);
         for (var n = 0; n < residents.Count; n++)
         {
@@ -224,18 +243,49 @@ public partial class Inside : PanelContainer
     // Everything that one of them says about itself.
     async void ShowAll(int who)
     {
-        foreach (var row in _properties.GetRoot().GetChildren()) row.Free();
-        foreach (var (property, value) in _residents[who].Properties)
-        {
-            var (row, text) = (_properties.CreateItem(), Resident.Text(value));
-            row.SetText(0, property);
-            row.SetText(1, text);
-            row.SetTooltipText(1, text);
-        }
+        PutDown(_residents[who].Properties.Select(p => (p.Name, Resident.Text(p.Value))));
         _properties.Show();
         _properties.ScrollToItem(_properties.GetRoot().GetFirstChild());
         for (var n = 0; n < 2; n++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);   // until then it has no place
         if (IsInsideTree() && _properties.IsVisibleInTree()) _body.EnsureControlVisible(_properties);
+    }
+
+    void PutDown(IEnumerable<(string Property, string Text)> all)
+    {
+        foreach (var row in _properties.GetRoot().GetChildren()) row.Free();
+        foreach (var (property, text) in all)
+        {
+            var row = _properties.CreateItem();
+            row.SetText(0, property);
+            row.SetText(1, text);
+            row.SetTooltipText(1, text);
+        }
+    }
+
+    void ChooseNobody()
+    {
+        _city.MoveTo((int?)null);
+        foreach (var b in _rows.Concat(_signs)) b.SetPressedNoSignal(false);
+        _properties.Hide();
+    }
+
+    // The tiles and the rows of a house or a block of flats, for what's asked. Everyone else's room goes dark, and nothing moves.
+    void Answer()
+    {
+        _match = _asked.Count == 0 ? null : _asks!.Matching(_asked);
+        foreach (var n in GetNode("%Tiles").GetChildren()) { GetNode("%Tiles").RemoveChild(n); n.QueueFree(); }
+        var found = _match?.Count(m => m) ?? 0;
+        PutDownTiles(_match == null ? _story!.Tiles : [($"{found:N0}", "match"), ($"{_residents.Count:N0}", "instances"), ($"{Share(found, _residents.Count)}%", "of the building")]);
+        var key = GetNode<Label>("%Key");
+        key.Visible = _match == null || _drawn;
+        key.Text = "In the building: " + (_match == null ? _story!.Key : "what matches stays as it was, and every other room goes dark. Nothing moves.");
+        var title = GetNode<Label>("%RowsTitle");
+        (title.Text, title.Visible) = (found == 0 ? "Nothing matches" : "What matches", _match != null);
+        for (var n = 0; n < _rows.Count; n++) _rows[n].Visible = _match?[n] != false;
+        PutUpChips();
+        ChooseNobody();
+        _city.Darken(_match);
+        PutUpSigns();
     }
 
     // From a flat that the view has moved in to, back to the whole building first.
@@ -244,9 +294,7 @@ public partial class Inside : PanelContainer
         if (!Visible) return;
         if (!_city.CloseUp) { Left?.Invoke(); return; }
         if (_crowd != null) { PickNobody(); return; }
-        _city.MoveTo((int?)null);
-        foreach (var b in _rows.Concat(_signs)) b.SetPressedNoSignal(false);
-        _properties.Hide();
+        ChooseNobody();
     }
 
     internal void Close()
@@ -262,7 +310,8 @@ public partial class Inside : PanelContainer
         _floors.Clear();
         _rows.Clear();
         GetNode<Button>("%Back").Text = "Back to the city";
-        _residents = [];
+        (_residents, _story, _drawn) = ([], null, false);
+        _properties.SetColumnTitle(1, Value);
         ClearCrowd();
         _properties.Hide();
         GetNode<Control>("%LinksTitle").Hide();
@@ -298,7 +347,7 @@ public partial class Inside : PanelContainer
         {
             var sign = _signs[n];
             var spot = _crowd != null ? _city.Spot(_spots[n].X, _spots[n].Y, _spots[n].Z) : _city.SignOf(n);
-            var seen = _crowd != null ? new Rect2(Vector2.Zero, _city.Size).HasPoint(spot) : _city.SignIsUp(n);
+            var seen = _crowd != null ? new Rect2(Vector2.Zero, _city.Size).HasPoint(spot) : _city.SignIsUp(n) && _match?[n] != false;
             (sign.Visible, sign.Modulate) = (_city.Openness > 0 && seen, new Color(1, 1, 1, _city.Openness));
             if (!sign.Visible) continue;
             up.Add(sign);
