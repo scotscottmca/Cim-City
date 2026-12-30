@@ -105,7 +105,7 @@ The machine this is developed on is a ConfigMgr site server with the client inst
 The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`, statement 42). Today's app gets fixes only. New features go into the rewrite, using the drift report as its checklist.
 
 1. **Decide on associations (#84):** the app doesn't count them, because reading one can take minutes, although statement 12 gives every building its size from its count. It's all that's left of the issue.
-2. **Then the rest of the first milestone, "Explore the city":** search with the taxi tour (#86). The interiors (#85) are built, apart from two questions for the owner.
+2. **Then the rest of the first milestone, "Explore the city":** search with the taxi tour (#86), which has a brief in the issue. The interiors (#85) are built, apart from two questions for the owner.
 3. **Check the city without a GPU (#81):** over Remote Desktop on a server with none, and in a Session Host session.
 4. **Polish the city's new look (#96):** the smallest size, which most classes have, has only two houses, so streets repeat. From far away the crossings look busy, and trees, fences and roadworks are hard to see.
 5. **On today's app:** decide on the browser opening after a script navigation (#111). Fixes only.
@@ -122,7 +122,7 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 | #81 | P1 | Explore the city | Rewrite: choose 3D or 2D from the graphics adapter | The choice and its setting are built. The city is drawn both ways. Left: check it over Remote Desktop with no GPU and in a Remote Desktop Session Host session. |
 | #84 | P2 | Explore the city | Rewrite: buildings, size and names | Built, but for associations, which are never counted and keep the smallest size. |
 | #85 | P2 | Explore the city | Rewrite: building interiors and read-only queries | Built for every number of instances: the house, the flats, the shops and the warehouse. The computer's tower, filters in every building and the panel for a class with no instances are built. Left to decide: a building for a class that's never counted or can't be read, and what happens when the number of instances changes while the user is inside. |
-| #86 | P2 | Explore the city | Rewrite: search, go direct, and the taxi tour | Can start. |
+| #86 | P2 | Explore the city | Rewrite: search, go direct, and the taxi tour | Next. The brief is in the issue, and the taxi is chosen: `Vehicle_13_A` from ANIMPIC's town pack. |
 | #110 | P3 | Explore the city | Rewrite: Godot's controller support adds DirectInput registry keys | Find a switch, or a change to statement 54. |
 | #87 | P2 | v1 | Rewrite: transit layers | Can start. |
 | #88 | P2 | v1 | Rewrite: real traffic | Can start. |
@@ -135,7 +135,7 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 | #94 | P3 | v1 | Rewrite: usage ping | The Worker, the ping and the privacy page. |
 | #95 | P3 | v1 | Rewrite: carry over what's kept | Can start. |
 | #96 | P3 | v1 | Rewrite: ANIMPIC's art for the whole city | The city is done. Left: more houses and a clearer view from far away, then transit and traffic. |
-| #104 | P3 | v1 | Rewrite: Blender models for what ANIMPIC's packs lack | People, a garbage truck and a taxi. |
+| #104 | P3 | v1 | Rewrite: Blender models for what ANIMPIC's packs lack | People. ANIMPIC's town pack has the garbage truck and the taxi. |
 | #97 | P4 | v1 | Retire the browser viewer, export script and site | Blocked until the rewrite catches up. |
 | #105 | P3 | v1.5 | Rewrite: ConfigMgr city | After version 1. |
 | #11 | P4 | v1.5 | ConfigMgr: review of the neighborhood grouping by a product expert | Needs an expert. |
