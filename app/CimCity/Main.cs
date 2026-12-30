@@ -80,6 +80,7 @@ public partial class Main : Control
         _city.Clicked += GoIn;
         _inside = GetNode<Inside>("%Inside");
         _inside.Left += ComeOut;
+        _inside.Followed += Follow;
         _heading.Text = "Reading this device's namespaces...";
         var time = Stopwatch.StartNew();
         try
@@ -128,7 +129,6 @@ public partial class Main : Control
             time.Restart();
             var slow = Drawing.IsSoftware(RenderingServer.GetVideoAdapterName());
             _city.Build(city, _threeD, slow);
-            _inside.SetUp(_city.MeshOf, _threeD, slow);
             var biggest = city.Settlements.MaxBy(s => s.Town.Classes.Count)!;
             _city.Look(new Vector2(biggest.Centre.X, biggest.Centre.Y), 50);
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
@@ -207,21 +207,30 @@ public partial class Main : Control
     // Only the houses have an inside so far (#85).
     bool CanGoIn(Building b) => _tallies.TryGetValue(b, out var t) && t.Problem == null && t.Count is { } n && House.Fits(n) && _city.BandOf(b) is 1 or 2;
 
-    // The city makes way for the inside of the building, and its residents are read.
+    // The view flies to the house while its residents are read, and then the roof comes off. The panel takes the place of the list.
     async void GoIn(Building b)
     {
         if (!CanGoIn(b)) return;
-        var visit = ++_visits;
-        _inside.Enter(b.Class, $"{Named(b.Class)}\n{Residents(b)}");
-        _city.Hide();
+        var (visit, ns) = (++_visits, _homes[b].place.Town.Path);
+        GetNode<Control>("%Sign").Hide();
+        _region.Hide();
+        _inside.Enter(Names.Friendly(b.Class), b.Class, ns);
         try
         {
-            var (residents, problem) = await Region.Get(t => _reader.Residents(_homes[b].place.Town.Path, b.Class, House.Most + 1, t), ClassLimit, _stop.Token);
+            _city.GoIn(b);
+            var (residents, problem) = await Region.Get(t => _reader.Residents(ns, b.Class, House.Most + 1, t), ClassLimit, _stop.Token);
             if (_stop.IsCancellationRequested || visit != _visits) return;   // the user has left again
-            if (problem != null) { _inside.Say(Whole(problem)); _log.Write($"{_homes[b].place.Town.Path}:{b.Class}, inside: {Text(problem)} ({problem.Reason})"); }
-            else if (residents!.Count == 0) _inside.Say("Nobody lives here any more: the class has no instances now.");
-            else if (!House.Fits(residents.Count)) _inside.Say($"The class has more than {House.Most} instances now, so it's moving to a bigger building. There's no way into those yet.");
-            else _inside.Furnish(Art.Models[Art.Building(b.Class, _city.BandOf(b))].Name, residents, $"{Named(b.Class)}\n{Count(residents.Count, "instance", "instances")}");
+            if (problem != null) { _inside.Say(Whole(problem)); _log.Write($"{ns}:{b.Class}, inside: {Text(problem)} ({problem.Reason})"); return; }
+            if (residents!.Count == 0) { _inside.Say("Nobody lives here any more: the class has no instances now."); return; }
+            if (!House.Fits(residents.Count)) { _inside.Say($"The class has more than {House.Most} instances now, so it's moving to a bigger building. There's no way into those yet."); return; }
+            if (Art.HasRooms) _city.Furnish(new House(_city.Home, b.Class, residents));
+            _inside.Furnish(b.Class, residents);
+
+            var (links, unlinked) = await Region.Get(t => _reader.Links(ns, b.Class, t), ClassLimit, _stop.Token);
+            if (_stop.IsCancellationRequested || visit != _visits) return;
+            if (unlinked != null) { _log.Write($"{ns}:{b.Class}, its links: {Text(unlinked)} ({unlinked.Reason})"); return; }
+            var near = _homes[b].place.Districts.SelectMany(d => d.Buildings).ToDictionary(h => h.Class, StringComparer.OrdinalIgnoreCase);
+            _inside.Link([.. links!.Where(near.ContainsKey).Select(l => (Named(near[l].Class), near[l]))]);
         }
         catch (OperationCanceledException) { }   // the window has closed
         catch (Exception e)
@@ -235,8 +244,15 @@ public partial class Main : Control
     {
         _visits++;
         _inside.Close();
-        _city.Show();
+        _region.Show();
+        _city.GoOut();
         _city.GrabFocus();
+    }
+
+    void Follow(Building b)
+    {
+        ComeOut();
+        _city.Look(new Vector2(b.At.X, b.At.Y), 14);
     }
 
     // The building of a class's row, once there's a city.
@@ -246,7 +262,6 @@ public partial class Main : Control
     void GoTo()
     {
         if (City == null || _region.GetSelected() is not { } row) return;
-        if (_inside.Visible) { ComeOut(); _region.GrabFocus(); }
         var town = row.GetParent() == _region.GetRoot();
         var at = town ? City.Settlements.FirstOrDefault(s => s.Town.Path == row.GetText(0))?.Centre : BuildingOf(row)?.At;
         if (at is { } c) _city.Look(new Vector2(c.X, c.Y), town ? 50 : 14);

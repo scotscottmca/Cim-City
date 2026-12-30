@@ -19,7 +19,12 @@ static class Scenery
     }
 
     // The front faces the street. Town blocks stand on pavement, houses on grass.
-    public static Piece House(Building b, int band) => new(Art.Building(b.Class, band), System.Array.IndexOf(Cell.Ways, b.Front - b.At), b.At.X, b.At.Y);
+    // A house that opens never has its front on the far side, where nobody could see in: it faces the street or the other way.
+    public static Piece House(Building b, int band)
+    {
+        var (model, way) = (Art.Building(b.Class, band), System.Array.IndexOf(Cell.Ways, b.Front - b.At));
+        return new(model, Art.Models[model].Fit != null && way < 2 ? way + 2 : way, b.At.X, b.At.Y);
+    }
     public static Piece? Ground(Building b, int band) => band < 4 ? null : new Piece(Pavement, 0, b.At.X, b.At.Y);
 
     // A fence or roadworks just inside the edge of these plots, but not between two of them (statement 17).

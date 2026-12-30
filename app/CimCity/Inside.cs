@@ -1,74 +1,55 @@
-// Inside a building with its front off: every instance in a room of its own, and the properties of the one that's chosen (#85).
-// In 2D the same rooms are drawn flat, straight from the front.
+// The panel beside an open house, and the signs over its rooms (#85): who lives there, how they are, and everything the chosen one says
+// about itself. CityView draws the house. A blue row and a blue sign are the same resident.
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
 
-public partial class Inside : VBoxContainer
+public partial class Inside : PanelContainer
 {
-    const float Lens = 16, Lean = 7;   // degrees: narrow, and from a little above
-    static readonly Vector3 Sun = new(.35f, .7f, 1);
+    static readonly Color Quiet = new("#9c9c9c"), Track = new("#26364a"), Bar = new("#338ced");
 
-    readonly SubViewport _port = new() { RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled, GuiDisableInput = true, OwnWorld3D = true };
-    readonly Camera3D _camera = new() { KeepAspect = Camera3D.KeepAspectEnum.Height };
-    readonly List<Button> _signs = [];
-    readonly List<Node> _drawn = [];
-    TextureRect _picture = null!;
+    readonly List<Button> _signs = [], _rows = [];
+    CityView _city = null!;
+    Label _class = null!, _where = null!, _says = null!;
+    Control _body = null!;
     Tree _properties = null!;
-    readonly StyleBoxFlat _board = new() { BgColor = new Color("#16324a"), ContentMarginLeft = 8, ContentMarginRight = 8, ContentMarginTop = 4, ContentMarginBottom = 4 }, _pointed = new() { BgColor = new Color("#8a4b00"), ContentMarginLeft = 8, ContentMarginRight = 8, ContentMarginTop = 4, ContentMarginBottom = 4 };
-    Label _class = null!, _says = null!, _legend = null!;
-    Func<int, Mesh> _mesh = null!;
-    string _name = "";
-    float _sharp = 1;
-    House? _house;
     IReadOnlyList<Resident> _residents = [];
-    Vector3 _aim;
-    float _far = 60;
 
     internal event Action? Left;
-    internal IReadOnlyList<Button> Signs => _signs;   // one for each resident, in order
+    internal event Action<Building>? Followed;        // a linked building was chosen
+    internal IReadOnlyList<Button> Signs => _signs;   // both are one for each resident, in order. No signs where no rooms are drawn
+    internal IReadOnlyList<Button> Rows => _rows;
 
     public override void _Ready()
     {
-        _picture = GetNode<TextureRect>("%House");
-        _properties = GetNode<Tree>("%Properties");
-        (_class, _says, _legend) = (GetNode<Label>("%Class"), GetNode<Label>("%Says"), GetNode<Label>("%Legend"));
-        AddChild(_port);
-        _port.AddChild(_camera);
+        (_city, _body, _properties) = (GetNode<CityView>("%City"), GetNode<Control>("%Body"), GetNode<Tree>("%Properties"));
+        (_class, _where, _says) = (GetNode<Label>("%Class"), GetNode<Label>("%Where"), GetNode<Label>("%Says"));
+        _where.Modulate = Quiet;
+        GetNode<Label>("%About").Modulate = Quiet;
+        GetNode<Label>("%LinksTitle").Modulate = Quiet;
+        AddThemeStyleboxOverride("panel", Box("#191919", 16));
         GetNode<Button>("%Back").Pressed += Leave;
-        _picture.Resized += Frame;
-        _picture.GuiInput += Click;
+        _city.Posed += PutUpSigns;
+        _city.RoomClicked += who => { if (who < _rows.Count) { _rows[who].GrabFocus(); Choose(who); } };
         _properties.CreateItem();   // the root row, which is hidden
         _properties.SetColumnTitle(0, "Property");
         _properties.SetColumnTitle(1, "Value");
     }
 
-    // mesh gives a model's mesh. half draws a quarter of the pixels, for when the processor has to draw.
-    internal void SetUp(Func<int, Mesh> mesh, bool threeD, bool half)
+    static StyleBoxFlat Box(string colour, int margin)
     {
-        _mesh = mesh;
-        _sharp = GetWindow().ContentScaleFactor / (half ? 2 : 1);
-        _camera.Projection = threeD ? Camera3D.ProjectionType.Perspective : Camera3D.ProjectionType.Orthogonal;
-        _camera.Fov = Lens;
-        _port.Msaa3D = Viewport.Msaa.Msaa4X;
-        var air = new Godot.Environment
-        {
-            BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = new Color("#cfe3ee"),
-            AmbientLightSource = Godot.Environment.AmbientSource.Color, AmbientLightColor = new Color("#eef2f6"), AmbientLightEnergy = .55f
-        };
-        _port.AddChild(new WorldEnvironment { Environment = air });
-        var light = new DirectionalLight3D { LightEnergy = .6f, LightColor = new Color("#fff6e8") };
-        _port.AddChild(light);
-        light.LookAtFromPosition(Sun, Vector3.Zero);
-        _picture.Texture = _port.GetTexture();
+        var box = new StyleBoxFlat { BgColor = new Color(colour) };
+        box.SetCornerRadiusAll(6);
+        box.SetContentMarginAll(margin);
+        return box;
     }
 
-    // The door opens at once, before anyone can be seen.
-    internal void Enter(string name, string named)
+    // The panel comes at once, before anyone can be seen.
+    internal void Enter(string friendly, string name, string ns)
     {
         Clear();
-        (_name, _class.Text) = (name, named);
+        (_class.Text, _where.Text) = (friendly, $"{name} in {ns}");
         Say("Reading...");
         Show();
         GetNode<Button>("%Back").GrabFocus();
@@ -78,51 +59,116 @@ public partial class Inside : VBoxContainer
     {
         _says.Text = text;
         _says.Visible = text != "";
-        _picture.Visible = text == "";
+        _body.Visible = text == "";
     }
 
-    // model is the building on the map. named is said again, because the count can be older than what was read just now.
-    internal void Furnish(string model, IReadOnlyList<Resident> residents, string named)
+    internal void Furnish(string name, IReadOnlyList<Resident> residents)
     {
-        _class.Text = named;
-        (_house, _residents) = (new House(_name, model, residents), residents);
-        var grass = Art.Of("grass");
-        var (size, scale) = (Art.Models[grass].Size, 80f);
-        // One tile of grass, stretched under the house and to the horizon behind it.
-        var things = _house.Things.Append(new Thing(grass, _house.Wide / 2, -.16f - (float)size[1], 0, 0, scale / (float)size[0], 1, scale / 2 / (float)size[2]));
-        foreach (var g in things.GroupBy(t => t.Model))
+        var story = new Story(name, residents);
+        _residents = residents;
+        var about = GetNode<Label>("%About");
+        (about.Text, about.Visible) = (story.About, story.About != "");
+        GetNode<Label>("%Key").Text = $"In the building: {story.Key}";
+        foreach (var (value, label) in story.Tiles)
         {
-            var many = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = _mesh(g.Key), InstanceCount = g.Count() };
-            foreach (var (t, n) in g.Select((t, n) => (t, n)))
-            {
-                var basis = new Basis(Vector3.Up, Mathf.DegToRad(t.Degrees)) * Basis.FromScale(new Vector3(t.Wide, t.High, t.Deep));
-                many.SetInstanceTransform(n, new Transform3D(basis, new Vector3(t.X, t.Y - (float)Art.Models[t.Model].Low * t.High, t.Z)));
-            }
-            var node = new MultiMeshInstance3D { Multimesh = many };
-            _port.AddChild(node);
-            _drawn.Add(node);
+            var (tile, lines) = (new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }, new VBoxContainer());
+            tile.AddThemeStyleboxOverride("panel", Box("#232527", 8));
+            lines.AddThemeConstantOverride("separation", 0);
+            lines.AddChild(Line(value, 20));
+            lines.AddChild(Line(label, 13, true));
+            tile.AddChild(lines);
+            GetNode("%Tiles").AddChild(tile);
         }
+        var bars = story.Residents.Any(r => r.Share != null);
         for (var n = 0; n < residents.Count; n++)
         {
-            var (who, note) = (n, House.Note(_name, residents[n]));
-            var sign = new Button { Text = House.Title(_name, residents[n], n) + (note == "" ? "" : "\n" + note), ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
+            var (who, told) = (n, story.Residents[n]);
+            var row = Chosen(new Button { ToggleMode = true, CustomMinimumSize = new Vector2(0, told.Long != "" ? 56 : 36), TooltipText = $"{told.Title}\n{told.Sign}".Trim() }, "#191919", 8);
+            row.Pressed += () => Choose(who);
+            row.AddChild(Contents(told, bars));
+            GetNode("%Rows").AddChild(row);
+            _rows.Add(row);
+            if (!Art.HasRooms) continue;
+            var sign = Chosen(new Button { ToggleMode = true, Text = told.Title + (told.Sign == "" ? "" : "\n" + told.Sign), ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, FocusMode = FocusModeEnum.None }, "#191919e6", 6);
+            sign.AddThemeFontSizeOverride("font_size", 13);
             sign.TooltipText = sign.Text;
-            sign.AddThemeStyleboxOverride("normal", _board);
-            sign.AddThemeStyleboxOverride("hover", _pointed);
-            sign.AddThemeStyleboxOverride("pressed", _pointed);
             sign.Pressed += () => Choose(who);
-            _picture.AddChild(sign);
+            _city.AddChild(sign);
             _signs.Add(sign);
         }
-        _legend.Text = House.Legend(_name);
-        _legend.Visible = _legend.Text != "";
         Say("");
-        Frame();
-        _signs[0].GrabFocus();
+        PutUpSigns();
+        _rows[0].GrabFocus();
+    }
+
+    // Blue when it's chosen, and lighter under the pointer.
+    static Button Chosen(Button b, string colour, int margin)
+    {
+        foreach (var (state, c) in new[] { ("normal", colour), ("hover", "#333a42"), ("pressed", "#1b64be"), ("hover_pressed", "#1b64be") }) b.AddThemeStyleboxOverride(state, Box(c, margin));
+        return b;
+    }
+
+    static Label Line(string text, int size, bool quiet = false)
+    {
+        var line = new Label { Text = text, MouseFilter = MouseFilterEnum.Ignore, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
+        line.AddThemeFontSizeOverride("font_size", size);
+        if (quiet) line.AddThemeColorOverride("font_color", new Color("#c4c4c4"));
+        return line;
+    }
+
+    // A row: the name, a bar with how full or busy it is, and that in words underneath.
+    static Control Contents(Told told, bool bars)
+    {
+        var all = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center };
+        all.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect, LayoutPresetMode.KeepSize, 0);
+        (all.OffsetLeft, all.OffsetRight) = (8, -8);
+        all.AddThemeConstantOverride("separation", 0);
+        var top = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        top.AddThemeConstantOverride("separation", 10);
+        var title = Line(told.Title, 15);
+        title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        top.AddChild(title);
+        if (bars)
+        {
+            var bar = new ProgressBar { ShowPercentage = false, MaxValue = 1, Step = .001, Value = told.Share ?? 0, CustomMinimumSize = new Vector2(110, 9), SizeFlagsVertical = SizeFlags.ShrinkCenter, MouseFilter = MouseFilterEnum.Ignore, Modulate = told.Share == null ? Colors.Transparent : Colors.White };
+            bar.AddThemeStyleboxOverride("background", new StyleBoxFlat { BgColor = Track });
+            bar.AddThemeStyleboxOverride("fill", new StyleBoxFlat { BgColor = Bar });
+            top.AddChild(bar);
+        }
+        if (told.Short != "")
+        {
+            var says = Line(told.Short, 14);
+            (says.CustomMinimumSize, says.HorizontalAlignment) = (new Vector2(76, 0), HorizontalAlignment.Right);
+            says.TextOverrunBehavior = TextServer.OverrunBehavior.NoTrimming;
+            top.AddChild(says);
+        }
+        all.AddChild(top);
+        if (told.Long != "")
+        {
+            var more = Line(told.Long, 13, true);
+            more.HorizontalAlignment = HorizontalAlignment.Right;
+            all.AddChild(more);
+        }
+        return all;
+    }
+
+    // The buildings of the classes that this one is linked to.
+    internal void Link(IReadOnlyList<(string Text, Building Building)> links)
+    {
+        foreach (var (text, building) in links)
+        {
+            var link = new Button { Text = text, TooltipText = "Go to this building" };
+            link.AddThemeFontSizeOverride("font_size", 12);
+            link.Pressed += () => Followed?.Invoke(building);
+            GetNode("%Links").AddChild(link);
+        }
+        GetNode<Control>("%LinksTitle").Visible = links.Count > 0;
     }
 
     void Choose(int who)
     {
+        for (var n = 0; n < _rows.Count; n++) _rows[n].SetPressedNoSignal(n == who);
+        for (var n = 0; n < _signs.Count; n++) _signs[n].SetPressedNoSignal(n == who);
         foreach (var row in _properties.GetRoot().GetChildren()) row.Free();
         foreach (var (property, value) in _residents[who].Properties)
         {
@@ -145,12 +191,12 @@ public partial class Inside : VBoxContainer
 
     void Clear()
     {
-        foreach (var n in _drawn.Concat(_signs)) n.QueueFree();
-        _drawn.Clear();
+        foreach (var n in _signs.Concat(new[] { "%Tiles", "%Rows", "%Links" }.SelectMany(l => GetNode(l).GetChildren()))) { n.GetParent().RemoveChild(n); n.QueueFree(); }
         _signs.Clear();
-        (_house, _residents) = (null, []);
+        _rows.Clear();
+        _residents = [];
         _properties.Hide();
-        _legend.Hide();
+        GetNode<Control>("%LinksTitle").Hide();
     }
 
     public override void _UnhandledKeyInput(InputEvent e)
@@ -160,66 +206,33 @@ public partial class Inside : VBoxContainer
         Leave();
     }
 
-    void Click(InputEvent e)
+    // Each sign in the middle of its spot. Signs that would touch move apart, up and down.
+    void PutUpSigns()
     {
-        if (e is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } m || _house == null) return;
-        for (var n = 0; n < _signs.Count; n++) if (RoomOf(n).HasPoint(m.Position)) { _signs[n].GrabFocus(); Choose(n); return; }
-    }
-
-    // ---------- the view ----------
-
-    static readonly Vector3 Up = new(0, MathF.Cos(Mathf.DegToRad(Lean)), -MathF.Sin(Mathf.DegToRad(Lean))), Back = new(0, MathF.Sin(Mathf.DegToRad(Lean)), MathF.Cos(Mathf.DegToRad(Lean)));
-
-    // How many metres there are from the middle of the picture to its top, where the camera is aimed.
-    float Half => _far * MathF.Tan(Mathf.DegToRad(Lens / 2));
-
-    // Where a place in the house is, in the picture.
-    Vector2 On(Vector3 at)
-    {
-        var from = at - _aim;
-        var near = _camera.Projection == Camera3D.ProjectionType.Perspective ? _far / (_far - from.Dot(Back)) : 1;
-        var tall = _picture.Size.Y / 2;
-        return _picture.Size / 2 + new Vector2(from.X, -from.Dot(Up)) * near / Half * tall;
-    }
-
-    // A resident's room in the picture, at its open front.
-    internal Rect2 RoomOf(int who)
-    {
-        var r = _house!.Rooms.First(r => r.Resident == who);
-        var low = On(new Vector3(r.X, r.Y, House.Deep / 2));
-        return new Rect2(low, On(new Vector3(r.X + House.RoomWide, r.Y + House.FloorHigh, House.Deep / 2)) - low).Abs();
-    }
-
-    // Fits the whole house into the picture, with room for the signs below it, and puts the signs up: the ground floor's under the
-    // house and the upper floor's on the roof, so that they hide nothing in a room.
-    void Frame()
-    {
-        if (_house == null || _picture.Size.X < 50 || _picture.Size.Y < 50) return;
-        const float edge = 12, below = 68;
-        var (low, high) = (new Vector3(-.5f, -.2f, -House.Deep / 2), new Vector3(_house.Wide + .5f, _house.High + 4, House.Deep / 2 + .3f));
-        if (Art.HasRooms) high.Y = _house.Things.Max(t => t.Y + (float)Art.Models[t.Model].Size[1] * t.High);
-        var free = _picture.Size - new Vector2(edge * 2, edge + below);
-        (_aim, _far) = ((low + high) / 2, 60);
-        for (var n = 0; n < 40; n++)
-        {
-            Vector2 least = new(1e9f, 1e9f), most = -least;
-            foreach (var x in new[] { low.X, high.X }) foreach (var y in new[] { low.Y, high.Y }) foreach (var z in new[] { low.Z, high.Z }) { var p = On(new Vector3(x, y, z)); (least, most) = (least.Min(p), most.Max(p)); }
-            var off = ((least + most) / 2 - new Vector2(edge, edge) - free / 2) * Half / (_picture.Size.Y / 2);
-            _aim += new Vector3(off.X, 0, 0) - Up * off.Y;
-            _far *= 1 + (Math.Max((most.X - least.X) / free.X, (most.Y - least.Y) / free.Y) - 1) * .8f;
-        }
-        (_camera.Near, _camera.Far, _camera.Size) = (Math.Max(_far - 30, .5f), _far + 60, Half * 2);
-        _camera.LookAtFromPosition(_aim + Back * _far, _aim);
+        if (_signs.Count == 0 || !_city.Furnished) return;
+        const float gap = 6;
+        var places = new List<Rect2>();
         for (var n = 0; n < _signs.Count; n++)
         {
-            var (room, sign) = (RoomOf(n), _signs[n]);
-            // Two signs side by side have the width of the picture between them, and never touch.
-            var wide = _house.Rooms.Count == 1 ? _picture.Size.X - 8 : Math.Min(_picture.Size.X / 2 - 8, room.Size.X * (House.RoomWide + House.Hall) / House.RoomWide - 8);
-            sign.Size = new Vector2(Math.Min(wide, 300), 0);   // as high as its text
-            var y = _house.Rooms[n].Y > 0 ? room.Position.Y - sign.Size.Y - 6 : room.End.Y + 8;
-            sign.Position = new Vector2(room.GetCenter().X - sign.Size.X / 2, y).Clamp(new Vector2(2, 2), _picture.Size - sign.Size - new Vector2(2, 2));
+            var sign = _signs[n];
+            (sign.Visible, sign.Modulate) = (_city.Openness > 0, new Color(1, 1, 1, _city.Openness));
+            var font = sign.GetThemeFont("font");
+            var wide = sign.Text.Split('\n').Max(l => font.GetStringSize(l, HorizontalAlignment.Left, -1, 13).X) + 16;
+            var size = new Vector2(Math.Min(wide, Math.Min(260, _city.Size.X - 8)), sign.GetCombinedMinimumSize().Y);
+            places.Add(new Rect2(_city.SignOf(n) - size / 2, size));
         }
-        _port.Size = new Vector2I(Math.Max(2, (int)(_picture.Size.X * _sharp)), Math.Max(2, (int)(_picture.Size.Y * _sharp)));
-        _port.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+        for (var turn = 0; turn < 40; turn++)
+        {
+            for (var a = 0; a < places.Count; a++)
+                for (var b = 0; b < a; b++)
+                {
+                    var (upper, lower) = places[a].GetCenter().Y < places[b].GetCenter().Y ? (a, b) : (b, a);
+                    if (!places[a].Grow(gap / 2).Intersects(places[b].Grow(gap / 2))) continue;
+                    var move = Vector2.Down * ((places[upper].End.Y + gap - places[lower].Position.Y) / 2 + .5f);
+                    (places[upper], places[lower]) = (new Rect2(places[upper].Position - move, places[upper].Size), new Rect2(places[lower].Position + move, places[lower].Size));
+                }
+            for (var n = 0; n < places.Count; n++) places[n] = new Rect2(places[n].Position.Clamp(new Vector2(4, 4), (_city.Size - places[n].Size - new Vector2(4, 4)).Max(new Vector2(4, 4))), places[n].Size);
+        }
+        for (var n = 0; n < places.Count; n++) (_signs[n].Position, _signs[n].Size) = (places[n].Position, places[n].Size);
     }
 }

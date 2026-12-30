@@ -5,14 +5,14 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 
-public partial class CityView : TextureRect
+public partial class CityView : TextureRect   // and CityView.Inside.cs
 {
     const int Tile = 96, Shade = 48, Reach = 3, Row = 16;   // as tools/art/bake-app.html lays out top.png and shadows.png
     const int Side = 16;                                    // tiles along a block, which is drawn or skipped as a whole
     const float Closest = 8, Tilt = 52, Lens = 30;
     static readonly Vector3 Sun = new(-.5f, 1.25f, .42f);   // as in the sheets
 
-    sealed class Block { public readonly List<Building> Buildings = []; public List<Node> Houses = []; }
+    sealed class Block { public readonly List<Building> Buildings = []; public readonly List<Piece> Others = [], Roads = []; public List<Node> Standing = []; }
 
     readonly SubViewport _port = new() { RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled, GuiDisableInput = true, OwnWorld3D = true };
     readonly Dictionary<(int, int), Block> _blocks = [];
@@ -24,7 +24,7 @@ public partial class CityView : TextureRect
     // What moves: a MultiMesh for each model in 3D, or one for the sprites (true: for their shadows) in 2D
     readonly Dictionary<int, MultiMesh> _movers = [];
     readonly Dictionary<bool, MultiMesh> _sprites = [];
-    bool _shown, _half;
+    bool _shown, _half, _threeD;
     double _beat;
     // 3D
     Camera3D? _camera;
@@ -36,6 +36,8 @@ public partial class CityView : TextureRect
     ArrayMesh? _quad;
     ShaderMaterial? _top, _shadows;
 
+    Godot.Environment? _air;
+    Piece _grass;
     float _sharp = 1, _widest = 60;
     Rect2 _all;
     Vector2? _held, _pressed;   // the place on the ground, and on the screen until the pointer moves away from it
@@ -64,13 +66,13 @@ public partial class CityView : TextureRect
     // half draws a quarter of the pixels, for when the processor has to draw.
     internal void Build(CityMap map, bool threeD, bool half)
     {
-        _half = half;
+        (_half, _threeD) = (half, threeD);
         _sharp = GetWindow().ContentScaleFactor / (half ? 2 : 1);
         if (threeD) SetUp3D(); else SetUp2D();
 
-        var still = new Dictionary<(int, int), List<Piece>>();
-        void Put(Piece p) { var at = BlockAt(p.X, p.Y); if (!still.TryGetValue(at, out var l)) still[at] = l = []; l.Add(p); }
-        foreach (var c in map.Roads) Put(Scenery.Road(map, c));
+        Block Of(float x, float y) { var at = BlockAt(x, y); if (!_blocks.TryGetValue(at, out var b)) _blocks[at] = b = new(); return b; }
+        void Put(Piece p) => Of(p.X, p.Y).Others.Add(p);
+        foreach (var c in map.Roads) Of(c.X, c.Y).Roads.Add(Scenery.Road(map, c));
         foreach (var s in map.Settlements)
         {
             if (s.Town.Problem is not { } problem) continue;
@@ -83,9 +85,7 @@ public partial class CityView : TextureRect
             foreach (var c in d.Parks) foreach (var p in Scenery.Park(c)) Put(p);
             foreach (var b in d.Buildings)
             {
-                var at = BlockAt(b.At.X, b.At.Y);
-                if (!_blocks.TryGetValue(at, out var block)) _blocks[at] = block = new();
-                block.Buildings.Add(b);
+                Of(b.At.X, b.At.Y).Buildings.Add(b);
                 _plots[b.At] = b;
                 _bands[b] = 0;
             }
@@ -95,25 +95,30 @@ public partial class CityView : TextureRect
         _widest = Math.Max(Math.Max(_all.Size.X, _all.Size.Y) * 1.3f, 40);
 
         // One tile of grass, stretched under everything that can come into view.
-        var grass = new Piece(Art.Of("grass"), 0, _all.GetCenter().X, _all.GetCenter().Y);
-        Stand([grass], 0, Math.Max(_all.Size.X, _all.Size.Y) + _widest * 4);
-        foreach (var pieces in still.Values)
-            foreach (var kind in pieces.GroupBy(p => Art.Models[p.Model].Joins != null)) Stand(kind, kind.Key ? 0 : 3);
-        foreach (var block in _blocks.Values) DrawHouses(block);
+        _grass = new Piece(Art.Of("grass"), 0, _all.GetCenter().X, _all.GetCenter().Y);
+        Stand([_grass], 0, Math.Max(_all.Size.X, _all.Size.Y) + _widest * 4);
+        foreach (var block in _blocks.Values)
+        {
+            Stand(block.Roads, 0);
+            DrawBlock(block);
+        }
         Texture = _port.GetTexture();   // not before: until something is drawn, it's black
-        Pieces = still.Values.Sum(l => l.Count) + _plots.Count;
+        Pieces = _blocks.Values.Sum(b => b.Roads.Count + b.Others.Count) + _plots.Count;
         Fit();
     }
 
     static (int, int) BlockAt(float x, float y) => ((int)MathF.Floor((x + .5f) / Side), (int)MathF.Floor((y + .5f) / Side));
 
-    void DrawHouses(Block block)
+    // Everything but the roads. What makes way for the house that's open isn't drawn here.
+    void DrawBlock(Block block)
     {
-        foreach (var n in block.Houses) n.QueueFree();
-        block.Houses = [.. Stand(block.Buildings.Select(b => Scenery.Ground(b, _bands[b])).OfType<Piece>(), 1),
-            .. Stand(block.Buildings.Select(b => Scenery.House(b, _bands[b])), 3),
-            .. Stand(block.Buildings.Where(_marks.ContainsKey).SelectMany(b => Scenery.Around([b.At], _marks[b])), 3)];
+        foreach (var n in block.Standing) n.QueueFree();
+        block.Standing = [.. Stand(Paved(block), 1), .. Stand(Upright(block).Where(p => !_away.Contains(p)), 3)];
     }
+
+    IEnumerable<Piece> Paved(Block block) => block.Buildings.Select(b => Scenery.Ground(b, _bands[b])).OfType<Piece>();
+    IEnumerable<Piece> Upright(Block block) => block.Others.Concat(block.Buildings.Where(b => b != _taken).Select(b => Scenery.House(b, _bands[b])))
+        .Concat(block.Buildings.Where(_marks.ContainsKey).SelectMany(b => Scenery.Around([b.At], _marks[b])));
 
     // The building grows or shrinks to its size band, at once.
     internal void Resize(Building b, int band)
@@ -138,10 +143,11 @@ public partial class CityView : TextureRect
     internal void Move(IReadOnlyList<Piece> pieces, double delta)
     {
         Moving = pieces.Count;
+        if (Indoors) return;
         var seen = Wide < 150 && pieces.Any(p => Math.Abs(p.X - Middle.X) < Wide && Math.Abs(p.Y - Middle.Y) < Wide * 1.5f);
         if (!seen && !_shown || (_beat += delta) < (_half ? .1 : 0)) return;
         (_beat, _shown) = (0, seen);
-        if (_camera != null)
+        if (_threeD)
         {
             foreach (var many in _movers.Values) many.VisibleInstanceCount = 0;
             foreach (var g in pieces.GroupBy(p => p.Model))
@@ -165,9 +171,10 @@ public partial class CityView : TextureRect
     // Not for every building that changes: counting goes on for minutes.
     public override void _Process(double delta)
     {
+        if (Indoors) Walk((float)delta);
         if ((_since += delta) < 1 || _changed.Count == 0 || !IsVisibleInTree()) return;
         _since = 0;
-        foreach (var at in _changed) DrawHouses(_blocks[at]);
+        foreach (var at in _changed) DrawBlock(_blocks[at]);
         _changed.Clear();
         Redraw();
     }
@@ -178,7 +185,7 @@ public partial class CityView : TextureRect
     {
         var all = pieces.ToList();
         if (all.Count == 0) return [];
-        if (_camera != null) return all.GroupBy(p => p.Model).Select(g => Draw3D(g.Key, [.. g], stretch)).ToList();
+        if (_threeD) return all.GroupBy(p => p.Model).Select(g => Draw3D(g.Key, [.. g], stretch)).ToList();
         var nodes = new List<Node> { Draw2D(all, layer, false, stretch) };
         if (layer == 3) nodes.Add(Draw2D(all, 2, true, 1));
         return nodes;
@@ -236,12 +243,12 @@ public partial class CityView : TextureRect
         _port.Msaa3D = Viewport.Msaa.Msaa4X;
         _camera = new Camera3D { Fov = Lens, KeepAspect = Camera3D.KeepAspectEnum.Width };
         _light = new DirectionalLight3D { ShadowEnabled = true, LightEnergy = adds ? .14f : .75f, LightColor = new Color("#fff6e8") };
-        var air = new Godot.Environment
+        _air = new Godot.Environment
         {
             BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = new Color("#66A349"),
             AmbientLightSource = Godot.Environment.AmbientSource.Color, AmbientLightColor = new Color("#e4ecf4"), AmbientLightEnergy = .38f
         };
-        _port.AddChild(new WorldEnvironment { Environment = air });
+        _port.AddChild(new WorldEnvironment { Environment = _air });
         _port.AddChild(_camera);
         _port.AddChild(_light);
         _light.LookAtFromPosition(Sun, Vector3.Zero);
@@ -371,12 +378,15 @@ public partial class CityView : TextureRect
     void Fit()
     {
         if (_camera == null && _above == null) return;
+        if (Indoors) FitHouse();
         _port.Size = new Vector2I(Math.Max(2, (int)(Size.X * _sharp)), Math.Max(2, (int)(Size.Y * _sharp)));
         Redraw();
+        if (Indoors) Posed?.Invoke();
     }
 
     internal void Look(Vector2 middle, float wide)
     {
+        if (Indoors) Settle();   // the user is somewhere else already
         Wide = Math.Clamp(wide, Closest, _widest);
         Middle = middle.Clamp(_all.Position, _all.End);
         Redraw();
@@ -385,14 +395,15 @@ public partial class CityView : TextureRect
 
     void Redraw()
     {
-        if (_camera != null)
+        if (Indoors || _threeD)
         {
-            var (far, tilt, middle) = (Wide / 2 / MathF.Tan(Mathf.DegToRad(Lens / 2)), Mathf.DegToRad(Tilt), new Vector3(Middle.X, 0, Middle.Y));
-            (_camera.Near, _camera.Far) = (far * .1f, far * 3);
-            _camera.LookAtFromPosition(middle + new Vector3(0, MathF.Sin(tilt), MathF.Cos(tilt)) * far, middle);
-            _light!.DirectionalShadowMaxDistance = far * 1.6f;
+            var v = Indoors ? Between(OnMap, _inside, Ease(_time / Flight)) : OnMap;
+            Distance = v.Far;
+            (_camera!.Near, _camera.Far) = (v.Far * .1f, v.Far * 3);
+            _camera.LookAtFromPosition(v.Middle + v.Back * v.Far, v.Middle);
+            _light!.DirectionalShadowMaxDistance = v.Far * 1.6f;
         }
-        else if (_above != null) 
+        else if (_above != null)
         {
             (_above.Position, _above.Zoom) = (Middle * Tile, Vector2.One * _port.Size.X / (Wide * Tile));
             _layers[2].Visible = Wide < 200;   // from further away a shadow is less than a pixel, and still takes time to draw
@@ -404,12 +415,12 @@ public partial class CityView : TextureRect
     // The place on the ground under a point of this control, in tiles, and the other way round.
     internal Vector2 Ground(Vector2 on)
     {
-        if (_camera == null) return Middle + (on - Size / 2) * Wide / Size.X;
+        if (!_threeD) return Middle + (on - Size / 2) * Wide / Size.X;
         var (from, way) = Ray(on);
         return Flat(from - way * (from.Y / way.Y));
     }
 
-    internal Vector2 On(Vector2 tile, float height = 0) => _camera == null ? (tile - Middle) * Size.X / Wide + Size / 2
+    internal Vector2 On(Vector2 tile, float height = 0) => !_threeD ? (tile - Middle) * Size.X / Wide + Size / 2
         : _camera.UnprojectPosition(new Vector3(tile.X, height, tile.Y)) * Size / _port.Size;
 
     (Vector3 from, Vector3 way) Ray(Vector2 on) { var p = on * _port.Size / Size; return (_camera!.ProjectRayOrigin(p), _camera.ProjectRayNormal(p)); }
@@ -422,7 +433,7 @@ public partial class CityView : TextureRect
         Building? Over(Vector2 g, float height) =>
             _plots.TryGetValue(new Cell(Mathf.RoundToInt(g.X), Mathf.RoundToInt(g.Y)), out var b) && Art.Models[Art.Building(b.Class, _bands[b])] is var m
                 && height <= m.Height && m.Covers(g.X - b.At.X, g.Y - b.At.Y) ? b : null;
-        if (_camera == null) return Over(Ground(on), 0);
+        if (!_threeD) return Over(Ground(on), 0);
         var (from, way) = Ray(on);
         for (var height = Art.Tallest; height >= 0; height -= .04f)
             if (Over(Flat(from + way * ((height - from.Y) / way.Y)), height) is { } b) return b;
@@ -439,6 +450,12 @@ public partial class CityView : TextureRect
     public override void _GuiInput(InputEvent e)
     {
         if (_camera == null && _above == null) return;
+        if (Indoors)   // only the rooms can be clicked
+        {
+            if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } c && RoomAt(c.Position) is { } room) RoomClicked?.Invoke(room);
+            if (e is InputEventMouse) AcceptEvent();
+            return;
+        }
         switch (e)
         {
             case InputEventMouseButton { ButtonIndex: MouseButton.Left } m:

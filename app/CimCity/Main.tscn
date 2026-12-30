@@ -52,69 +52,103 @@ mouse_filter = 2
 [node name="Text" type="Label" parent="Margin/Column/Middle/City/Sign"]
 layout_mode = 2
 
-[node name="Inside" type="VBoxContainer" parent="Margin/Column/Middle"]
-unique_name_in_owner = true
-visible = false
-custom_minimum_size = Vector2(300, 0)
+[node name="Side" type="MarginContainer" parent="Margin/Column/Middle"]
 layout_mode = 2
-size_flags_horizontal = 3
+custom_minimum_size = Vector2(420, 0)
+
+[node name="Region" type="Tree" parent="Margin/Column/Middle/Side"]
+unique_name_in_owner = true
+layout_mode = 2
+columns = 2
+hide_root = true
+
+[node name="Inside" type="PanelContainer" parent="Margin/Column/Middle/Side"]
+unique_name_in_owner = true
+layout_mode = 2
+visible = false
 script = ExtResource("3")
 
-[node name="Top" type="HBoxContainer" parent="Margin/Column/Middle/Inside"]
+[node name="Column" type="VBoxContainer" parent="Margin/Column/Middle/Side/Inside"]
 layout_mode = 2
-theme_override_constants/separation = 16
+theme_override_constants/separation = 8
 
-[node name="Back" type="Button" parent="Margin/Column/Middle/Inside/Top"]
+[node name="Class" type="Label" parent="Margin/Column/Middle/Side/Inside/Column"]
 unique_name_in_owner = true
 layout_mode = 2
-size_flags_vertical = 4
-text = "Back to the city"
-
-[node name="Class" type="Label" parent="Margin/Column/Middle/Inside/Top"]
-unique_name_in_owner = true
-layout_mode = 2
-size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 24
 text_overrun_behavior = 3
 
-[node name="Says" type="Label" parent="Margin/Column/Middle/Inside"]
+[node name="Where" type="Label" parent="Margin/Column/Middle/Side/Inside/Column"]
+unique_name_in_owner = true
+layout_mode = 2
+text_overrun_behavior = 3
+
+[node name="Says" type="Label" parent="Margin/Column/Middle/Side/Inside/Column"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 3
 autowrap_mode = 3
 
-[node name="Body" type="HSplitContainer" parent="Margin/Column/Middle/Inside"]
+[node name="Body" type="ScrollContainer" parent="Margin/Column/Middle/Side/Inside/Column"]
+unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 3
+horizontal_scroll_mode = 0
+follow_focus = true
 
-[node name="House" type="TextureRect" parent="Margin/Column/Middle/Inside/Body"]
-unique_name_in_owner = true
-clip_contents = true
-custom_minimum_size = Vector2(200, 0)
+[node name="Rest" type="VBoxContainer" parent="Margin/Column/Middle/Side/Inside/Column/Body"]
 layout_mode = 2
 size_flags_horizontal = 3
-expand_mode = 1
+size_flags_vertical = 3
+theme_override_constants/separation = 8
 
-[node name="Properties" type="Tree" parent="Margin/Column/Middle/Inside/Body"]
+[node name="About" type="Label" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest"]
 unique_name_in_owner = true
-visible = false
-custom_minimum_size = Vector2(320, 0)
 layout_mode = 2
+theme_override_font_sizes/font_size = 14
+autowrap_mode = 3
+
+[node name="Tiles" type="HBoxContainer" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Key" type="Label" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+autowrap_mode = 3
+
+[node name="Rows" type="VBoxContainer" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="Properties" type="Tree" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest"]
+unique_name_in_owner = true
+layout_mode = 2
+visible = false
+custom_minimum_size = Vector2(0, 220)
+size_flags_vertical = 3
 columns = 2
 column_titles_visible = true
 hide_root = true
 
-[node name="Legend" type="Label" parent="Margin/Column/Middle/Inside"]
+[node name="LinksTitle" type="Label" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest"]
 unique_name_in_owner = true
+layout_mode = 2
 visible = false
-layout_mode = 2
-autowrap_mode = 3
+theme_override_font_sizes/font_size = 14
+text = "Linked buildings"
 
-[node name="Region" type="Tree" parent="Margin/Column/Middle"]
+[node name="Links" type="HFlowContainer" parent="Margin/Column/Middle/Side/Inside/Column/Body/Rest"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(400, 0)
 layout_mode = 2
-columns = 2
-hide_root = true
+
+[node name="Back" type="Button" parent="Margin/Column/Middle/Side/Inside/Column"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Back to the city"
 
 [node name="Bar" type="HBoxContainer" parent="Margin/Column"]
 layout_mode = 2
