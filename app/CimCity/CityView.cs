@@ -421,7 +421,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs
     }
 
     internal Vector2 On(Vector2 tile, float height = 0) => !_threeD ? (tile - Middle) * Size.X / Wide + Size / 2
-        : _camera.UnprojectPosition(new Vector3(tile.X, height, tile.Y)) * Size / _port.Size;
+        : _camera!.UnprojectPosition(new Vector3(tile.X, height, tile.Y)) * Size / _port.Size;
 
     (Vector3 from, Vector3 way) Ray(Vector2 on) { var p = on * _port.Size / Size; return (_camera!.ProjectRayOrigin(p), _camera.ProjectRayNormal(p)); }
 
