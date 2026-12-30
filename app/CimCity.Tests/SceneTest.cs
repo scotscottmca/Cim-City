@@ -379,7 +379,7 @@ public class SceneTest
         var fine = Homes(main).First(b => b.Class == "Fine" && city.Middle.DistanceTo(new Vector2(b.At.X, b.At.Y)) < .1f);
         city._GuiInput(new InputEventMouseMotion { Position = city.On(new Vector2(fine.At.X, fine.At.Y), .3f) });
         await _runner.AwaitMillis(300);
-        AssertThat(_runner.Scene().GetNode<Control>("%Sign").GetNode<Label>("Text").Text).IsEqual("Fines Hall\nFine\nroot\\good, Civic Centre\n150 instances");
+        AssertThat(_runner.Scene().GetNode<Control>("%Sign").GetNode<Label>("Text").Text).IsEqual("Fines Hall\nFine\nroot\\good, Civic Centre\n150 instances\nClick to go inside");
         _runner.Scene().GetViewport().GetTexture().GetImage().SavePng(Path.Combine(Here(), "out", $"names-{Method}.png"));
     }
 
@@ -553,18 +553,18 @@ public class SceneTest
         ShotOfAll($"house-of-{residents}");
     }
 
-    // Dragging the map with the pointer on a house isn't a click, and a class with more instances has no way in yet.
+    // Dragging the map with the pointer on a house isn't a click, and a class with no instances has no way in yet.
     [TestCase]
     public async Task OnlyAClickOnAHouseGoesIn()
     {
-        var (main, city, _, at) = await OpenAtTheDisks(WithDisks(4));
+        var (main, city, _, at) = await OpenAtTheDisks(WithDisks(4) with { Count = (_, name, _, _) => name == "Fine" ? 0 : 4 });
         Click(city, at, new Vector2(40, 0));
         AssertThat(Indoors.IsVisibleInTree()).IsFalse();
         var fine = Homes(main).First(b => b.Class == "Fine");
         city.Look(new Vector2(fine.At.X, fine.At.Y), 12);
         at = city.On(new Vector2(fine.At.X, fine.At.Y), .1f);
         city._GuiInput(new InputEventMouseMotion { Position = at });
-        AssertThat(_runner!.Scene().GetNode<Control>("%Sign").GetNode<Label>("Text").Text).EndsWith("150 instances");
+        AssertThat(_runner!.Scene().GetNode<Control>("%Sign").GetNode<Label>("Text").Text).EndsWith("0 instances");
         Click(city, at);
         AssertThat(Indoors.IsVisibleInTree() || city.Indoors).IsFalse();
     }
@@ -827,6 +827,206 @@ public class SceneTest
         for (var i = 0; i < 100 && (!says.IsVisibleInTree() || says.Text.StartsWith("Reading")); i++) await _runner!.AwaitMillis(50);
         AssertThat(says.Text).IsEqual($"The class has more than {Art.Holds(Art.Size(6))} instances now, so it's moving to a bigger building. Try again in a few minutes.");
         AssertThat(Indoors.Rows.Count).IsEqual(0);
+    }
+
+    // ---------- inside a shop and the warehouse (#85) ----------
+
+    const string Processes = "Win32_Process", Threads = "Win32_Thread";
+    static readonly string[] Programs = ["svchost.exe", "msedge.exe", "conhost.exe", "claude.exe", "explorer.exe", "System", "vmwp.exe"];
+    // Fewer and fewer of each program, and one of many others.
+    static string Program(int i) => i % 3 == 0 ? Programs[0] : i % 5 == 0 ? Programs[1] : i % 7 == 0 ? Programs[2] : i % 11 == 0 ? Programs[3] : i % 13 == 0 ? Programs[4] : $"app{i % 97}.exe";
+    static Resident[] Running(int n) => [.. Enumerable.Range(0, n).Select(i => new Resident([("Name", Program(i)), ("Handle", $"{i * 4}"), ("WorkingSetSize", i % 60 == 1 ? (2UL << 30) + (ulong)i : (ulong)(i % 9 + 1) << 20)], ["Handle"]))];
+    static Resident[] Jobs(int n) => [.. Enumerable.Range(0, n).Select(i => new Resident([("Handle", $"{i}"), ("ProcessHandle", $"{(i * i + i / 3) % 100 * 4}"), ("ThreadState", i % 400 == 0 ? 2u : 5u)], ["Handle"]))];
+
+    async Task<Inside> WaitShop()
+    {
+        for (var i = 0; i < 400 && (Indoors.Crowd == null || !City.Open); i++) await _runner!.AwaitMillis(100);
+        AssertThat(Indoors.Crowd != null && Indoors.IsVisibleInTree() && City.Open).IsTrue();
+        await _runner!.AwaitMillis(500);
+        return Indoors;
+    }
+    async Task Settled() { for (var i = 0; i < 100 && !City.Open; i++) await _runner!.AwaitMillis(50); await _runner!.AwaitMillis(400); }
+    static string Text(Control row) => string.Join(" ", row.FindChildren("*", "Label", true, false).Select(l => ((Label)l).Text));
+    static void Pick(OptionButton from, string text)
+    {
+        var n = Enumerable.Range(0, from.ItemCount).First(i => from.GetItemText(i) == text);
+        from.Select(n);
+        from.EmitSignal(OptionButton.SignalName.ItemSelected, n);
+    }
+    static void Ask(Inside inside, string property, string test, string value)
+    {
+        Pick(inside.GetNode<OptionButton>("%Property"), property);
+        Pick(inside.GetNode<OptionButton>("%Test"), test);
+        inside.GetNode<LineEdit>("%Value").Text = value;
+        inside.GetNode<Button>("%Add").EmitSignal(BaseButton.SignalName.Pressed);
+    }
+
+    // Issue 85: a user can filter Win32_Process by name inside its building without leaving the app.
+    [TestCase("TwoD")]
+    [TestCase("ThreeD")]
+    public async Task AShopHasAProductForEachProcess(string choice)
+    {
+        Main.Settings.Save(Enum.Parse<Choice>(choice));
+        var (_, city, home, at) = await OpenAtTheDisks(WithOne(Processes, Running(250)), Processes);
+        ShotOfAll($"shop-before-{choice}");
+        Click(city, at);
+        var inside = await WaitShop();
+        ShotOfAll($"shop-{choice}");
+        AssertThat(Tiles(inside)).StartsWith("250 instances|");
+        AssertThat(string.Join("|", inside.Rows.Select(Text))).Contains("svchost.exe");
+        AssertThat(inside.Rows.Count).IsEqual(Inside.Most);
+        if (Art.HasRooms)
+        {
+            var shop = city.Shop!;
+            AssertThat(shop.Goods.Sum(g => g.Who.Count)).IsEqual(250);
+            AssertThat(shop.Goods.All(g => new Rect2(Vector2.Zero, city.Size).HasPoint(city.Spot(g.X, g.Y, g.Z)))).IsTrue();
+            AssertThat(Up(inside).Count).IsGreater(4);
+            NoSignsOverlap(city, Up(inside));
+            // Clicking a product chooses that instance.
+            var top = Enumerable.Range(0, shop.Goods.Count).First(n => city.RoomAt(city.Spot(shop.Goods[n].X, shop.Goods[n].Y + .12f, shop.Goods[n].Z)) == n);
+            Click(city, city.Spot(shop.Goods[top].X, shop.Goods[top].Y + .12f, shop.Goods[top].Z));
+            AssertThat(inside.GetNode<Tree>("%Properties").GetRoot().GetChild(1).GetText(1)).IsEqual($"{shop.Goods[top].Who[0] * 4}");
+            await _runner!.AwaitMillis(300);
+            ShotOfAll($"shop-one-{choice}");
+        }
+
+        // The question: what matches keeps its colour, the rest goes dark, and nothing moves.
+        var goods = city.Shop?.Goods;
+        inside.GetNode<Button>("%ShowOnly").EmitSignal(BaseButton.SignalName.Pressed);
+        Ask(inside, "Name", "is", "svchost.exe");
+        await _runner!.AwaitMillis(300);
+        ShotOfAll($"shop-question-{choice}");
+        AssertThat(Tiles(inside)).IsEqual("84 match|250 instances|34% of the shop");
+        AssertThat(inside.Rows.Count).IsEqual(1);
+        AssertThat(inside.GetNode<Button>("%See").Text).IsEqual("See these 84");
+        if (Art.HasRooms)
+        {
+            AssertThat(ReferenceEquals(city.Shop!.Goods, goods)).IsTrue();
+            for (var n = 0; n < goods!.Count; n++) AssertThat(city.IsLit(n)).IsEqual(goods[n].Who[0] % 3 == 0);
+        }
+        // All of them have to hold, and a chip takes its own away.
+        Ask(inside, "WorkingSetSize", "more than", "1 GB");
+        AssertThat(Tiles(inside)).StartsWith("0 match|");
+        Ask(inside, "WorkingSetSize", "more than", "lots");
+        AssertThat(inside.GetNode<Label>("%Wrong").Text).IsNotEqual("");
+        var chips = inside.GetNode("%Chips").GetChildren().OfType<Button>().ToList();
+        AssertThat(chips.Count).IsEqual(2);
+        chips[0].EmitSignal(BaseButton.SignalName.Pressed);
+        AssertThat(Tiles(inside)).StartsWith("5 match|");
+        // Everyone in a list, and one of them chosen there.
+        inside.GetNode<Button>("%See").EmitSignal(BaseButton.SignalName.Pressed);
+        var several = inside.GetNode<Tree>("%Several");
+        AssertThat(several.IsVisibleInTree() && several.GetRoot().GetChildCount() == 5).IsTrue();
+        several.GetRoot().GetChild(0).Select(0);
+        several.EmitSignal(Tree.SignalName.ItemSelected);
+        AssertThat(inside.GetNode<Tree>("%Properties").GetRoot().GetChild(1).GetText(1)).IsEqual("4");
+        await _runner.AwaitMillis(300);
+        ShotOfAll($"shop-list-{choice}");
+        inside.GetNode("%Chips").GetChildren().OfType<Button>().Single().EmitSignal(BaseButton.SignalName.Pressed);
+        AssertThat(Tiles(inside)).StartsWith("250 instances|");
+        if (Art.HasRooms) AssertThat(Enumerable.Range(0, 250).All(city.IsLit)).IsTrue();
+
+        inside.GetNode<Button>("%Back").EmitSignal(BaseButton.SignalName.Pressed);
+        await WaitOutside();
+        AssertThat(city.At(at) == home).IsTrue();
+        // Nothing of it is left for the next one.
+        AssertThat(inside.Crowd == null && city.Shop == null).IsTrue();
+        await _runner.AwaitMillis(300);
+        ShotOfAll($"shop-after-{choice}");
+    }
+
+    // Another way to sort puts everything on other shelves.
+    [TestCase]
+    public async Task TheShelvesCanBeSortedAnotherWay()
+    {
+        var rules = Enumerable.Range(0, 459).Select(i => new Resident([("DisplayName", $"Rule {i}"), ("Direction", (ushort)(1 + i % 3 / 2)), ("Enabled", (ushort)(1 + i % 2)), ("DisplayGroup", $"Group {i * i % 23}")], ["DisplayName"])).ToArray();
+        var (_, city, _, at) = await OpenAtTheDisks(WithOne("MSFT_NetFirewallRule", rules), "MSFT_NetFirewallRule");
+        Click(city, at);
+        var inside = await WaitShop();
+        ShotOfAll("rules");
+        AssertThat(string.Join("|", inside.Rows.Select(Text))).IsEqual("Inbound 306|Outbound 153");
+        Pick(inside.GetNode<OptionButton>("%By"), "DisplayGroup");
+        await _runner!.AwaitMillis(500);
+        ShotOfAll("rules-by-group");
+        AssertThat(Text(inside.Rows[0])).StartsWith("Group ");
+        if (Art.HasRooms) AssertThat(city.Shop!.Goods.Sum(g => g.Who.Count)).IsEqual(459);
+    }
+
+    // A big building: picking a group moves the view in to its shelves, and the way back is through the whole building.
+    [TestCase("TwoD", 4469)]
+    [TestCase("ThreeD", 4469)]
+    [TestCase("ThreeD", 700)]
+    [TestCase("ThreeD", 1900)]
+    public async Task ABigShopShowsItAllAndThenOneGroup(string choice, int count)
+    {
+        Main.Settings.Save(Enum.Parse<Choice>(choice));
+        var (_, city, home, at) = await OpenAtTheDisks(WithOne(Threads, Jobs(count), () => Running(100), Math.Min(count, Art.Top)), Threads);
+        ShotOfAll($"threads-{count}-before-{choice}");
+        var time = System.Diagnostics.Stopwatch.StartNew();
+        Click(city, at);
+        var inside = await WaitShop();
+        Console.WriteLine($"{count} threads, {choice}, {Method}: open after {time.Elapsed.TotalSeconds:F1} s");
+        ShotOfAll($"threads-{count}-{choice}");
+        AssertThat(Tiles(inside)).StartsWith($"{count:N0} instances|");
+        var back = inside.GetNode<Button>("%Back");
+        inside.Rows[1].EmitSignal(BaseButton.SignalName.Pressed);
+        var group = inside.Picked;
+        AssertThat(group.Count).IsGreater(1);
+        AssertThat(inside.GetNode<Button>("%See").Text).StartsWith($"See the {group.Count:N0} ");
+        if (Art.HasRooms)
+        {
+            NoSignsOverlap(city, Up(inside));
+            await Settled();
+            ShotOfAll($"threads-{count}-near-{choice}");
+            AssertThat(city.CloseUp).IsTrue();
+            AssertThat(back.Text).IsEqual("Back to the building");
+            var goods = city.Shop!.Goods;
+            for (var n = 0; n < goods.Count; n++) AssertThat(city.IsLit(n)).IsEqual(goods[n].Who.Any(group.Contains));
+            AssertThat(goods.Where((_, n) => city.IsLit(n)).All(g => new Rect2(Vector2.Zero, city.Size).HasPoint(city.Spot(g.X, g.Y, g.Z)))).IsTrue();
+            NoSignsOverlap(city, Up(inside));
+            back.EmitSignal(BaseButton.SignalName.Pressed);
+            await Settled();
+            AssertThat(city.CloseUp || !city.Indoors).IsFalse();
+            AssertThat(Enumerable.Range(0, goods.Count).All(city.IsLit)).IsTrue();
+        }
+        AssertThat(back.Text).IsEqual("Back to the city");
+        back.EmitSignal(BaseButton.SignalName.Pressed);
+        await WaitOutside();
+    }
+
+    // More than are ever read, and a class that's too slow for that: both open, and say that it isn't everything.
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task AClassThatIsTooBigSaysSo(bool slow)
+    {
+        Main.CrowdLimit = TimeSpan.FromSeconds(slow ? 1 : 60);
+        try
+        {
+            var many = Enumerable.Range(0, Art.Most + 5).Select(i => new Resident([("Name", $"Thing {i}"), ("Kind", $"kind {i % 12}")], ["Name"])).ToArray();
+            var reader = WithOne("Thing", many, null, Art.Top);
+            var (_, city, _, at) = await OpenAtTheDisks(reader with { Residents = (ns, c, most, stop) => { if (slow && most > Art.Top) { stop.WaitHandle.WaitOne(20000); stop.ThrowIfCancellationRequested(); } return reader.Residents(ns, c, most, stop); } }, "Thing");
+            Click(city, at);
+            var inside = await WaitShop();
+            var read = slow ? Art.Top : Art.Most;
+            AssertThat(Tiles(inside)).StartsWith($"{read:N0} instances|");
+            AssertThat(inside.GetNode<Label>("%About").Text).IsEqual($"Only the first {read:N0} instances were read. There are more.");
+            ShotOfAll($"too-many-{slow}");
+        }
+        finally { Main.CrowdLimit = TimeSpan.FromSeconds(45); }
+    }
+
+    // This device's own processes and devices, read by the app itself.
+    [TestCase("Win32_Process")]
+    [TestCase("Win32_Service")]
+    public async Task ThisDevicesOwnAreInTheShop(string name)
+    {
+        Main.Settings.Save(Choice.ThreeD);
+        var own = Wmi.Reader.Residents(@"root\cimv2", name, 5000, CancellationToken.None).Count;
+        if (own < 100) { Console.WriteLine($"{own} here, which isn't a shop"); return; }
+        var (_, city, _, at) = await OpenAtTheDisks(WithOne(name, [], null, own) with { Residents = (_, _, most, stop) => Wmi.Reader.Residents(@"root\cimv2", name, most, stop) }, name);
+        Click(city, at);
+        await WaitShop();
+        ShotOfAll($"device-{name}");
     }
 
     [TestCase]

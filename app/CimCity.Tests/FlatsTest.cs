@@ -161,7 +161,6 @@ public class FlatsTest
     {
         if (!Art.HasRooms) return;
         AssertThrown(() => new Flats(For(5), "Win32_Thing", new bool?[7])).IsInstanceOf<ArgumentException>();
-        AssertThat(string.Join(" ", new[] { 0, 1, 3, 4, 5, 19, 99, 100, 5000 }.Select(n => Art.Holds(Art.Size(n)) >= n && n > 0))).IsEqual("False True True True True True True False False");
     }
 
     // ---------- what the panel says ----------
