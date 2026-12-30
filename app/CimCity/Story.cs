@@ -124,7 +124,7 @@ sealed class Story
 
     static readonly string[] Names = ["DisplayName", "FriendlyName", "Name", "Caption", "DeviceID", "InstanceID"];
 
-    static string Title(Resident r, int number)
+    public static string Title(Resident r, int number)
     {
         // The operating system's name goes on with its folder and its partition.
         string? Best(IEnumerable<string> properties) => properties.Select(p => Resident.Text(r[p]).Split('|')[0].Trim()).FirstOrDefault(t => t != "");

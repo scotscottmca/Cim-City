@@ -6,9 +6,9 @@ using System.Text.Json;
 
 // One model of the art folder, from models.json, which tools/art/bake-app.mjs fills in. Room is for the inside of a building, in
 // metres, and those are in rooms.json. A house that opens has the number of its colour Scheme, and InView: the box, in metres, that has to be in view
-// when it's open. A block of flats has its number of entrances and of storeys in Flats. SameAs is the
+// when it's open. A block of flats has its number of entrances and of storeys in Flats. A shop is for UpTo so many instances, and Trade is where its shelves stand. SameAs is the
 // model whose file it shares, in other colours. The rest of what's in that file is the record of each model (statement 68, docs/kenney-models.md).
-sealed record Model(string Name, string? Texture, double[] Size, double Low, double Scale, int Cell, int? Band, string? Joins, Dictionary<string, string>? Paint, bool Cut = false, double[]? Far = null, bool Room = false, int? Scheme = null, double[]? InView = null, Place[]? Places = null, int[]? Flats = null, string? SameAs = null)
+sealed record Model(string Name, string? Texture, double[] Size, double Low, double Scale, int Cell, int? Band, string? Joins, Dictionary<string, string>? Paint, bool Cut = false, double[]? Far = null, bool Room = false, int? Scheme = null, double[]? InView = null, Place[]? Places = null, int[]? Flats = null, string? SameAs = null, int? UpTo = null, Trade? Trade = null)
 {
     public float Height => (float)(Size[1] * Scale);
     // How high its middle is. A block of flats has a lawn, which the pavement would hide if the block didn't stand on top of it.
@@ -42,12 +42,12 @@ static class Art
     public static readonly bool HasRooms = Index.ContainsKey("rooms-1");
 
     // The sizes a building can have, each from a number of instances, and its models. They're the eight bands of statement 13, but where a band
-    // is blocks of flats, there's a size for each block, so that it has a flat for everyone.
+    // is blocks of flats or shops, there's a size for each of them, so that it has room for everyone.
     static readonly (int From, int[] Models)[] Sizes = [.. new[] { 0, 1, 2, 5, 20, 100, 500, 2000 }.SelectMany((from, band) =>
     {
         var all = Enumerable.Range(0, Models.Count).Where(n => Models[n].Band == band).ToArray();
-        if (Models[all[0]].Flats == null) return [(from, all)];
-        var blocks = all.GroupBy(n => Flats.Holds(Models[n])).OrderBy(g => g.Key).ToList();
+        if (Models[all[0]] is { Flats: null, UpTo: null }) return [(from, all)];
+        var blocks = all.GroupBy(n => Models[n].UpTo ?? Flats.Holds(Models[n])).OrderBy(g => g.Key).ToList();
         return blocks.Select((g, n) => (n == 0 ? from : blocks[n - 1].Key + 1, g.ToArray()));
     })];
     public const int Top = 2000;   // counting further changes nothing
@@ -57,8 +57,10 @@ static class Art
     // count that hovers there leaves it alone.
     public static int Size(int instances, int now) => Size(instances) is var size && size < now && instances >= Sizes[now].From * .9 ? now : size;
 
-    // How many instances have a room each in a building of this size, or none where there's no way in yet (#85).
-    public static int Holds(int size) => Sizes[size].From switch { 0 or >= 100 => 0, < 5 => House.Most, _ => Sizes[size + 1].From - 1 };
+    // How many instances are shown in a building of this size, or none where there's no way in yet (#85). Of the biggest classes that's not all of them.
+    public const int Most = 50000;
+    public static int Holds(int size) => Sizes[size].From switch { 0 => 0, < 5 => House.Most, _ => size + 1 < Sizes.Length ? Sizes[size + 1].From - 1 : Most };
+    public static bool IsCrowd(int size) => Sizes[size].From >= 100;   // too many for a room each
 
     public static readonly float Tallest = Models.Where(m => m.Band != null).Max(m => m.Height);
 

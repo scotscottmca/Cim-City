@@ -15,6 +15,7 @@ using Env = System.Environment;
 public partial class Main : Control
 {
     static readonly TimeSpan NamespaceLimit = TimeSpan.FromSeconds(60), ClassLimit = TimeSpan.FromSeconds(30);
+    internal static TimeSpan CrowdLimit = TimeSpan.FromSeconds(45);   // to read all of a big class: the tests change it
 
     const string Restarted = "--restarted";
 
@@ -204,7 +205,7 @@ public partial class Main : Control
         : t.Count is not { } n ? "Never counted: it's abstract, it links other classes, or reading it is slow or has side effects"
         : n >= Art.Top ? $"{Art.Top:N0} instances or more" : Count(n, "instance", "instances");
 
-    // Only the houses and the blocks of flats have an inside so far (#85).
+    // A class with no instances has nothing to show inside so far (#85).
     bool CanGoIn(Building b) => _tallies.TryGetValue(b, out var t) && t.Problem == null && t.Count is > 0 and var n && n <= Art.Holds(_city.SizeOf(b));
 
     // The view flies to the building while its residents are read, and then it opens. The panel takes the place of the list.
@@ -219,11 +220,25 @@ public partial class Main : Control
         try
         {
             _city.GoIn(b);
-            var (residents, problem) = await Region.Get(t => _reader.Residents(ns, b.Class, most + 1, t), ClassLimit, _stop.Token);
+            var crowd = Art.IsCrowd(_city.SizeOf(b));
+            var (residents, problem) = await Region.Get(t => _reader.Residents(ns, b.Class, most + 1, t), crowd ? CrowdLimit : ClassLimit, _stop.Token);
             if (_stop.IsCancellationRequested || visit != _visits) return;   // the user has left again
+            var cut = false;
+            if (most == Art.Most)   // nothing is too big for the biggest building: then these are only the first of them, and fewer when reading so many takes too long
+            {
+                if (problem != null)
+                {
+                    _log.Write($"{ns}:{b.Class}, inside: {Text(problem)} ({problem.Reason}). Reading fewer");
+                    most = Art.Top;
+                    (residents, problem) = await Region.Get(t => _reader.Residents(ns, b.Class, most + 1, t), ClassLimit, _stop.Token);
+                    if (_stop.IsCancellationRequested || visit != _visits) return;
+                }
+                if (cut = residents?.Count > most) residents = [.. residents!.Take(most)];
+            }
             if (problem != null) { _inside.Say(Whole(problem)); _log.Write($"{ns}:{b.Class}, inside: {Text(problem)} ({problem.Reason})"); return; }
             if (residents!.Count == 0) { _inside.Say("Nobody lives here any more: the class has no instances now."); return; }
             if (residents.Count > most) { _inside.Say($"The class has more than {most} instances now, so it's moving to a bigger building. Try again in a few minutes."); return; }
+            if (crowd) { await GoShopping(b, ns, visit, residents, cut); if (visit == _visits) await Link(b, ns, visit); return; }
 
             // For some classes another one says which of them are in use. Without it, nothing is said about that.
             IReadOnlyList<Resident>? linked = null;
@@ -240,11 +255,7 @@ public partial class Main : Control
             if (home != null) _city.Furnish(home);
             _inside.Furnish(story, residents, home);
 
-            var (links, unlinked) = await Region.Get(t => _reader.Links(ns, b.Class, t), ClassLimit, _stop.Token);
-            if (_stop.IsCancellationRequested || visit != _visits) return;
-            if (unlinked != null) { _log.Write($"{ns}:{b.Class}, its links: {Text(unlinked)} ({unlinked.Reason})"); return; }
-            var near = _homes[b].place.Districts.SelectMany(d => d.Buildings).ToDictionary(h => h.Class, StringComparer.OrdinalIgnoreCase);
-            _inside.Link([.. links!.Where(near.ContainsKey).Select(l => (Named(near[l].Class), near[l]))]);
+            await Link(b, ns, visit);
         }
         catch (OperationCanceledException) { }   // the window has closed
         catch (Exception e)
@@ -252,6 +263,33 @@ public partial class Main : Control
             _log.Write($"{b.Class}: the inside couldn't be drawn: {e}");
             if (visit == _visits) _inside.Say($"Couldn't draw this: {e.Message}");
         }
+    }
+
+    // A class with 100 instances or more. Sorting thousands takes a moment, so that isn't done on this thread.
+    async Task GoShopping(Building b, string ns, int visit, IReadOnlyList<Resident> residents, bool cut)
+    {
+        IReadOnlyList<Resident>? linked = null;
+        if (Crowd.Needs(b.Class) is { } other)
+        {
+            (linked, var problem) = await Region.Get(t => _reader.Residents(ns, other, Linked, t), ClassLimit, _stop.Token);
+            if (_stop.IsCancellationRequested || visit != _visits) return;
+            if (problem != null) _log.Write($"{ns}:{other}, for {b.Class}: {Text(problem)} ({problem.Reason})");
+        }
+        var on = _city.Home;
+        var (crowd, shop) = await Task.Run(() => { var c = new Crowd(b.Class, residents, linked, cut); return (c, on.Trade != null ? new Shop(on, c, c.By) : null); }, _stop.Token);
+        if (_stop.IsCancellationRequested || visit != _visits) return;
+        if (shop != null) _city.Furnish(shop);
+        _inside.Furnish(crowd, shop);
+    }
+
+    // The buildings of the classes that a class is linked to.
+    async Task Link(Building b, string ns, int visit)
+    {
+        var (links, unlinked) = await Region.Get(t => _reader.Links(ns, b.Class, t), ClassLimit, _stop.Token);
+        if (_stop.IsCancellationRequested || visit != _visits) return;
+        if (unlinked != null) { _log.Write($"{ns}:{b.Class}, its links: {Text(unlinked)} ({unlinked.Reason})"); return; }
+        var near = _homes[b].place.Districts.SelectMany(d => d.Buildings).ToDictionary(h => h.Class, StringComparer.OrdinalIgnoreCase);
+        _inside.Link([.. links!.Where(near.ContainsKey).Select(l => (Named(near[l].Class), near[l]))]);
     }
 
     void ComeOut()

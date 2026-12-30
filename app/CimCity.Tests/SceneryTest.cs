@@ -87,7 +87,8 @@ public class SceneryTest
         foreach (var m in Art.Models) AssertThat(Art.File((m.SameAs ?? m.Name) + ".glb").Length).IsGreater(0);
     }
 
-    // Blocks of flats are compared with each other in FlatsTest. A block with one entrance is narrower than a house, but taller.
+    // Blocks of flats are compared with each other in FlatsTest, and shops in ShopTest. A block with one entrance is narrower than a house, but taller,
+    // and a shop is lower than either: there it's the width of the building that says how much is inside.
     [TestCase]
     public void EachBandIsTallerAndWiderThanTheOneBefore()
     {
@@ -95,6 +96,7 @@ public class SceneryTest
         for (var b = 1; b < 8; b++)
         {
             AssertThat(Of(b).Count).IsGreater(0);
+            if (Of(b).Any(m => m.Trade != null)) continue;
             if (Of(b).Any(m => m.Flats != null) && Of(b - 1).Any(m => m.Flats != null)) continue;
             AssertThat(Of(b).Min(m => m.Height)).IsGreater(Of(b - 1).Max(m => m.Height));
             if (Of(b).Concat(Of(b - 1)).Any(m => m.Flats != null)) continue;
@@ -135,9 +137,15 @@ public class SceneryTest
     {
         foreach (var b in Districts.SelectMany(d => d.Buildings))
         {
-            var p = Scenery.House(b, Art.Size(100));
-            AssertThat(new Cell((int)p.X, (int)p.Y) == b.At).IsTrue();
-            AssertThat(b.At + Cell.Ways[p.Turn] == b.Front).IsTrue();
+            foreach (var n in new[] { 0, 1, 5, 100, 2000 })
+            {
+                var p = Scenery.House(b, Art.Size(n));
+                AssertThat(new Cell((int)p.X, (int)p.Y) == b.At).IsTrue();
+                // One that opens never has its front on the far side, where nobody could see in.
+                var turned = Art.Models[p.Model].InView != null && Array.IndexOf(Cell.Ways, b.Front - b.At) < 2;
+                AssertThat(b.At + Cell.Ways[turned ? (p.Turn + 2) % 4 : p.Turn] == b.Front).IsTrue();
+                AssertThat(!turned || p.Turn >= 2).IsTrue();
+            }
         }
         foreach (var m in Art.Models.Where(m => m.Band != null)) AssertThat(Math.Max(m.Size[0], m.Size[2]) * m.Scale).IsLess(1);
     }

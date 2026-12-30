@@ -1,5 +1,5 @@
 // Going into a building without leaving the city (#85): the camera flies to it, what stands in the way sinks, the roof of a house lifts off and the
-// two walls nearest the viewer go down, or the front of a block of flats lifts off. Out is the same backwards. With no graphics card, or where Windows is set to show no
+// two walls nearest the viewer go down, as do a shop's, or the front of a block of flats lifts off. Out is the same backwards. With no graphics card, or where Windows is set to show no
 // animations, it's there at once. In 2D the house and its neighbourhood are drawn in 3D for as long as the user is inside.
 using System;
 using System.Collections.Generic;
@@ -12,6 +12,7 @@ public partial class CityView
     const float Up = 5, Down = 2.6f;                          // in metres: how far the roof and the front go
     static readonly Vector3 From = new(-7.6f, 17.5f, -10.9f); // where the viewer is from an open house, whose front is towards -z
     static readonly Vector3 Facing = new(-8, 8.5f, -31);      // and from a block of flats
+    static readonly Vector3 Above = new(6.6f, 12.6f, -10.6f); // and from a shop
     static readonly Vector3 Away = new(0, 8.5f, -2.5f);       // in metres: where the front of a block goes
     const float Nearer = .7f;                                 // in seconds: how long the view takes to move in to one flat
 
@@ -38,13 +39,15 @@ public partial class CityView
     float _sink;
     bool _atOnce, _paused;
 
+    double[]? _box;   // what the view has moved in to
+
     internal Model Home => _model;   // the model of the house the user is in
     internal bool Indoors => _home != null;
     internal bool Furnished => _house != null;
-    internal bool Open => Indoors && _time > 0 && _time == _goal && _closer == (_who == null ? 0 : 1) && (_house != null || !Art.HasRooms);
+    internal bool Open => Indoors && _time > 0 && _time == _goal && _closer == (_box == null ? 0 : 1) && (_house != null || !Art.HasRooms);
     internal float Openness => _house == null ? 0 : Ease((_time - 2.1f) / (Opened - 2.1f));
     internal float Distance { get; private set; }   // of the camera
-    internal bool CloseUp => _who != null;           // the view has moved in to one flat, or is on its way there
+    internal bool CloseUp => _box != null;           // the view has moved in to one flat or some shelves, or is on its way there
     internal event Action? Posed;                    // the picture of the open house has changed
     internal event Action<int>? RoomClicked;
 
@@ -56,13 +59,13 @@ public partial class CityView
     {
         if (Indoors) Settle();
         var piece = Scenery.House(b, _sizes[b]);
-        (_home, _model, _time, _goal, _paused, _who, _closer) = (b, Art.Models[piece.Model], 0, Flight, false, null, 0);
+        (_home, _model, _time, _goal, _paused, _who, _box, _closer) = (b, Art.Models[piece.Model], 0, Flight, false, null, null, 0);
         _atOnce = !_threeD || _half || DisplayServer.AccessibilityShouldReduceAnimation() == 1;
         if (_camera == null) SetUp3D();
         if (!_threeD) { _port.Disable3D = false; _camera!.MakeCurrent(); foreach (var l in _layers) l.Hide(); }
 
         _place = new Transform3D(Basis.FromScale(Vector3.One * (float)_model.Scale) * new Basis(Vector3.Up, -piece.Turn * MathF.PI / 2), new Vector3(piece.X, _model.Rise, piece.Y));
-        var way = _place.Basis * (_model.Flats != null ? Facing : From);
+        var way = _place.Basis * (_model.Flats != null ? Facing : _model.Trade != null ? Above : From);
         _inside = new View(Vector3.Zero, 1, MathF.Atan2(way.X, way.Z), MathF.Atan2(way.Y, new Vector2(way.X, way.Z).Length()));
         FitHouse();
 
@@ -72,7 +75,7 @@ public partial class CityView
         if (_model.InView != null)
         {
             _taken = b;
-            foreach (var part in _model.Flats != null ? Flats.Outside(_model) : House.Outside(_model)) Bring(part);
+            foreach (var part in _model.Flats != null ? Flats.Outside(_model) : _model.Trade != null ? Shop.Outside(_model) : House.Outside(_model)) Bring(part);
         }
         if (_threeD)
         {
@@ -109,6 +112,7 @@ public partial class CityView
         (_house, _goal) = (house, Opened);
         foreach (var part in house.Parts) if (part.Part == Part.Inside) Bring(part);
         foreach (var b in house.Boxes) Bring(new Fitting(b.Model, Part.Inside, b.X, b.Y, b.Z), b.Degrees);
+        if (house is Shop shop) Stock(shop);
         if (house is Flats flats) foreach (var (node, surface, flat) in _panes) node.SetSurfaceOverrideMaterial(surface, flats.Lit[flat] ? Lamp : null);
         if (_air != null && !_half && _threeD) (_air.SsaoEnabled, _air.SsaoRadius, _air.SsaoIntensity) = (true, .6f * (float)_model.Scale, 2);   // where things touch
         Walk(0);
@@ -157,7 +161,7 @@ public partial class CityView
     void Walk(float delta)
     {
         if (_paused) return;
-        var closer = _who != null && _goal > 0 ? 1 : 0;
+        var closer = _box != null && _goal > 0 ? 1 : 0;
         if (_closer != closer)
         {
             _closer = _atOnce ? closer : Mathf.MoveToward(_closer, closer, delta / Nearer);
@@ -180,14 +184,15 @@ public partial class CityView
     {
         _time = time;
         var (lift, fade, fall) = (Ease((time - Flight) / .9f), Ease((time - 1.9f) / .45f), Ease((time - 1.6f) / .75f));
+        var down = _model.Trade != null ? (float)_model.Size[1] : Down;
         foreach (var (n, _) in _roof) { n.Transform = _place * new Transform3D(Basis.Identity, Vector3.Up * Up * lift); n.Transparency = fade; n.Visible = fade < 1; n.CastShadow = lift > 0 ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On; }
         foreach (var (n, at) in _front)
         {
             var flats = _model.Flats != null;
-            n.Transform = _place * new Transform3D(Basis.Identity, at + (flats ? Away * lift : Vector3.Down * Down * fall));
+            n.Transform = _place * new Transform3D(Basis.Identity, at + (flats ? Away * lift : Vector3.Down * down * fall));
             (n.Transparency, n.Visible) = (flats ? fade : 0, flats ? fade < 1 : fall < 1);
         }
-        foreach (var (n, _) in _within) n.Visible = _model.Flats == null || lift > 0;   // seen through no window, so not drawn before
+        foreach (var (n, _) in _within) n.Visible = _model.Flats == null && _model.Trade == null || lift > 0;   // seen through no window, so not drawn before
         foreach (var n in _sinking) { n.Position = Vector3.Down * _sink * Ease(time / .6f); n.Visible = time < .6f; }
         if (_air != null) _air.AmbientLightEnergy = Ambient + .15f * Openness;   // the walls keep much of the sun out of the rooms
         Redraw();
@@ -200,12 +205,14 @@ public partial class CityView
         foreach (var n in _visit) n.QueueFree();
         foreach (var l in new[] { _roof, _front, _within }) l.Clear();
         _sinking.Clear();
+        _shelves.Clear();
+        _stock.Clear();
         _panes.Clear();
         _visit.Clear();
         _away.Clear();
         _taken = null;
         DrawAround();
-        (_home, _house, _time, _goal, _who, _closer) = (null, null, 0, 0, null, 0);
+        (_home, _house, _time, _goal, _who, _box, _closer) = (null, null, 0, 0, null, null, 0);
         if (_air != null) (_air.SsaoEnabled, _air.AmbientLightEnergy) = (false, Ambient);
         if (!_threeD) { _camera!.ClearCurrent(false); _port.Disable3D = true; foreach (var l in _layers) l.Show(); }
         Redraw();
@@ -219,17 +226,26 @@ public partial class CityView
         double[] all = [.. _model.InView ?? [-s[0] / 2, 0, -s[2] / 2, s[0] / 2, s[1], s[2] / 2]];
         if (_model.Flats is [> Flats.Few, _]) all[3] += 3;   // the signs of the floors
         _whole = Fit(all);
-        if (_who is { } who && _house!.Rooms[who].Room is var r) _near = Fit([r[0] - 3, r[1] - 1.6, r[2], r[3] + 3, r[4] + 1.2, r[2] + .1]);
-        _inside = _who == null && _closer == 0 ? _whole : Between(_whole, _near, Ease(_closer));
+        if (_box != null) _near = Fit(_box);
+        _inside = _box == null && _closer == 0 ? _whole : Between(_whole, _near, Ease(_closer));
     }
 
     // Moves in to someone's flat where they're too small to read from outside, or back out to see them all.
     internal void MoveTo(int? who)
     {
         if (_house == null || _house.Floors.Count == 0 || _who == who) return;
-        if (who != null && _closer > 0) (_whole, _closer) = (_inside, 0);   // from one flat to another, not by way of the whole block
         _who = who;
-        if (who != null)
+        double[]? box = who is { } n && _house.Rooms[n].Room is var r ? [r[0] - 3, r[1] - 1.6, r[2], r[3] + 3, r[4] + 1.2, r[2] + .1] : null;
+        MoveTo(box);
+    }
+
+    // The least x, y and z of what to look at, then the most, or null for the whole building.
+    internal void MoveTo(double[]? box)
+    {
+        if (_house == null || box == null && _box == null) return;
+        if (box != null && _closer > 0) (_whole, _closer) = (_inside, 0);   // from one flat to another, not by way of the whole block
+        _box = box;
+        if (box != null)
         {
             var from = _whole;
             FitHouse();
@@ -288,12 +304,14 @@ public partial class CityView
     // The middle of a resident's room. In a flat that's in the opening where its front was.
     internal Vector2 RoomOf(int who) => _house!.Rooms[who].Room is var r ? _house is Flats ? InPicture(new Vector3((float)(r[0] + r[3]) / 2, (float)(r[1] + r[4]) / 2, (float)r[2])) : InPicture(new Vector3((float)(r[0] + r[3]) / 2, (float)r[1], (float)(r[2] + r[5]) / 2)) : default;
 
+    // In a shop it's the number of a product.
     internal int? RoomAt(Vector2 point)
     {
-        if (!Open || _house!.Rooms.Count == 0) return null;
+        if (!Open || _house is null || _house.Rooms.Count == 0 && Shop == null) return null;
         var (from, way) = Ray(point);
         var back = _place.AffineInverse();
         (from, way) = (back * from, back.Basis * way);
+        if (Shop is { } shop) return GoodAt(shop, from, way);
         if (_house is Flats)
         {
             var on = from + way * (((float)_house.Rooms[0].Room[2] - from.Z) / way.Z);

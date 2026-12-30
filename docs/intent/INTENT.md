@@ -66,7 +66,7 @@ Where this file and the code disagree, the disagreement is the finding. Don't qu
 ## Inside a building
 
 38. The user can enter the building of any class.
-39. Inside, the class's instances are shown as residents. The inside matches the outside, with every resident in view: a house for 1 to 4 has a room for each, a block of flats for 5 to 99 has a flat for each, and a warehouse for 100 or more has a box for each, on shelves grouped by a property. The skyscraper of statement 12 has its class's instance in the penthouse, and a floor below for each class linked to it.
+39. Inside, the class's instances are shown as residents. The inside matches the outside, with every resident in view: a house for 1 to 4 has a room for each, a block of flats for 5 to 99 has a flat for each, and a shop for 100 or more, or a warehouse for 2,000 or more, has a product or box for each, on shelves grouped by a property. Past what the warehouse holds, a box stands for 10 or 100. The skyscraper of statement 12 has its class's instance in the penthouse, and a floor below for each class linked to it.
 40. From inside, the user can run read-only queries against the class.
 
 ## How it's built
