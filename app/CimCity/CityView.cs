@@ -323,7 +323,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs
         // Disposed here: left to .NET they can go after the engine has, which crashes at exit.
         using var document = new GltfDocument();
         using var state = new GltfState();
-        var error = document.AppendFromBuffer(Art.File((m.File ?? m.Name) + ".glb"), "", state);
+        var error = document.AppendFromBuffer(Art.File((m.SameAs ?? m.Name) + ".glb"), "", state);
         if (error != Error.Ok) throw new InvalidOperationException($"{m.Name}.glb can't be read: {error}");
         using var from = state.GetMeshes()[0];
         using var made = from.Mesh;

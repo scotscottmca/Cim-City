@@ -80,6 +80,13 @@ public class SceneryTest
         foreach (var n in Enumerable.Range(0, 50)) AssertThat(Art.Models[Art.Building("Class" + n, Art.Size(instances))].Band).IsEqual(band);
     }
 
+    // Both lists of models, the licensed one and the free one, have to name files that are in the app.
+    [TestCase]
+    public void EveryModelHasItsFile()
+    {
+        foreach (var m in Art.Models) AssertThat(Art.File((m.SameAs ?? m.Name) + ".glb").Length).IsGreater(0);
+    }
+
     // Blocks of flats are compared with each other in FlatsTest. A block with one entrance is narrower than a house, but taller.
     [TestCase]
     public void EachBandIsTallerAndWiderThanTheOneBefore()

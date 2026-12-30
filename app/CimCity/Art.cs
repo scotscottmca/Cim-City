@@ -6,9 +6,9 @@ using System.Text.Json;
 
 // One model of the art folder, from models.json, which tools/art/bake-app.mjs fills in. Room is for the inside of a building, in
 // metres, and those are in rooms.json. A house that opens has the number of its colour Scheme, and InView: the box, in metres, that has to be in view
-// when it's open. A block of flats has its number of entrances and of storeys in Flats. File is the name
-// of its file, where that's another model's. The rest of what's in that file is the record of each model (statement 68, docs/kenney-models.md).
-sealed record Model(string Name, string? Texture, double[] Size, double Low, double Scale, int Cell, int? Band, string? Joins, Dictionary<string, string>? Paint, bool Cut = false, double[]? Far = null, bool Room = false, int? Scheme = null, double[]? InView = null, Place[]? Places = null, int[]? Flats = null, string? File = null)
+// when it's open. A block of flats has its number of entrances and of storeys in Flats. SameAs is the
+// model whose file it shares, in other colours. The rest of what's in that file is the record of each model (statement 68, docs/kenney-models.md).
+sealed record Model(string Name, string? Texture, double[] Size, double Low, double Scale, int Cell, int? Band, string? Joins, Dictionary<string, string>? Paint, bool Cut = false, double[]? Far = null, bool Room = false, int? Scheme = null, double[]? InView = null, Place[]? Places = null, int[]? Flats = null, string? SameAs = null)
 {
     public float Height => (float)(Size[1] * Scale);
     // How high its middle is. A block of flats has a lawn, which the pavement would hide if the block didn't stand on top of it.
