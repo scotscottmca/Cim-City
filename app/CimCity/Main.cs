@@ -80,7 +80,7 @@ public partial class Main : Control
         _city = GetNode<CityView>("%City");
         _city.Pointed += PutUpSign;
         _city.Moved += () => { _awaited = null; Follow(); };
-        _city.Clicked += GoIn;
+        _city.Clicked += b => GoIn(b);
         _inside = GetNode<Inside>("%Inside");
         _inside.Left += ComeOut;
         _inside.Followed += Follow;
