@@ -7,7 +7,8 @@ using Godot;
 
 public partial class CityView
 {
-    static readonly Color Dark = new(.1f, .1f, .12f), Blue = new(.25f, .6f, 1.6f);
+    // The Compatibility renderer multiplies the colours as they look, and not as light: there the same number is far darker.
+    static readonly Color Dark = RenderingServer.GetCurrentRenderingMethod() == "gl_compatibility" ? new(.3f, .3f, .33f) : new(.1f, .1f, .12f), Blue = new(.25f, .6f, 1.6f);
 
     readonly List<(MultiMesh Many, int[] Goods)> _stock = [];
     readonly List<GeometryInstance3D> _shelves = [];

@@ -980,6 +980,7 @@ public class SceneTest
             ShotOfAll($"threads-{count}-near-{choice}");
             AssertThat(city.CloseUp).IsTrue();
             AssertThat(back.Text).IsEqual("Back to the building");
+            AssertThat(Up(inside).Count()).IsEqual(1);   // only the chosen group's
             var goods = city.Shop!.Goods;
             for (var n = 0; n < goods.Count; n++) AssertThat(city.IsLit(n)).IsEqual(goods[n].Who.Any(group.Contains));
             AssertThat(goods.Where((_, n) => city.IsLit(n)).All(g => new Rect2(Vector2.Zero, city.Size).HasPoint(city.Spot(g.X, g.Y, g.Z)))).IsTrue();

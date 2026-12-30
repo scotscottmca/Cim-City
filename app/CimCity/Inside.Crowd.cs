@@ -222,7 +222,8 @@ public partial class Inside
             AddSign(text, chosen).SetPressedNoSignal(on);
             _spots.Add(shop.SignOf(who));
         }
-        var signed = _groups.Where(g => g.Members.Count > 1).Take(Signed).ToList();
+        // Close to one group, another one's sign could stand before the wrong shelves.
+        var signed = near != null ? [] : _groups.Where(g => g.Members.Count > 1).Take(Signed).ToList();
         if (_groups.FirstOrDefault(g => ReferenceEquals(g.Members, _picked)) is { } picked && !signed.Contains(picked)) signed.Add(picked);
         foreach (var g in signed) Sign($"{g.Name}\n{crowd.Says(g)}", g.Members, () => PickGroup(g), ReferenceEquals(g.Members, _picked) && _one == null);
         foreach (var good in shop.Goods.Take(Math.Min(shop.OnTheFloor, Looks)))
