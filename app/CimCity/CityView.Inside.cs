@@ -152,7 +152,7 @@ public partial class CityView
             var flats = (_house as Flats)?.Homes;
             var dark = flats == null ? null : _dark.Select(n => flats[n]).ToHashSet();
             var rooms = _dark.Select(n => _house.Rooms[n].Room).ToList();
-            var shade = new ShaderMaterial { Shader = Shade };
+            var shade = new ShaderMaterial { Shader = Gloom };
             shade.SetShaderParameter("strength", AsItLooks ? .7f : .9f);
             shade.SetShaderParameter("back", new Projection(_place.AffineInverse()));
             shade.SetShaderParameter("count", dark == null ? rooms.Count : 0);
@@ -174,7 +174,7 @@ public partial class CityView
     internal bool IsDark(int who) => _dark.Contains(who);
 
     // Shadow over what's already drawn: over all of a model, or over some of the rooms in it.
-    Shader Shade => _shade ??= new Shader { Code = """
+    Shader Gloom => _gloom ??= new Shader { Code = """
         shader_type spatial;
         render_mode unshaded, cull_back, depth_draw_never, shadows_disabled, fog_disabled;
         uniform float strength;
@@ -191,7 +191,7 @@ public partial class CityView
             ALPHA = strength;
         }
         """ };
-    Shader? _shade;
+    Shader? _gloom;
 
     void LightWindows()
     {
