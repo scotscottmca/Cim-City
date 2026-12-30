@@ -497,6 +497,7 @@ public class SceneTest
         AssertThat(string.Join(" ", inside.Rows.Select(r => r.ButtonPressed))).IsEqual("False False True False");
         await _runner.AwaitMillis(300);
         ShotOfAll($"house-resident-{choice}");
+        AssertThat(inside.GetNode<Control>("%Body").GetGlobalRect().Grow(1).Encloses(properties.GetGlobalRect())).IsTrue();
         if (Art.HasRooms)
         {
             inside.Signs[0].EmitSignal(BaseButton.SignalName.Pressed);

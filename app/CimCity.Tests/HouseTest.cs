@@ -138,7 +138,8 @@ public class HouseTest
         AssertThat(Told(s)).IsEqual("Thing 1: ; ; - | Thing 2: ; ; - | Thing 3: ; ; -");
         AssertThat(s.Key).IsEqual("a room for each instance. The furniture means nothing.");
         AssertThat(s.About).IsEqual("");
-        AssertThat(new Story("Win32_LogicalDisk", Some(1)).Key).IsEqual("a room for each disk, with a cardboard box for each tenth of it that's in use.");
+        AssertThat(new Story("Win32_LogicalDisk", Some(2)).Key).IsEqual("a room for each disk, with a cardboard box for each tenth of it that's in use.");
+        AssertThat(new Story("Win32_LogicalDisk", Some(1)).Key).IsEqual("one disk, with the whole house to itself, and a cardboard box for each tenth of it that's in use.");
     }
 
     static string Title(string name, Resident r) => new Story(name, [r]).Residents[0].Title;

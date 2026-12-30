@@ -178,7 +178,7 @@ public partial class Inside : PanelContainer
         GetNode<Control>("%LinksTitle").Visible = links.Count > 0;
     }
 
-    void Choose(int who)
+    async void Choose(int who)
     {
         for (var n = 0; n < _rows.Count; n++) _rows[n].SetPressedNoSignal(n == who);
         for (var n = 0; n < _signs.Count; n++) _signs[n].SetPressedNoSignal(n == who);
@@ -192,7 +192,8 @@ public partial class Inside : PanelContainer
         }
         _properties.Show();
         _properties.ScrollToItem(_properties.GetRoot().GetFirstChild());
-        Callable.From(() => { if (_properties.Visible) _body.EnsureControlVisible(_properties); }).CallDeferred();   // once it has its place
+        for (var n = 0; n < 2; n++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);   // until then it has no place
+        if (IsInsideTree() && _properties.IsVisibleInTree()) _body.EnsureControlVisible(_properties);
     }
 
     void Leave() { if (Visible) Left?.Invoke(); }

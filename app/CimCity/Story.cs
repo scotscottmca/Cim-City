@@ -21,7 +21,7 @@ sealed class Story
         if (Disk.Has(name))
         {
             About = Disk.About(name);
-            Key = "a room for each disk, with a cardboard box for each tenth of it that's in use.";
+            Key = (residents.Count == 1 ? "one disk, with the whole house to itself, and" : "a room for each disk, with") + " a cardboard box for each tenth of it that's in use.";
             var disks = residents.Select(r => Disk.Of(name, r)!).ToList();
             if (disks.Any(d => d.Full != null)) tiles.AddRange([(Bytes(disks.Sum(d => (decimal)d.Size)), "in total"), (Bytes(disks.Sum(d => (decimal)d.Free)), "free")]);
             Residents = [.. disks.Select((d, n) => d.Tell(d.Label == "" ? titles[n] : $"{titles[n]}  {d.Label}"))];

@@ -142,7 +142,7 @@ public partial class CityView
         foreach (var n in _roof) { n.Transform = _place * new Transform3D(Basis.Identity, Vector3.Up * Up * lift); n.Transparency = fade; n.Visible = fade < 1; n.CastShadow = lift > 0 ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On; }
         foreach (var n in _front) { n.Transform = _place * new Transform3D(Basis.Identity, Vector3.Down * Down * fall); n.Visible = fall < 1; }
         foreach (var n in _sinking) { n.Position = Vector3.Down * _sink * Ease(time / .6f); n.Visible = time < .6f; }
-        if (_air != null) _air.AmbientLightEnergy = Ambient + .3f * Openness;   // the walls keep much of the sun out of the rooms
+        if (_air != null) _air.AmbientLightEnergy = Ambient + .15f * Openness;   // the walls keep much of the sun out of the rooms
         Redraw();
         Posed?.Invoke();
     }
