@@ -85,7 +85,7 @@ tar --passphrase (Get-Content ~/cim-city-art-password.txt) -xf CimCity.zip
 
 A thing that no ANIMPIC pack has is CIM City's own, scripted and modelled in Blender (#104). Kenney's models are never mixed with ANIMPIC's. They only stand in for them, and no release is built with them. So that both kinds of build work, a new model goes into both sets under the same name:
 
-- **ANIMPIC:** edit `models.json` in `cim-city-art` and run its `bake.mjs`. It also makes up to four simpler versions of each model, for far away. What's inside a building is in this set only: it's marked `room`, is in metres, and ends up in `rooms.json`. Every piece of the house was placed by hand in `house.json`, and nothing in the app arranges furniture.
+- **ANIMPIC:** edit `models.json` in `cim-city-art` and run its `bake.mjs`. It also makes up to four simpler versions of each model, for far away. What's inside a building is in this set only: it's marked `room`, is in metres, and ends up in `rooms.json`. Every piece of the house was placed by hand in `house.json`, and nothing in the app arranges furniture. Push the result there, then put its commit in `ref` in `.github/workflows/app.yml`, because CI builds with exactly that one.
 - **Kenney:**
   1. Edit its entry in `CimCity/art/models.json`: the kit, the file, how wide it is on its plot, what it's used for and what it looks like.
   2. Run `node tools/art/bake-app.mjs` with `KENNEY_PACK` set to the path of Kenney Game Assets All-in-1 3.9.0. It copies the models, measures them, draws the 2D pictures and writes `docs/kenney-models.md`.
