@@ -40,6 +40,8 @@ public partial class Main : Control
     readonly System.Collections.Concurrent.ConcurrentQueue<(Building building, Tally tally)> _counted = [];
     readonly Dictionary<Building, (Settlement place, District district)> _homes = [];
     CityView _city = null!;
+    Inside _inside = null!;
+    int _visits;
     Census? _census;
     Crews? _crews;
     readonly HashSet<Building> _sized = [];   // counted at least once
@@ -75,6 +77,10 @@ public partial class Main : Control
         _city = GetNode<CityView>("%City");
         _city.Pointed += PutUpSign;
         _city.Moved += Follow;
+        _city.Clicked += GoIn;
+        _inside = GetNode<Inside>("%Inside");
+        _inside.Left += ComeOut;
+        _inside.Followed += Follow;
         _heading.Text = "Reading this device's namespaces...";
         var time = Stopwatch.StartNew();
         try
@@ -121,7 +127,8 @@ public partial class Main : Control
         try
         {
             time.Restart();
-            _city.Build(city, _threeD, Drawing.IsSoftware(RenderingServer.GetVideoAdapterName()));
+            var slow = Drawing.IsSoftware(RenderingServer.GetVideoAdapterName());
+            _city.Build(city, _threeD, slow);
             var biggest = city.Settlements.MaxBy(s => s.Town.Classes.Count)!;
             _city.Look(new Vector2(biggest.Centre.X, biggest.Centre.Y), 50);
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
@@ -180,7 +187,7 @@ public partial class Main : Control
         if (_census == null || _crews == null) return;
         if (_census.Paused = GetWindow().Mode == Window.ModeEnum.Minimized) return;
         _crews.Advance(delta, _city.Resize);
-        _city.Move(_crews.Pieces.ToList(), delta);
+        if (_city.Visible) _city.Move(_crews.Pieces.ToList(), delta);
     }
 
     // The sign over the city: the class whose building is under the pointer, or the namespace whose ground is closed off.
@@ -188,7 +195,7 @@ public partial class Main : Control
     {
         var sign = GetNode<Control>("%Sign");
         sign.Visible = b != null || closed != null;
-        if (b != null) sign.GetNode<Label>("Text").Text = $"{Named(b.Class)}\n{_homes[b].place.Town.Path}, {_homes[b].district.Name}\n{Residents(b)}";
+        if (b != null) sign.GetNode<Label>("Text").Text = $"{Named(b.Class)}\n{_homes[b].place.Town.Path}, {_homes[b].district.Name}\n{Residents(b)}{(CanGoIn(b) ? "\nClick to go inside" : "")}";
         else if (closed?.Town.Problem is { } p) sign.GetNode<Label>("Text").Text = $"{closed.Town.Path}\n{Whole(p)}";
     }
 
@@ -197,13 +204,66 @@ public partial class Main : Control
         : t.Count is not { } n ? "Never counted: it's abstract, it links other classes, or reading it is slow or has side effects"
         : n >= Art.Top ? $"{Art.Top:N0} instances or more" : Count(n, "instance", "instances");
 
+    // Only the houses have an inside so far (#85).
+    bool CanGoIn(Building b) => _tallies.TryGetValue(b, out var t) && t.Problem == null && t.Count is { } n && House.Fits(n) && _city.BandOf(b) is 1 or 2;
+
+    // The view flies to the house while its residents are read, and then the roof comes off. The panel takes the place of the list.
+    async void GoIn(Building b)
+    {
+        if (!CanGoIn(b)) return;
+        var (visit, ns) = (++_visits, _homes[b].place.Town.Path);
+        GetNode<Control>("%Sign").Hide();
+        _region.Hide();
+        _inside.Enter(Names.Friendly(b.Class), b.Class, ns);
+        try
+        {
+            _city.GoIn(b);
+            var (residents, problem) = await Region.Get(t => _reader.Residents(ns, b.Class, House.Most + 1, t), ClassLimit, _stop.Token);
+            if (_stop.IsCancellationRequested || visit != _visits) return;   // the user has left again
+            if (problem != null) { _inside.Say(Whole(problem)); _log.Write($"{ns}:{b.Class}, inside: {Text(problem)} ({problem.Reason})"); return; }
+            if (residents!.Count == 0) { _inside.Say("Nobody lives here any more: the class has no instances now."); return; }
+            if (!House.Fits(residents.Count)) { _inside.Say($"The class has more than {House.Most} instances now, so it's moving to a bigger building. There's no way into those yet."); return; }
+            if (Art.HasRooms) _city.Furnish(new House(_city.Home, b.Class, residents));
+            _inside.Furnish(b.Class, residents);
+
+            var (links, unlinked) = await Region.Get(t => _reader.Links(ns, b.Class, t), ClassLimit, _stop.Token);
+            if (_stop.IsCancellationRequested || visit != _visits) return;
+            if (unlinked != null) { _log.Write($"{ns}:{b.Class}, its links: {Text(unlinked)} ({unlinked.Reason})"); return; }
+            var near = _homes[b].place.Districts.SelectMany(d => d.Buildings).ToDictionary(h => h.Class, StringComparer.OrdinalIgnoreCase);
+            _inside.Link([.. links!.Where(near.ContainsKey).Select(l => (Named(near[l].Class), near[l]))]);
+        }
+        catch (OperationCanceledException) { }   // the window has closed
+        catch (Exception e)
+        {
+            _log.Write($"{b.Class}: the inside couldn't be drawn: {e}");
+            if (visit == _visits) _inside.Say($"Couldn't draw this: {e.Message}");
+        }
+    }
+
+    void ComeOut()
+    {
+        _visits++;
+        _inside.Close();
+        _region.Show();
+        _city.GoOut();
+        _city.GrabFocus();
+    }
+
+    void Follow(Building b)
+    {
+        ComeOut();
+        _city.Look(new Vector2(b.At.X, b.At.Y), 14);
+    }
+
+    // The building of a class's row, once there's a city.
+    Building? BuildingOf(TreeItem row) => City?.Settlements.FirstOrDefault(s => s.Town.Path == row.GetParent().GetText(0))?.Districts.SelectMany(d => d.Buildings).FirstOrDefault(b => b.Class == row.GetMetadata(0).AsString());
+
     // A row chosen in the list: the view goes there.
     void GoTo()
     {
         if (City == null || _region.GetSelected() is not { } row) return;
         var town = row.GetParent() == _region.GetRoot();
-        var place = City.Settlements.FirstOrDefault(s => s.Town.Path == (town ? row : row.GetParent()).GetText(0));
-        var at = town ? place?.Centre : place?.Districts.SelectMany(d => d.Buildings).FirstOrDefault(b => b.Class == row.GetMetadata(0).AsString())?.At;
+        var at = town ? City.Settlements.FirstOrDefault(s => s.Town.Path == row.GetText(0))?.Centre : BuildingOf(row)?.At;
         if (at is { } c) _city.Look(new Vector2(c.X, c.Y), town ? 50 : 14);
     }
 
@@ -296,12 +356,13 @@ public partial class Main : Control
         _heading.Text = $"Reading this device's namespaces... {_order.Count:N0} so far";
     }
 
-    // A double-click or Enter: a namespace folds or unfolds, a class is read.
+    // A double-click or Enter: a namespace folds or unfolds, the user goes into a house, and any other class is read.
     async void Open()
     {
         var row = _region.GetSelected();
         if (row == null) return;
         if (row.GetParent() == _region.GetRoot()) { row.Collapsed = !row.Collapsed; return; }
+        if (BuildingOf(row) is { } home && CanGoIn(home)) { GoIn(home); return; }
         string ns = row.GetParent().GetText(0), name = row.GetMetadata(0).AsString();
         row.SetText(1, "Reading...");
         Hover(row, "");

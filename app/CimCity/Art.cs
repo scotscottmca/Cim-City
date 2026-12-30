@@ -4,19 +4,25 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 
-// One model of the art folder, from models.json, which tools/art/bake-app.mjs fills in. The rest of what's in that file is the
-// record of each model (statement 68, docs/kenney-models.md).
-sealed record Model(string Name, string? Texture, double[] Size, double Low, double Scale, int Cell, int? Band, string? Joins, Dictionary<string, string>? Paint, bool Cut = false, double[]? Far = null)
+// One model of the art folder, from models.json, which tools/art/bake-app.mjs fills in. Room is for the inside of a building, in
+// metres, and those are in rooms.json. A house that opens has the number of its colour Scheme, and InView: the box, in metres, that has to be in view
+// when it's open. The rest of what's in that file is the record of each model (statement 68, docs/kenney-models.md).
+sealed record Model(string Name, string? Texture, double[] Size, double Low, double Scale, int Cell, int? Band, string? Joins, Dictionary<string, string>? Paint, bool Cut = false, double[]? Far = null, bool Room = false, int? Scheme = null, double[]? InView = null, Place[]? Places = null)
 {
     public float Height => (float)(Size[1] * Scale);
     // Whether a point this far from the middle of its plot, at any turn, is over the model.
     public bool Covers(double x, double y) => Math.Max(Math.Abs(x), Math.Abs(y)) <= Math.Max(Size[0], Size[2]) * Scale / 2;
 }
 
+// A resident's room: its floor (the least x, y and z, then the most), the spot its sign points at, and where up to ten boxes go: x, y, z, degrees and
+// which of the two kinds. In metres from the middle of the house, whose front is towards -z.
+sealed record Place(double[] Room, double[] Sign, double[][] Boxes);
+
 // Which model stands for what. The files are inside the app itself.
 static class Art
 {
-    public static readonly IReadOnlyList<Model> Models = JsonSerializer.Deserialize<List<Model>>(File("models.json"), JsonSerializerOptions.Web)!;
+    public static readonly IReadOnlyList<Model> Models = [.. Listed("models.json"), .. typeof(Art).Assembly.GetManifestResourceInfo("art/rooms.json") != null ? Listed("rooms.json") : []];
+    static List<Model> Listed(string file) => JsonSerializer.Deserialize<List<Model>>(File(file), JsonSerializerOptions.Web)!;
 
     public static byte[] File(string name)
     {
@@ -28,6 +34,9 @@ static class Art
 
     public static int Of(string name) => Index[name];
     static readonly Dictionary<string, int> Index = Models.Select((m, n) => (m.Name, n)).ToDictionary(m => m.Name, m => m.n);
+
+    // Only the licensed models have rooms: a build without them shows a class's residents in the panel alone.
+    public static readonly bool HasRooms = Index.ContainsKey("rooms-1");
 
     // The eight size bands (statement 13), by number of instances.
     static readonly int[] From = [0, 1, 2, 5, 20, 100, 500, 2000];

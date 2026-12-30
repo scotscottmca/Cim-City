@@ -8,7 +8,7 @@ using Microsoft.Management.Infrastructure.Options;
 // Reads WMI on this device, in this process. It only ever reads.
 static class Wmi
 {
-    public static readonly Reader Reader = new(NamespaceNames, ClassNames, ReadClass, CountInstances);
+    public static readonly Reader Reader = new(NamespaceNames, ClassNames, ReadClass, CountInstances) { Residents = ReadInstances, Links = LinkedClasses };
 
     // The names of the namespaces directly inside one. WMI lists a namespace here even when this user can't open it.
     public static IReadOnlyList<string> NamespaceNames(string ns, CancellationToken stop)
@@ -42,8 +42,7 @@ static class Wmi
     {
         using var session = CimSession.Create(null);
         using var options = new CimOperationOptions { CancellationToken = stop };
-        using (var c = session.GetClass(ns, name, options))
-            if (IsInstaller(c)) throw new NotReadException("Reading this class makes Windows Installer check every installed program, and it may repair some.");
+        using (var c = session.GetClass(ns, name, options)) Refuse(c);
         options.KeysOnly = true;
         options.Flags = CimOperationFlags.PolymorphismShallow;
         using var first = session.EnumerateInstances(ns, name, options).FirstOrDefault();
@@ -65,6 +64,64 @@ static class Wmi
             using (i) if (++n >= most) break;
         stop.ThrowIfCancellationRequested();
         return n;
+    }
+
+    // A class's own instances with all their properties, up to most. Shallow, as above.
+    public static IReadOnlyList<Resident> ReadInstances(string ns, string name, int most, CancellationToken stop)
+    {
+        using var session = CimSession.Create(null);
+        using var options = new CimOperationOptions { CancellationToken = stop };
+        using (var c = session.GetClass(ns, name, options)) Refuse(c);
+        options.Flags = CimOperationFlags.PolymorphismShallow;
+        var all = new List<Resident>();
+        foreach (var i in session.EnumerateInstances(ns, name, options))
+            using (i)
+            {
+                all.Add(new Resident([.. i.CimInstanceProperties.Select(p => (p.Name, Kept(p.Value)))], [.. i.CimInstanceProperties.Where(p => p.Flags.HasFlag(CimFlags.Key)).Select(p => p.Name)]));
+                if (all.Count >= most) break;
+            }
+        stop.ThrowIfCancellationRequested();
+        return all;
+    }
+
+    // The classes at the other end of a class's associations, sorted: its own, or when it has none, those of the nearest parent
+    // that does. A distant parent would link every disk to FireWire. Only classes that can have instances. It reads no instance, but every class of the namespace, which takes a second or so: once for each namespace.
+    public static IReadOnlyList<string> LinkedClasses(string ns, string name, CancellationToken stop)
+    {
+        using var session = CimSession.Create(null);
+        using var options = new CimOperationOptions { CancellationToken = stop };
+        var family = new List<string>();
+        for (var next = name; !string.IsNullOrEmpty(next) && !family.Contains(next);)
+        {
+            family.Add(next);
+            using var c = session.GetClass(ns, next, options);
+            next = c.CimSuperClassName;
+        }
+        if (!Associations.TryGetValue(ns, out var known))
+        {
+            var (ends, abstracts) = (new List<string[]>(), new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+            foreach (var c in session.EnumerateClasses(ns, null, options))
+                using (c)
+                {
+                    if (c.CimClassQualifiers["Abstract"] != null) abstracts.Add(c.CimSystemProperties.ClassName);
+                    else if (c.CimClassQualifiers["Association"] != null) ends.Add([.. c.CimClassProperties.Where(p => p.CimType == CimType.Reference).Select(p => p.ReferenceClassName).OfType<string>()]);
+                }
+            stop.ThrowIfCancellationRequested();
+            known = Associations[ns] = [.. ends.Select(e => (e, e.Where(n => !abstracts.Contains(n)).ToArray()))];
+        }
+        bool Is(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
+        return family.Select(f => known.Where(a => a.ends.Any(e => Is(e, f))).SelectMany(a => a.real).Where(n => !family.Any(o => Is(n, o))).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList())
+            .FirstOrDefault(l => l.Count > 0) ?? [];
+    }
+    // Each association's classes, and those of them that can have instances
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string[] ends, string[] real)[]> Associations = new(StringComparer.OrdinalIgnoreCase);
+
+    // An instance inside another one goes when that one does, so its text is kept instead.
+    static object? Kept(object? value) => value switch { CimInstance i => i.ToString(), CimInstance[] all => all.Select(i => i.ToString()).ToArray(), _ => value };
+
+    static void Refuse(CimClass c)
+    {
+        if (IsInstaller(c)) throw new NotReadException("Reading this class makes Windows Installer check every installed program, and it may repair some.");
     }
 
     // Windows Installer's provider checks every installed product when any of its classes is read, and may repair them.
