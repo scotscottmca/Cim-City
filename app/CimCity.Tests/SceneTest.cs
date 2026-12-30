@@ -726,7 +726,7 @@ public class SceneTest
         AssertThat(Indoors.GetNode<Label>("%Class").Text).IsEqual("The computer");
         AssertThat(Indoors.GetNode<Label>("%Where").Text).IsEqual($"{Computer} in root");
         AssertThat(Indoors.GetNode<Label>("%Key").Text).IsEqual("In the building: nothing. What's in the computer is the city around it.");
-        AssertThat(Tiles(Indoors)).IsEqual("1 instance|32.0 GB memory|8 logical processors");
+        AssertThat(Tiles(Indoors)).IsEqual("1 instance|32.0 GB memory|8 logical CPUs");
         AssertThat(Text(Indoors.Rows.Single())).IsEqual("TEST-PC Contoso Model 5");
         AssertThat(Indoors.GetNode<Tree>("%Properties").IsVisibleInTree()).IsTrue();
         AssertThat(Indoors.GetNode<Tree>("%Properties").GetRoot().GetChildCount()).IsEqual(6);

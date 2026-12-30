@@ -31,7 +31,7 @@ sealed class Story
             About = "This computer itself. Most of the other classes describe a part of it.";
             Key = "nothing. What's in the computer is the city around it.";
             if (residents[0]["TotalPhysicalMemory"] is ulong memory) tiles.Add((Bytes(memory), "memory"));
-            if (residents[0]["NumberOfLogicalProcessors"] is uint n) tiles.Add(($"{n:N0}", n == 1 ? "logical processor" : "logical processors"));
+            if (residents[0]["NumberOfLogicalProcessors"] is uint n) tiles.Add(($"{n:N0}", n == 1 ? "logical CPU" : "logical CPUs"));
             Residents = [.. residents.Select((r, i) => new Told(titles[i], "", $"{Resident.Text(r["Manufacturer"])} {Resident.Text(r["Model"])}".Trim()))];
         }
         else if (Disk.Has(name))
