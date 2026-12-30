@@ -66,6 +66,7 @@ Older examples get these wrong. (Docs: upgrading to [4.7](https://docs.godotengi
 ## Models
 
 - **Record each model's size in metres** when it's added (#103). It's what a Blender model beside it has to match (#104).
+- **Before adding a field to `Model`, look for its name in both lists of models.** `art/models.json` here and the licensed one are read into the same record, and a field in one can mean something else in the other. `file` was taken: Kenney's list has the kit's file name there, and every free build failed. Run the tests without the licensed models as well. (Seen here, #85)
 - **For our own models (#104), Blender can run a script with no window:** `blender -b -P <script>.py`, ending in `bpy.ops.export_scene.gltf`. That's a way for CI to check that a script gives the same model again. (Reported)
 
 ## Tools we looked at
