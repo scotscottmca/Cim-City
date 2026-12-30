@@ -1005,7 +1005,7 @@ public class SceneTest
         {
             var many = Enumerable.Range(0, Art.Most + 5).Select(i => new Resident([("Name", $"Thing {i}"), ("Kind", $"kind {i % 12}")], ["Name"])).ToArray();
             var reader = WithOne("Thing", many, null, Art.Top);
-            var (_, city, _, at) = await OpenAtTheDisks(reader with { Residents = (ns, c, most, stop) => { if (slow && most > Art.Top) { stop.WaitHandle.WaitOne(20000); stop.ThrowIfCancellationRequested(); } return reader.Residents(ns, c, most, stop); } }, "Thing");
+            var (_, city, _, at) = await OpenAtTheDisks(reader with { Residents = (ns, c, most, stop) => { if (slow && most > Art.Top + 1) { stop.WaitHandle.WaitOne(20000); stop.ThrowIfCancellationRequested(); } return reader.Residents(ns, c, most, stop); } }, "Thing");
             Click(city, at);
             var inside = await WaitShop();
             var read = slow ? Art.Top : Art.Most;
