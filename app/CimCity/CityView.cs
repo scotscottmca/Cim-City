@@ -17,7 +17,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs
     readonly SubViewport _port = new() { RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled, GuiDisableInput = true, OwnWorld3D = true };
     readonly Dictionary<(int, int), Block> _blocks = [];
     readonly Dictionary<Cell, Building> _plots = [];
-    readonly Dictionary<Building, int> _bands = [];
+    readonly Dictionary<Building, int> _sizes = [];
     readonly HashSet<(int, int)> _changed = [];
     readonly Dictionary<Building, Mark> _marks = [];
     readonly Dictionary<Cell, Settlement> _closed = [];   // the ground of the namespaces that can't be read
@@ -87,7 +87,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs
             {
                 Of(b.At.X, b.At.Y).Buildings.Add(b);
                 _plots[b.At] = b;
-                _bands[b] = 0;
+                _sizes[b] = 0;
             }
         }
         Vector2 low = new(map.Roads.Min(c => c.X), map.Roads.Min(c => c.Y)), high = new(map.Roads.Max(c => c.X), map.Roads.Max(c => c.Y));
@@ -116,19 +116,19 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs
         block.Standing = [.. Stand(Paved(block), 1), .. Stand(Upright(block).Where(p => !_away.Contains(p)), 3)];
     }
 
-    IEnumerable<Piece> Paved(Block block) => block.Buildings.Select(b => Scenery.Ground(b, _bands[b])).OfType<Piece>();
-    IEnumerable<Piece> Upright(Block block) => block.Others.Concat(block.Buildings.Where(b => b != _taken).Select(b => Scenery.House(b, _bands[b])))
+    IEnumerable<Piece> Paved(Block block) => block.Buildings.Select(b => Scenery.Ground(b, _sizes[b])).OfType<Piece>();
+    IEnumerable<Piece> Upright(Block block) => block.Others.Concat(block.Buildings.Where(b => b != _taken).Select(b => Scenery.House(b, _sizes[b])))
         .Concat(block.Buildings.Where(_marks.ContainsKey).SelectMany(b => Scenery.Around([b.At], _marks[b])));
 
-    // The building grows or shrinks to its size band, at once.
-    internal void Resize(Building b, int band)
+    // The building grows or shrinks to its size, at once.
+    internal void Resize(Building b, int size)
     {
-        if (!_bands.TryGetValue(b, out var old) || old == band) return;
-        _bands[b] = band;
+        if (!_sizes.TryGetValue(b, out var old) || old == size) return;
+        _sizes[b] = size;
         _changed.Add(BlockAt(b.At.X, b.At.Y));
     }
 
-    internal int BandOf(Building b) => _bands[b];
+    internal int SizeOf(Building b) => _sizes[b];
     internal Mark? MarkOf(Building b) => _marks.TryGetValue(b, out var m) ? m : null;
 
     // A fence or roadworks round the building, or nothing any more.
@@ -313,6 +313,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs
     }
 
     readonly Dictionary<string, ImageTexture> _textures = [];
+    ImageTexture Sheet(string name) => _textures.TryGetValue(name, out var texture) ? texture : _textures[name] = Picture(name);
 
     // The kit's own mesh, with simpler ones for when it's far away.
     internal Mesh MeshOf(int model)
@@ -322,7 +323,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs
         // Disposed here: left to .NET they can go after the engine has, which crashes at exit.
         using var document = new GltfDocument();
         using var state = new GltfState();
-        var error = document.AppendFromBuffer(Art.File(m.Name + ".glb"), "", state);
+        var error = document.AppendFromBuffer(Art.File((m.File ?? m.Name) + ".glb"), "", state);
         if (error != Error.Ok) throw new InvalidOperationException($"{m.Name}.glb can't be read: {error}");
         using var from = state.GetMeshes()[0];
         using var made = from.Mesh;
@@ -332,7 +333,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs
             paint.Metallic = 0;
             if (m.Texture is { } name)
             {
-                if (!_textures.TryGetValue(name, out var texture)) _textures[name] = texture = Picture(name);
+                var texture = Sheet(name);
                 // A palette of plain colours, or pictures of leaves with nothing between them.
                 (paint.AlbedoTexture, paint.AlbedoColor, paint.TextureFilter) = (texture, Colors.White, m.Cut ? BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps : BaseMaterial3D.TextureFilterEnum.Nearest);
                 if (m.Cut) (paint.Transparency, paint.AlphaScissorThreshold, paint.CullMode) = (BaseMaterial3D.TransparencyEnum.AlphaScissor, .4f, BaseMaterial3D.CullModeEnum.Disabled);
@@ -431,7 +432,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs
     internal Building? At(Vector2 on)
     {
         Building? Over(Vector2 g, float height) =>
-            _plots.TryGetValue(new Cell(Mathf.RoundToInt(g.X), Mathf.RoundToInt(g.Y)), out var b) && Art.Models[Art.Building(b.Class, _bands[b])] is var m
+            _plots.TryGetValue(new Cell(Mathf.RoundToInt(g.X), Mathf.RoundToInt(g.Y)), out var b) && Art.Models[Art.Building(b.Class, _sizes[b])] is var m
                 && height <= m.Height && m.Covers(g.X - b.At.X, g.Y - b.At.Y) ? b : null;
         if (!_threeD) return Over(Ground(on), 0);
         var (from, way) = Ray(on);

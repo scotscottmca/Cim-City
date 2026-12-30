@@ -176,8 +176,8 @@ public partial class Main : Control
             _city.Close(c.building, c.tally.Problem?.Mark);
             if (c.tally.Count is not { } n) continue;   // a read that fails later on leaves the building as it is
             // The first count is the size it has. After that, a crew changes it.
-            if (_sized.Add(c.building)) _city.Resize(c.building, Art.Band(n));
-            else _crews!.Call(c.building, _city.BandOf(c.building), Art.Band(n, _city.BandOf(c.building)));
+            if (_sized.Add(c.building)) _city.Resize(c.building, Art.Size(n));
+            else _crews!.Call(c.building, _city.SizeOf(c.building), Art.Size(n, _city.SizeOf(c.building)));
         }
     }
 
@@ -204,27 +204,41 @@ public partial class Main : Control
         : t.Count is not { } n ? "Never counted: it's abstract, it links other classes, or reading it is slow or has side effects"
         : n >= Art.Top ? $"{Art.Top:N0} instances or more" : Count(n, "instance", "instances");
 
-    // Only the houses have an inside so far (#85).
-    bool CanGoIn(Building b) => _tallies.TryGetValue(b, out var t) && t.Problem == null && t.Count is { } n && House.Fits(n) && _city.BandOf(b) is 1 or 2;
+    // Only the houses and the blocks of flats have an inside so far (#85).
+    bool CanGoIn(Building b) => _tallies.TryGetValue(b, out var t) && t.Problem == null && t.Count is > 0 and var n && n <= Art.Holds(_city.SizeOf(b));
 
-    // The view flies to the house while its residents are read, and then the roof comes off. The panel takes the place of the list.
+    // The view flies to the building while its residents are read, and then it opens. The panel takes the place of the list.
+    const int Linked = 5000;   // instances of an association, at most
     async void GoIn(Building b)
     {
         if (!CanGoIn(b)) return;
-        var (visit, ns) = (++_visits, _homes[b].place.Town.Path);
+        var (visit, ns, most) = (++_visits, _homes[b].place.Town.Path, Art.Holds(_city.SizeOf(b)));
         GetNode<Control>("%Sign").Hide();
         _region.Hide();
         _inside.Enter(Names.Friendly(b.Class), b.Class, ns);
         try
         {
             _city.GoIn(b);
-            var (residents, problem) = await Region.Get(t => _reader.Residents(ns, b.Class, House.Most + 1, t), ClassLimit, _stop.Token);
+            var (residents, problem) = await Region.Get(t => _reader.Residents(ns, b.Class, most + 1, t), ClassLimit, _stop.Token);
             if (_stop.IsCancellationRequested || visit != _visits) return;   // the user has left again
             if (problem != null) { _inside.Say(Whole(problem)); _log.Write($"{ns}:{b.Class}, inside: {Text(problem)} ({problem.Reason})"); return; }
             if (residents!.Count == 0) { _inside.Say("Nobody lives here any more: the class has no instances now."); return; }
-            if (!House.Fits(residents.Count)) { _inside.Say($"The class has more than {House.Most} instances now, so it's moving to a bigger building. There's no way into those yet."); return; }
-            if (Art.HasRooms) _city.Furnish(new House(_city.Home, b.Class, residents));
-            _inside.Furnish(b.Class, residents);
+            if (residents.Count > most) { _inside.Say($"The class has more than {most} instances now, so it's moving to a bigger building. Try again in a few minutes."); return; }
+
+            // For some classes another one says which of them are in use. Without it, nothing is said about that.
+            IReadOnlyList<Resident>? linked = null;
+            if (most > House.Most && Story.Needs(b.Class) is { } other)
+            {
+                (linked, problem) = await Region.Get(t => _reader.Residents(ns, other, Linked, t), ClassLimit, _stop.Token);
+                if (_stop.IsCancellationRequested || visit != _visits) return;
+                if (problem != null) _log.Write($"{ns}:{other}, for {b.Class}: {Text(problem)} ({problem.Reason})");
+            }
+            var flats = Art.HasRooms && _city.Home.Flats != null;
+            if (most > House.Most) residents = Story.Sorted(b.Class, residents);
+            var story = new Story(b.Class, residents, linked, most <= House.Most ? null : flats ? Flats.Holds(_city.Home) - residents.Count : 0);
+            Interior? home = !Art.HasRooms ? null : flats ? new Flats(_city.Home, b.Class, [.. story.Residents.Select(r => r.Used)]) : new House(_city.Home, b.Class, residents);
+            if (home != null) _city.Furnish(home);
+            _inside.Furnish(story, residents, home);
 
             var (links, unlinked) = await Region.Get(t => _reader.Links(ns, b.Class, t), ClassLimit, _stop.Token);
             if (_stop.IsCancellationRequested || visit != _visits) return;
