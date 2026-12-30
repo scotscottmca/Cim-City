@@ -34,6 +34,7 @@ public class SceneTest
         _restarts.Clear();
         _fine = 150;
         Main.Fresh = TimeSpan.FromSeconds(30);
+        Census.Limit = TimeSpan.FromSeconds(5);
         Main.Restart = (_, args) => { _restarts.Add(string.Join(" ", args)); return true; };
     }
 
@@ -107,9 +108,11 @@ public class SceneTest
     }
 
     // Opens the made-up device and waits until its city is drawn and counted.
-    async Task<(Main main, CityView city)> OpenCity()
+    Task<(Main main, CityView city)> OpenCity() => OpenCityOf(Fake);
+
+    async Task<(Main main, CityView city)> OpenCityOf(Reader reader)
     {
-        Main.Reader = Fake;
+        Main.Reader = reader;
         Main.MachineId = () => "0f8fad5b-d9cb-469f-a165-70867728950e";
         await Open(10);
         var (main, city) = ((Main)_runner!.Scene(), _runner.Scene().GetNode<CityView>("%City"));
@@ -381,6 +384,181 @@ public class SceneTest
         await _runner.AwaitMillis(300);
         AssertThat(_runner.Scene().GetNode<Control>("%Sign").GetNode<Label>("Text").Text).IsEqual("Fines Hall\nFine\nroot\\good, Civic Centre\n150 instances\nClick to go inside");
         _runner.Scene().GetViewport().GetTexture().GetImage().SavePng(Path.Combine(Here(), "out", $"names-{Method}.png"));
+    }
+
+    // ---------- search and "go direct" (#86) ----------
+
+    Finder Finder => _runner!.Scene().GetNode<Finder>("%Finder");
+    LineEdit Box => _runner!.Scene().GetNode<LineEdit>("%Search");
+    string SignText => _runner!.Scene().GetNode<Control>("%Sign") is { Visible: true } sign ? sign.GetNode<Label>("Text").Text : "";
+
+    // A key as the window gets it, so that whatever has the focus answers.
+    async Task Press(Key key, bool ctrl = false, char typed = '\0')
+    {
+        foreach (var down in new[] { true, false })
+        {
+            _runner!.Scene().GetViewport().PushInput(new InputEventKey { Keycode = key, CtrlPressed = ctrl, Unicode = typed, Pressed = down });
+            await _runner.AwaitIdleFrame();
+        }
+    }
+
+    async Task Type(string text) { foreach (var c in text) await Press(Key.None, false, c); }
+
+    static string Says(Control row) => string.Join("|", row.FindChildren("*", "Label", true, false).Select(l => ((Label)l).Text));
+    static Button Direct(Control row) => (Button)row.FindChild("Direct", true, false);
+    static Button Tour(Control row) => (Button)row.FindChild("Tour", true, false);
+
+    // Statements 29 and 30: by either name, in every namespace, with both ways there on every result.
+    [TestCase("TwoD")]
+    [TestCase("ThreeD")]
+    public async Task ASearchFindsAClassInEveryNamespace(string choice)
+    {
+        Main.Settings.Save(Enum.Parse<Choice>(choice));
+        await OpenCity();
+        AssertThat(Finder.IsVisibleInTree()).IsFalse();
+        await Press(Key.F, true);
+        await Type("fines hall");
+        AssertThat(List.IsVisibleInTree()).IsFalse();
+        AssertThat(string.Join("\n", Finder.Rows.Select(Says))).IsEqual("Fines Hall|Fine|root, Civic Centre\nFines Hall|Fine|root\\good, Civic Centre");
+        AssertThat(Finder.GetNode<Label>("%Found").Text).IsEqual("2 classes");
+        foreach (var row in Finder.Rows) AssertThat(Direct(row).IsVisibleInTree() && Tour(row).IsVisibleInTree()).IsTrue();
+        await _runner!.AwaitMillis(300);
+        ShotOfAll($"search-{choice}");
+        var side = Finder.GetGlobalRect().Grow(1);
+        foreach (var row in Finder.Rows) AssertThat(side.Encloses(row.GetGlobalRect()) && row.GetGlobalRect().Encloses(Direct(row).GetGlobalRect())).IsTrue();
+        await Type("x");
+        AssertThat(Finder.Rows.Count).IsEqual(0);
+        AssertThat(Finder.GetNode<Label>("%Found").Text).IsEqual("No class has that in its name");
+        // Escape puts the list back.
+        await Press(Key.Escape);
+        AssertThat(Finder.IsVisibleInTree() || Box.Text != "").IsFalse();
+        AssertThat(List.IsVisibleInTree()).IsTrue();
+    }
+
+    // Statement 34: there's no flight, not even where there would be one.
+    [TestCase("TwoD")]
+    [TestCase("ThreeD")]
+    public async Task GoingDirectSkipsTheFlight(string choice)
+    {
+        Main.Settings.Save(Enum.Parse<Choice>(choice));
+        var (_, city, home, at) = await OpenAtTheDisks(WithDisks(4));
+        // Control: with a graphics card, a click does fly.
+        city.Flies = choice == "ThreeD";
+        Click(city, at);
+        var far = city.Distance;
+        await WaitInside(4);
+        AssertThat(city.Distance < far * .9f).IsEqual(city.Flies);
+        Indoors.GetNode<Button>("%Back").EmitSignal(BaseButton.SignalName.Pressed);
+        await WaitOutside();
+
+        city.Look(city.Middle + new Vector2(8, 5), 30);
+        await Press(Key.F, true);
+        await Type("logicaldisk");
+        Direct(Finder.Rows.Single()).EmitSignal(BaseButton.SignalName.Pressed);
+        AssertThat(city.Indoors).IsTrue();   // in the same frame
+        far = city.Distance;
+        AssertThat(city.Middle.DistanceTo(new Vector2(home.At.X, home.At.Y))).IsLess(.01f);
+        for (var i = 0; i < 100 && Indoors.Rows.Count < 4; i++) await _runner!.AwaitIdleFrame();
+        AssertThat(city.Open).IsTrue();
+        AssertThat(Math.Abs(city.Distance / far - 1)).IsLess(.05f);
+        AssertThat(Finder.IsVisibleInTree() || List.IsVisibleInTree()).IsFalse();
+        await _runner!.AwaitMillis(300);
+        ShotOfAll($"direct-{choice}");
+    }
+
+    // The done-when list's "with the keyboard alone": Enter takes the first result, and the arrow keys reach the others.
+    [TestCase]
+    public async Task SearchWorksWithTheKeyboardAlone()
+    {
+        var (main, city, _, _) = await OpenAtTheDisks(WithDisks(4));
+        await Press(Key.F, true);
+        AssertThat(Box.HasFocus() && Box.IsEditing()).IsTrue();
+        await Type("disk");
+        await Press(Key.Enter);
+        await WaitInside(4);
+        // From inside one building straight to another.
+        await Press(Key.F, true);
+        await Type("fine");
+        AssertThat(Indoors.IsVisibleInTree()).IsFalse();
+        await Press(Key.Escape);
+        AssertThat(Indoors.IsVisibleInTree() && city.Indoors).IsTrue();   // nothing was chosen, so the user is still there
+        await Press(Key.F, true);
+        await Type("i");   // in both names
+        AssertThat(Finder.Rows.Count).IsEqual(2);
+        await Press(Key.Down);
+        AssertThat(Direct(Finder.Rows[0]).HasFocus()).IsTrue();
+        await Press(Key.Down);
+        AssertThat(Direct(Finder.Rows[1]).HasFocus()).IsTrue();
+        await Press(Key.Up);
+        await Press(Key.Up);
+        AssertThat(Box.HasFocus()).IsTrue();
+        await Press(Key.Down);
+        await Press(Key.Down);
+        await Press(Key.Enter);
+        var fine = Homes(main).First(b => b.Class == "Fine").At;
+        AssertThat(city.Middle.DistanceTo(new Vector2(fine.X, fine.Y))).IsLess(.01f);
+        AssertThat(city.Indoors && !Finder.IsVisibleInTree()).IsTrue();
+    }
+
+    // There's no way in, so the user arrives in front of it, and the sign says why.
+    [TestCase]
+    public async Task GoingDirectToAClosedClassStopsOutside()
+    {
+        var (main, city) = await OpenCity();
+        foreach (var (name, says) in new[] { ("Denied", "Fenced off: you don't have permission\nnot for you"), ("Failed", "Roadworks. Couldn't read: an error\nthe provider said no") })
+        {
+            await Press(Key.F, true);
+            await Type(name);
+            Direct(Finder.Rows[1]).EmitSignal(BaseButton.SignalName.Pressed);
+            var b = Homes(main).First(b => b.Class == name && city.Middle.DistanceTo(new Vector2(b.At.X, b.At.Y)) < .01f);
+            AssertThat(main.City!.Settlements.First(s => s.Town.Path == @"root\good").Districts.SelectMany(d => d.Buildings).Contains(b)).IsTrue();
+            AssertThat(SignText).StartsWith($"{Names.Friendly(name)}\n{name}\nroot\\good").EndsWith(says);
+            AssertThat(city.Indoors).IsFalse();
+            AssertThat(List.IsVisibleInTree()).IsTrue();
+        }
+    }
+
+    // Counting every class takes minutes. The one the user goes to is counted next, and then they're inside, unless they've moved on.
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task AClassThatIsNotCountedYetOpensOnceItIs(bool moved)
+    {
+        using var go = new ManualResetEventSlim();
+        Census.Limit = TimeSpan.FromSeconds(30);
+        Main.Reader = WithDisks(4) with { Count = (_, _, _, _) => { go.Wait(20000); return 4; } };
+        Main.MachineId = () => "0f8fad5b-d9cb-469f-a165-70867728950e";
+        await Open(10);
+        for (var i = 0; i < 100 && !Box.Editable; i++) await _runner!.AwaitMillis(100);
+        await Press(Key.F, true);
+        await Type("disk");
+        await Press(Key.Enter);
+        AssertThat(City.Indoors).IsFalse();
+        AssertThat(SignText).EndsWith("Not counted yet");
+        if (moved) City.Look(City.Middle + new Vector2(3, 0), City.Wide);
+        go.Set();
+        if (!moved) { await WaitInside(4); return; }
+        for (var i = 0; i < 100 && Homes((Main)_runner!.Scene()).Any(b => ((Main)_runner.Scene()).Residents(b) == "Not counted yet"); i++) await _runner.AwaitMillis(100);
+        await _runner!.AwaitMillis(300);
+        AssertThat(City.Indoors).IsFalse();
+    }
+
+    // Some classes are in every namespace. They're shown a page at a time, and all of them can be reached.
+    [TestCase]
+    public async Task ManyResultsComeAPageAtATime()
+    {
+        Main.Reader = Fake with { Namespaces = (_, _) => [], Classes = (_, _) => [.. Enumerable.Range(100, Finder.Page * 2 + 5).Select(n => $"Thing_{n}")] };
+        await OpenCityOf(Main.Reader);
+        await Press(Key.F, true);
+        await Type("thing");
+        AssertThat(Finder.GetNode<Label>("%Found").Text).IsEqual($"{Finder.Page * 2 + 5} classes");
+        var more = Finder.GetNode<Button>("%MoreFound");
+        foreach (var n in new[] { Finder.Page, Finder.Page * 2, Finder.Page * 2 + 5 })
+        {
+            AssertThat(Finder.Rows.Count).IsEqual(n);
+            AssertThat(more.Visible).IsEqual(n < Finder.Page * 2 + 5);
+            if (more.Visible) more.EmitSignal(BaseButton.SignalName.Pressed);
+        }
+        AssertThat(Finder.Rows.Select(r => Says(r)).Distinct().Count()).IsEqual(Finder.Page * 2 + 5);
     }
 
     // ---------- inside a house (#85) ----------
