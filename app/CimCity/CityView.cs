@@ -73,6 +73,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs
     internal void Build(CityMap map, bool threeD, bool half)
     {
         (_half, _threeD) = (half, threeD);
+        Flies = threeD && !half && DisplayServer.AccessibilityShouldReduceAnimation() != 1;
         _sharp = GetWindow().ContentScaleFactor / (half ? 2 : 1);
         if (threeD) SetUp3D(); else SetUp2D();
 

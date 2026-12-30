@@ -44,7 +44,7 @@ public partial class Inside : PanelContainer
 
     const string Value = "Value";
 
-    static StyleBoxFlat Box(string colour, int margin)
+    internal static StyleBoxFlat Box(string colour, int margin)
     {
         var box = new StyleBoxFlat { BgColor = new Color(colour) };
         box.SetCornerRadiusAll(6);
@@ -156,7 +156,7 @@ public partial class Inside : PanelContainer
     }
 
     // An ordinary button, with an edge so that it can be told from the panel.
-    static Button Edged(Button b)
+    internal static Button Edged(Button b)
     {
         foreach (var (state, c) in new[] { ("normal", "#232527"), ("hover", "#333a42"), ("pressed", "#1b64be") })
         {
@@ -168,7 +168,7 @@ public partial class Inside : PanelContainer
         return b;
     }
 
-    static Label Line(string text, int size, bool quiet = false)
+    internal static Label Line(string text, int size, bool quiet = false)
     {
         var line = new Label { Text = text, MouseFilter = MouseFilterEnum.Ignore, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
         line.AddThemeFontSizeOverride("font_size", size);

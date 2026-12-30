@@ -12,7 +12,7 @@ readonly record struct Tally(int? Count, Unreadable? Problem);
 // the processor that statement 51 gives to reading WMI.
 sealed class Census(Reader reader, IReadOnlyList<(string ns, Building building)> all)
 {
-    static readonly TimeSpan Limit = TimeSpan.FromSeconds(5);
+    internal static TimeSpan Limit = TimeSpan.FromSeconds(5);   // the tests change it
     const double Share = .02;
 
     // Slow to read, or with side effects: today's app leaves out the same ones (Skip in desktop/CimCity.Desktop/Program.cs).
