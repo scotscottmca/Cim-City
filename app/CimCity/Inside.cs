@@ -218,7 +218,7 @@ public partial class Inside : PanelContainer
     void Leave()
     {
         if (!Visible) return;
-        if (!_city.Close) { Left?.Invoke(); return; }
+        if (!_city.CloseUp) { Left?.Invoke(); return; }
         _city.MoveTo(null);
         foreach (var b in _rows.Concat(_signs)) b.SetPressedNoSignal(false);
         _properties.Hide();
@@ -253,14 +253,14 @@ public partial class Inside : PanelContainer
     void PutUpSigns()
     {
         if (_signs.Count == 0 || !_city.Furnished) return;
-        GetNode<Button>("%Back").Text = _city.Close ? "Back to the building" : "Back to the city";
+        GetNode<Button>("%Back").Text = _city.CloseUp ? "Back to the building" : "Back to the city";
         const float gap = 6;
         var places = new List<Rect2>();
         var up = new List<Control>();
         for (var n = 0; n < _floors.Count; n++)
         {
             var sign = _floors[n];
-            (sign.Visible, sign.Modulate) = (_city.Openness > 0 && !_city.Close, new Color(1, 1, 1, _city.Openness));
+            (sign.Visible, sign.Modulate) = (_city.Openness > 0 && !_city.CloseUp, new Color(1, 1, 1, _city.Openness));
             if (!sign.Visible) continue;
             var size = sign.GetThemeFont("font").GetStringSize(sign.Text, HorizontalAlignment.Left, -1, 13) + new Vector2(12, 10);
             places.Add(new Rect2(_city.FloorOf(n) - size / 2, size));

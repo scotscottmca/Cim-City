@@ -44,7 +44,7 @@ public partial class CityView
     internal bool Open => Indoors && _time > 0 && _time == _goal && _closer == (_who == null ? 0 : 1) && (_house != null || !Art.HasRooms);
     internal float Openness => _house == null ? 0 : Ease((_time - 2.1f) / (Opened - 2.1f));
     internal float Distance { get; private set; }   // of the camera
-    internal bool Close => _who != null;           // the view has moved in to one flat, or is on its way there
+    internal bool CloseUp => _who != null;           // the view has moved in to one flat, or is on its way there
     internal event Action? Posed;                    // the picture of the open house has changed
     internal event Action<int>? RoomClicked;
 

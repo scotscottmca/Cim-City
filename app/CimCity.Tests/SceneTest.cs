@@ -724,7 +724,7 @@ public class SceneTest
         else inside.Rows[1].EmitSignal(BaseButton.SignalName.Pressed);
         var properties = inside.GetNode<Tree>("%Properties");
         AssertThat(properties.GetRoot().GetChild(2).GetText(1)).IsEqual("Ethernet 12");
-        AssertThat(city.Close).IsFalse();   // it's all in view as it is
+        AssertThat(city.CloseUp).IsFalse();   // it's all in view as it is
         inside.GetNode<Button>("%Back").EmitSignal(BaseButton.SignalName.Pressed);
         await WaitOutside();
         AssertThat(city.At(at) == home).IsTrue();
@@ -754,8 +754,8 @@ public class SceneTest
             var far = city.Distance;
             time.Restart();
             Click(city, city.RoomOf(43));
-            for (var i = 0; i < 100 && !(city.Close && city.Open); i++) await _runner!.AwaitMillis(50);
-            AssertThat(city.Close).IsTrue();
+            for (var i = 0; i < 100 && !(city.CloseUp && city.Open); i++) await _runner!.AwaitMillis(50);
+            AssertThat(city.CloseUp).IsTrue();
             AssertThat(city.Distance).IsLess(far / 2);
             await _runner!.AwaitMillis(500);
             ShotOfAll($"block-one-{choice}");
@@ -765,9 +765,9 @@ public class SceneTest
             AssertThat(inside.Floors.Any(f => f.Visible)).IsFalse();
             AssertThat(back.Text).IsEqual("Back to the building");
             back.EmitSignal(BaseButton.SignalName.Pressed);
-            for (var i = 0; i < 100 && city.Close; i++) await _runner.AwaitMillis(50);
+            for (var i = 0; i < 100 && city.CloseUp; i++) await _runner.AwaitMillis(50);
             await _runner.AwaitMillis(1000);
-            AssertThat(city.Close).IsFalse();
+            AssertThat(city.CloseUp).IsFalse();
             AssertThat(city.Indoors && inside.IsVisibleInTree()).IsTrue();
             AssertThat(MathF.Abs(city.Distance - far)).IsLess(.01f);
         }
