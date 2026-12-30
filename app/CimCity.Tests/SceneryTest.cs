@@ -74,8 +74,13 @@ public class SceneryTest
     [TestCase(1999, 6)]
     [TestCase(2000, 7)]
     [TestCase(1000000, 7)]
-    public void TheNumberOfInstancesChoosesTheSizeBand(int instances, int band) => AssertThat(Art.Band(instances)).IsEqual(band);
+    public void TheNumberOfInstancesChoosesTheSizeBand(int instances, int band)
+    {
+        // Blocks of flats come in more sizes than one for each band (FlatsTest).
+        foreach (var n in Enumerable.Range(0, 50)) AssertThat(Art.Models[Art.Building("Class" + n, Art.Size(instances))].Band).IsEqual(band);
+    }
 
+    // Blocks of flats are compared with each other in FlatsTest. A block with one entrance is narrower than a house, but taller.
     [TestCase]
     public void EachBandIsTallerAndWiderThanTheOneBefore()
     {
@@ -83,19 +88,23 @@ public class SceneryTest
         for (var b = 1; b < 8; b++)
         {
             AssertThat(Of(b).Count).IsGreater(0);
+            if (Of(b).Any(m => m.Flats != null) && Of(b - 1).Any(m => m.Flats != null)) continue;
             AssertThat(Of(b).Min(m => m.Height)).IsGreater(Of(b - 1).Max(m => m.Height));
+            if (Of(b).Concat(Of(b - 1)).Any(m => m.Flats != null)) continue;
             AssertThat(Of(b).Min(m => Math.Max(m.Size[0], m.Size[2]) * m.Scale)).IsGreater(Of(b - 1).Max(m => Math.Max(m.Size[0], m.Size[2]) * m.Scale));
         }
     }
 
     [TestCase]
-    public void AClassKeepsItsBuildingAndBothModelsOfABandAreUsed()
+    public void AClassKeepsItsBuildingAndEveryModelOfASizeIsUsed()
     {
-        for (var band = 0; band < 8; band++)
+        var used = new HashSet<int>();
+        for (var size = 0; size <= Art.Size(Art.Top); size++)
         {
-            AssertThat(Art.Building("Win32_Process", band)).IsEqual(Art.Building("Win32_Process", band));
-            AssertThat(Enumerable.Range(0, 100).Select(n => Art.Building("Class" + n, band)).Distinct().Count()).IsEqual(Art.Models.Count(m => m.Band == band));
+            AssertThat(Art.Building("Win32_Process", size)).IsEqual(Art.Building("Win32_Process", size));
+            used.UnionWith(Enumerable.Range(0, 100).Select(n => Art.Building("Class" + n, size)));
         }
+        AssertThat(used.Count).IsEqual(Art.Models.Count(m => m.Band != null));
     }
 
     // Every road tile opens to each road beside it, and to nothing else.
@@ -119,7 +128,7 @@ public class SceneryTest
     {
         foreach (var b in Districts.SelectMany(d => d.Buildings))
         {
-            var p = Scenery.House(b, 3);
+            var p = Scenery.House(b, Art.Size(100));
             AssertThat(new Cell((int)p.X, (int)p.Y) == b.At).IsTrue();
             AssertThat(b.At + Cell.Ways[p.Turn] == b.Front).IsTrue();
         }

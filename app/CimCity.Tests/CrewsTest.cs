@@ -74,12 +74,13 @@ public class CrewsTest
     public void ACountOnTheEdgeOfABandDoesNotKeepCallingCrews()
     {
         // It grows at the edge, and shrinks only when it's a tenth below it.
-        AssertThat(Art.Band(20, 3)).IsEqual(4);
-        AssertThat(Art.Band(19, 4)).IsEqual(4);
-        AssertThat(Art.Band(17, 4)).IsEqual(3);
-        AssertThat(Art.Band(1801, 7)).IsEqual(7);
-        AssertThat(Art.Band(3, 7)).IsEqual(2);
-        AssertThat(Art.Band(0, 1)).IsEqual(0);
+        int big = Art.Size(100), top = Art.Size(2000);
+        AssertThat(Art.Size(100, big - 1)).IsEqual(big);
+        AssertThat(Art.Size(95, big)).IsEqual(big);
+        AssertThat(Art.Size(85, big)).IsEqual(Art.Size(85)).IsLess(big);
+        AssertThat(Art.Size(1801, top)).IsEqual(top);
+        AssertThat(Art.Size(3, top)).IsEqual(2);
+        AssertThat(Art.Size(0, 1)).IsEqual(0);
         // One visit in ten minutes, whatever the count does, and then the size it has by that time.
         var crews = new Crews(Map);
         var (b, band) = (All[0], 0);

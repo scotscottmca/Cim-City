@@ -39,7 +39,7 @@ jobs:
         if: env.LICENSED == 'true'
         with:
           repository: scotscottmca/cim-city-art
-          ref: b51428b4aa705d317a281871dcfe7e4858255297   # the models this version of the app was made with
+          ref: 1f46258111a2235300e3194d425809ca8c5d9535   # the models this version of the app was made with
           ssh-key: ${{ secrets.ART_KEY }}
           path: licensed
           persist-credentials: false

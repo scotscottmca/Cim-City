@@ -141,12 +141,12 @@ public class SceneTest
     {
         Main.Settings.Save(Enum.Parse<Choice>(choice));
         var (main, city) = await OpenCity();
-        foreach (var b in Homes(main)) AssertThat(city.BandOf(b)).IsEqual(b.Class == "Fine" ? Art.Band(150) : 0);
+        foreach (var b in Homes(main)) AssertThat(city.SizeOf(b)).IsEqual(b.Class == "Fine" ? Art.Size(150) : 0);
         var fine = Homes(main).First(b => b.Class == "Fine");
         city.Look(new Vector2(fine.At.X, fine.At.Y), 12);
         await _runner!.AwaitMillis(300);
         // The pointer at half the building's height, as a user would point at it.
-        var at = city.On(new Vector2(fine.At.X, fine.At.Y), Art.Models[Art.Building("Fine", Art.Band(150))].Height / 2);
+        var at = city.On(new Vector2(fine.At.X, fine.At.Y), Art.Models[Art.Building("Fine", Art.Size(150))].Height / 2);
         AssertThat(city.At(at) == fine).IsTrue();
         city._GuiInput(new InputEventMouseMotion { Position = at });
         var sign = _runner.Scene().GetNode<Control>("%Sign");
@@ -169,12 +169,12 @@ public class SceneTest
         _fine = 3000;
         for (var i = 0; i < 400 && city.Moving < 5; i++) await _runner!.AwaitMillis(100);
         AssertThat(city.Moving).IsGreaterEqual(5);   // a truck, and what it puts out
-        AssertThat(city.BandOf(fine)).IsEqual(Art.Band(150));
+        AssertThat(city.SizeOf(fine)).IsEqual(Art.Size(150));
         await _runner!.AwaitMillis(300);
         Shot(city, $"crew-{choice}");
         for (var i = 0; i < 400 && city.Moving > 0; i++) await _runner.AwaitMillis(100);
         AssertThat(city.Moving).IsEqual(0);
-        AssertThat(city.BandOf(fine)).IsEqual(7);
+        AssertThat(city.SizeOf(fine)).IsEqual(Art.Size(3000));
         Shot(city, $"after-crew-{choice}");
     }
 
@@ -525,7 +525,7 @@ public class SceneTest
         Main.Settings.Save(Choice.ThreeD);
         var (main, city, home, _) = await OpenAtTheDisks(WithDisks(4));
         city.GoIn(home);
-        city.Furnish(new House(Art.Models[Art.Building(home.Class, city.BandOf(home))], home.Class, Disks));
+        city.Furnish(new House(Art.Models[Art.Building(home.Class, city.SizeOf(home))], home.Class, Disks));
         var far = new List<float>();
         foreach (var t in new[] { 0f, .5f, 1f, 1.5f, 1.9f, 2.1f, 2.5f })
         {
@@ -627,7 +627,7 @@ public class SceneTest
         read = () => [];
         AssertThat(await Enter()).IsEqual("Nobody lives here any more: the class has no instances now.");
         read = () => [.. Disks, .. Disks];
-        AssertThat(await Enter()).IsEqual("The class has more than 4 instances now, so it's moving to a bigger building. There's no way into those yet.");
+        AssertThat(await Enter()).IsEqual("The class has more than 4 instances now, so it's moving to a bigger building. Try again in a few minutes.");
     }
 
     // A slow class doesn't hold the window up, and its answer isn't shown to someone who has left.
@@ -663,6 +663,170 @@ public class SceneTest
         inside.Rows[0].EmitSignal(BaseButton.SignalName.Pressed);
         await _runner!.AwaitMillis(300);
         ShotOfAll($"device-{name}");
+    }
+
+    // ---------- inside a block of flats (#85) ----------
+
+    const string Nets = "Win32_NetworkAdapter", Groups = "Win32_LoadOrderGroup";
+    static readonly Resident[] Adapters = [.. Enumerable.Range(0, 16).Select(i => new Resident([("DeviceID", $"{i}"), ("Name", i is 10 or 12 or 14 ? "Hyper-V Virtual Ethernet Adapter" : $"WAN Miniport ({i})"), ("NetConnectionID", i is 10 or 12 or 14 ? $"Ethernet {i}" : null), ("NetConnectionStatus", i is 10 or 12 or 14 ? (ushort)2 : null), ("Speed", i == 12 ? 1000000000UL : null)], ["DeviceID"]))];
+    static readonly Resident[] LoadOrder = [.. Enumerable.Range(1, 79).Select(i => new Resident([("Name", $"Group {i}"), ("GroupOrder", (uint)i)], ["Name"]))];
+    static readonly Resident[] Members = [.. Enumerable.Range(1, 200).Select(i => i * 7 % 79 + 1).Where(i => i % 4 != 0).Select((g, i) => new Resident([("GroupComponent", $"Win32_LoadOrderGroup (Name = \"Group {g}\")"), ("PartComponent", $"Win32_Service (Name = \"s{i}\")")], []))];
+
+    static Reader WithOne(string name, Resident[] own, Func<Resident[]>? linked = null, int? counted = null) => Fake with
+    {
+        Namespaces = (_, _) => [],
+        Classes = (_, _) => [name, "Fine"],
+        Count = (_, c, _, _) => c == name ? counted ?? own.Length : _fine,
+        Residents = (_, c, most, _) => [.. (c == name ? own : linked?.Invoke() ?? []).Take(most)]
+    };
+
+    static void FlatsAreInTheirPlaces(CityView city, int residents)
+    {
+        for (var n = 0; n < residents; n++)
+        {
+            AssertThat(new Rect2(Vector2.Zero, city.Size).HasPoint(city.RoomOf(n))).IsTrue();
+            AssertThat(city.RoomAt(city.RoomOf(n)) == n).IsTrue();
+        }
+    }
+
+    static List<Button> Up(Inside inside) => [.. inside.Signs.Where(s => s.Visible)];
+    static void NoSignsOverlap(CityView city, IEnumerable<Control> signs)
+    {
+        var all = signs.Select(s => s.GetRect()).ToList();
+        for (var a = 0; a < all.Count; a++)
+        {
+            AssertThat(new Rect2(Vector2.Zero, city.Size).Encloses(all[a])).IsTrue();
+            for (var b = 0; b < a; b++) AssertThat(all[a].Intersects(all[b])).IsFalse();
+        }
+    }
+
+    [TestCase("TwoD")]
+    [TestCase("ThreeD")]
+    public async Task ClickingABlockOfFlatsGoesInside(string choice)
+    {
+        Main.Settings.Save(Enum.Parse<Choice>(choice));
+        var (_, city, home, at) = await OpenAtTheDisks(WithOne(Nets, Adapters), Nets);
+        ShotOfAll($"flats-before-{choice}");
+        city._GuiInput(new InputEventMouseMotion { Position = at });
+        AssertThat(_runner!.Scene().GetNode<Control>("%Sign").GetNode<Label>("Text").Text).EndsWith("16 instances\nClick to go inside");
+        Click(city, at);
+        var inside = await WaitInside(16);
+        AssertThat(Tiles(inside)).IsEqual("16 instances|3 connected|13 not connected");
+        ShotOfAll($"flats-{choice}");
+        if (Art.HasRooms)
+        {
+            FlatsAreInTheirPlaces(city, 16);
+            AssertThat(Up(inside).Count).IsEqual(16);
+            NoSignsOverlap(city, Up(inside));
+            AssertThat(Colours(city.Texture.GetImage())).IsGreater(100);
+            Click(city, city.RoomOf(1));
+        }
+        else inside.Rows[1].EmitSignal(BaseButton.SignalName.Pressed);
+        var properties = inside.GetNode<Tree>("%Properties");
+        AssertThat(properties.GetRoot().GetChild(2).GetText(1)).IsEqual("Ethernet 12");
+        AssertThat(city.Close).IsFalse();   // it's all in view as it is
+        inside.GetNode<Button>("%Back").EmitSignal(BaseButton.SignalName.Pressed);
+        await WaitOutside();
+        AssertThat(city.At(at) == home).IsTrue();
+        await _runner.AwaitMillis(300);
+        ShotOfAll($"flats-after-{choice}");
+    }
+
+    // 79 flats at once: a sign for each floor. Choosing one moves in to it, and the way back is through the whole block.
+    [TestCase("TwoD")]
+    [TestCase("ThreeD")]
+    public async Task ABigBlockShowsItAllAndThenOneFlat(string choice)
+    {
+        Main.Settings.Save(Enum.Parse<Choice>(choice));
+        var (_, city, _, at) = await OpenAtTheDisks(WithOne(Groups, LoadOrder, () => Members), Groups);
+        var time = System.Diagnostics.Stopwatch.StartNew();
+        Click(city, at);
+        var inside = await WaitInside(79);
+        Console.WriteLine($"79 flats, {choice}, {Method}: open after {time.Elapsed.TotalSeconds:F1} s");
+        ShotOfAll($"block-{choice}");
+        var back = inside.GetNode<Button>("%Back");
+        if (Art.HasRooms)
+        {
+            FlatsAreInTheirPlaces(city, 79);
+            AssertThat(Up(inside).Count).IsEqual(0);
+            AssertThat(inside.Floors.Count(f => f.Visible)).IsEqual(10);
+            NoSignsOverlap(city, inside.Floors);
+            var far = city.Distance;
+            time.Restart();
+            Click(city, city.RoomOf(43));
+            for (var i = 0; i < 100 && !(city.Close && city.Open); i++) await _runner!.AwaitMillis(50);
+            AssertThat(city.Close).IsTrue();
+            AssertThat(city.Distance).IsLess(far / 2);
+            await _runner!.AwaitMillis(500);
+            ShotOfAll($"block-one-{choice}");
+            AssertThat(inside.Signs[43].Visible && inside.Signs[43].ButtonPressed).IsTrue();
+            AssertThat(Up(inside).Count).IsBetween(4, 15);
+            NoSignsOverlap(city, Up(inside));
+            AssertThat(inside.Floors.Any(f => f.Visible)).IsFalse();
+            AssertThat(back.Text).IsEqual("Back to the building");
+            back.EmitSignal(BaseButton.SignalName.Pressed);
+            for (var i = 0; i < 100 && city.Close; i++) await _runner.AwaitMillis(50);
+            await _runner.AwaitMillis(1000);
+            AssertThat(city.Close).IsFalse();
+            AssertThat(city.Indoors && inside.IsVisibleInTree()).IsTrue();
+            AssertThat(MathF.Abs(city.Distance - far)).IsLess(.01f);
+        }
+        AssertThat(back.Text).IsEqual("Back to the city");
+        back.EmitSignal(BaseButton.SignalName.Pressed);
+        await WaitOutside();
+    }
+
+    // Between one flat and ninety-nine, to be looked at: the smallest block, one with laundries, and the biggest.
+    [TestCase(5)]
+    [TestCase(33)]
+    [TestCase(99)]
+    public async Task EveryBlockHasRoomForItsOwn(int residents)
+    {
+        Main.Settings.Save(Choice.ThreeD);
+        var (_, city, _, at) = await OpenAtTheDisks(WithOne("Thing", [.. Enumerable.Range(1, residents).Select(i => new Resident([("Name", $"Thing {i}")], ["Name"]))]), "Thing");
+        ShotOfAll($"block-of-{residents}-outside");
+        Click(city, at);
+        await WaitInside(residents);
+        ShotOfAll($"block-of-{residents}");
+        if (Art.HasRooms) FlatsAreInTheirPlaces(city, residents);
+    }
+
+    // The front lifts off on the way in.
+    [TestCase]
+    public async Task TheFrontOfABlockLiftsOff()
+    {
+        if (!Art.HasRooms) return;
+        Main.Settings.Save(Choice.ThreeD);
+        var (_, city, home, _) = await OpenAtTheDisks(WithOne(Nets, Adapters), Nets);
+        city.GoIn(home);
+        city.Furnish(new Flats(city.Home, Nets, [.. Enumerable.Range(0, 16).Select(i => (bool?)(i < 3))]));
+        foreach (var t in new[] { 1.5f, 1.9f, 2.5f })
+        {
+            city.Pose(t);
+            await _runner!.AwaitMillis(300);
+            Shot(city, $"front-off-{t:F1}");
+        }
+    }
+
+    // What says who's in use can't be read: everyone is still shown, and nobody is called unused.
+    [TestCase]
+    public async Task ABlockOpensWithoutWhatItIsLinkedTo()
+    {
+        var (_, city, _, at) = await OpenAtTheDisks(WithOne(Groups, LoadOrder, () => throw new InvalidOperationException("the provider said no")), Groups);
+        Click(city, at);
+        var inside = await WaitInside(79);
+        AssertThat(Tiles(inside)).IsEqual("79 instances");
+    }
+
+    [TestCase]
+    public async Task ABlockThatIsTooSmallNowSaysSo()
+    {
+        var (_, city, _, at) = await OpenAtTheDisks(WithOne(Groups, LoadOrder, null, 6), Groups);
+        Click(city, at);
+        var says = Indoors.GetNode<Label>("%Says");
+        for (var i = 0; i < 100 && (!says.IsVisibleInTree() || says.Text.StartsWith("Reading")); i++) await _runner!.AwaitMillis(50);
+        AssertThat(says.Text).IsEqual($"The class has more than {Art.Holds(Art.Size(6))} instances now, so it's moving to a bigger building. Try again in a few minutes.");
+        AssertThat(Indoors.Rows.Count).IsEqual(0);
     }
 
     [TestCase]
