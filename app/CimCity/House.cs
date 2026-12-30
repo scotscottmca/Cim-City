@@ -24,8 +24,8 @@ sealed class House
     {
         var n = residents.Count;
         if (!Fits(n)) throw new ArgumentException($"{n} residents don't fit in a house");
-        var parts = new List<(int, Part)> { (Art.Of($"shell-{on.Colours}"), Part.Stays), (Art.Of($"front-{on.Colours}"), Part.Front), (Art.Of($"roof-{on.Colours}"), Part.Roof) };
-        if (n > 1) parts.Add((Art.Of($"inner-{on.Colours}-{n}"), Part.Stays));   // one resident has no walls inside
+        var parts = new List<(int, Part)> { (Art.Of($"shell-{on.Scheme}"), Part.Stays), (Art.Of($"front-{on.Scheme}"), Part.Front), (Art.Of($"roof-{on.Scheme}"), Part.Roof) };
+        if (n > 1) parts.Add((Art.Of($"inner-{on.Scheme}-{n}"), Part.Stays));   // one resident has no walls inside
         var rooms = Art.Of($"rooms-{n}");
         parts.Add((rooms, Part.Stays));
         (Parts, Rooms) = (parts, Art.Models[rooms].Places!);

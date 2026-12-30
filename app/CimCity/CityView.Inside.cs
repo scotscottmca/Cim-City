@@ -64,7 +64,7 @@ public partial class CityView
         if (_model.Fit != null)
         {
             _taken = b;
-            foreach (var (part, list) in new (string, List<GeometryInstance3D>?)[] { ("shell", null), ("front", _front), ("roof", _roof) }) Bring(Art.Of($"{part}-{_model.Colours}"), Transform3D.Identity, list);
+            foreach (var (part, list) in new (string, List<GeometryInstance3D>?)[] { ("shell", null), ("front", _front), ("roof", _roof) }) Bring(Art.Of($"{part}-{_model.Scheme}"), Transform3D.Identity, list);
         }
         if (_threeD)
         {

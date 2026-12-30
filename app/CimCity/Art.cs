@@ -5,9 +5,9 @@ using System.Linq;
 using System.Text.Json;
 
 // One model of the art folder, from models.json, which tools/art/bake-app.mjs fills in. Room is for the inside of a building, in
-// metres, and those are in rooms.json. A house that opens has the number of its Colours, and Fit: the box, in metres, that has to be in view
+// metres, and those are in rooms.json. A house that opens has the number of its colour Scheme, and Fit: the box, in metres, that has to be in view
 // when it's open. The rest of what's in that file is the record of each model (statement 68, docs/kenney-models.md).
-sealed record Model(string Name, string? Texture, double[] Size, double Low, double Scale, int Cell, int? Band, string? Joins, Dictionary<string, string>? Paint, bool Cut = false, double[]? Far = null, bool Room = false, int? Colours = null, double[]? Fit = null, Place[]? Places = null)
+sealed record Model(string Name, string? Texture, double[] Size, double Low, double Scale, int Cell, int? Band, string? Joins, Dictionary<string, string>? Paint, bool Cut = false, double[]? Far = null, bool Room = false, int? Scheme = null, double[]? Fit = null, Place[]? Places = null)
 {
     public float Height => (float)(Size[1] * Scale);
     // Whether a point this far from the middle of its plot, at any turn, is over the model.

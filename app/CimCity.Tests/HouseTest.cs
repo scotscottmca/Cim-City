@@ -50,13 +50,13 @@ public class HouseTest
         if (!Art.HasRooms) return;
         foreach (var m in Art.Models.Where(m => m.Band is 1 or 2))
         {
-            AssertThat(m.Fit != null && m.Colours != null).IsTrue();
-            AssertThat(string.Join(" ", Parts(new House(m, "X", Some(4))))).IsEqual($"shell-{m.Colours} front-{m.Colours} roof-{m.Colours} inner-{m.Colours}-4 rooms-4");
-            AssertThat(string.Join(" ", Parts(new House(m, "X", Some(1))))).IsEqual($"shell-{m.Colours} front-{m.Colours} roof-{m.Colours} rooms-1");
+            AssertThat(m.Fit != null && m.Scheme != null).IsTrue();
+            AssertThat(string.Join(" ", Parts(new House(m, "X", Some(4))))).IsEqual($"shell-{m.Scheme} front-{m.Scheme} roof-{m.Scheme} inner-{m.Scheme}-4 rooms-4");
+            AssertThat(string.Join(" ", Parts(new House(m, "X", Some(1))))).IsEqual($"shell-{m.Scheme} front-{m.Scheme} roof-{m.Scheme} rooms-1");
         }
-        AssertThat(Art.Models.Where(m => m.Band == 1).Select(m => m.Colours).Distinct().Count()).IsGreater(2);
+        AssertThat(Art.Models.Where(m => m.Band == 1).Select(m => m.Scheme).Distinct().Count()).IsGreater(2);
         // A class that grows from one instance to two keeps its colours.
-        foreach (var n in Enumerable.Range(0, 50)) AssertThat(Art.Models[Art.Building("Class" + n, 1)].Colours == Art.Models[Art.Building("Class" + n, 2)].Colours).IsTrue();
+        foreach (var n in Enumerable.Range(0, 50)) AssertThat(Art.Models[Art.Building("Class" + n, 1)].Scheme == Art.Models[Art.Building("Class" + n, 2)].Scheme).IsTrue();
     }
 
     // The viewer looks at the front, and that's never on the far side: the front faces its street, or else the way opposite.

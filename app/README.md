@@ -4,7 +4,7 @@ The rewrite on Godot 4 with C# (`docs/intent/INTENT.md`, `docs/intent/engine-cho
 
 | Path | What it is |
 |---|---|
-| `CimCity/` | The Godot project. `Main.cs` is the window, `Wmi.cs` reads WMI, `Region.cs` walks every namespace, `Unreadable.cs` says why something can't be read, `Drawing.cs` chooses 3D or 2D, `Settings.cs` keeps the user's choice, `CityMap.cs` lays the city out with `Streets.cs`, `Subjects.cs` and `Dice.cs`, `CityView.cs` draws it, `Scenery.cs` says which model stands where, `Art.cs` knows the models, `Inside.cs` draws the inside of a building, `House.cs` says what stands in it, `Resident.cs` is one instance, `Census.cs` counts the instances, `Crews.cs` drives the crews that change a building's size, `Names.cs` gives each class its friendly name, `AppLog.cs` writes the log, `Caches.cs` removes the renderer caches that Godot leaves in `%APPDATA%\CimCity` (#109) |
+| `CimCity/` | The Godot project. `Main.cs` is the window, `Wmi.cs` reads WMI, `Region.cs` walks every namespace, `Unreadable.cs` says why something can't be read, `Drawing.cs` chooses 3D or 2D, `Settings.cs` keeps the user's choice, `CityMap.cs` lays the city out with `Streets.cs`, `Subjects.cs` and `Dice.cs`, `CityView.cs` draws it, `Scenery.cs` says which model stands where, `Art.cs` knows the models, `CityView.Inside.cs` flies into a house and opens it, `House.cs` says what stands in it, `Inside.cs` is the panel and the signs, `Story.cs` says what's in them, `Resident.cs` is one instance, `Census.cs` counts the instances, `Crews.cs` drives the crews that change a building's size, `Names.cs` gives each class its friendly name, `AppLog.cs` writes the log, `Caches.cs` removes the renderer caches that Godot leaves in `%APPDATA%\CimCity` (#109) |
 | `CimCity/art/` | Kenney's models, the free set, and what's recorded about each in `models.json` (#103). `docs/kenney-models.md` is the same record with pictures |
 | `CimCity.Tests/` | The tests, run by GdUnit4Net |
 | `check-app.ps1` | Checks the exported app from outside |
@@ -50,13 +50,15 @@ Once every namespace has been read, `CityMap.Lay` places all of it on a grid of 
 
 ### Inside a house
 
-- **Going in:** click the building of a class with one to four instances, or press Enter on its row in the list. The front comes off. **Back to the city** or Escape goes out again.
-- **Rooms:** each instance has a room, under the roof of the house it is on the map. In the house of a class with three, the fourth room is empty.
-- **Residents:** the sign on a room has the instance's name. Click the room or its sign to see every property, with the values as WMI has them.
-- **Disks** (`Win32_LogicalDisk` and `Win32_Volume`): each full square of the bookcases is 5% of the disk, and yellow walls mean a network disk. In every other class the furniture means nothing.
-- **When it's read:** once, on the way in. If the class then has none, more than four, or can't be read, it says so instead.
-- **In 2D** it's the same house, drawn flat from the front.
-- **No room models:** Kenney's set has none, so a build without the licensed models shows the signs and the properties alone.
+- **Going in:** click the building of a class with one to four instances, or press Enter on its row in the list. The view glides down to the house, the roof lifts off and the two nearest walls go down. Trees and buildings in the way sink out of sight until the user leaves. **Back to the city** or Escape goes out again, to the same view as before.
+- **The house** is ANIMPIC's own, from one of their demo streets, in four colours. The inside has the colours of the outside. It always faces south or west, away from its street if it has to, so that the viewer can see in.
+- **Rooms:** each instance has a furnished room, and a class with one instance has the whole house. A sign says who lives there.
+- **The panel** takes the place of the list. It shows totals, a row for each instance and links to the buildings of linked classes. Choose a row, a sign or a room to see every property, with the values as WMI has them.
+- **Disks** (`Win32_LogicalDisk` and `Win32_Volume`): each cardboard box is a tenth of the disk that's in use. In every other class the furniture means nothing, and the panel says so.
+- **Classes it knows:** those two and `Win32_Processor` have more in the panel (`Story.cs`). Any other class has its names and properties.
+- **When it's read:** once, on the way in. If the class then has none, more than four, or can't be read, the roof stays on and the panel says why.
+- **At once:** on a software adapter, in 2D, and where Windows is set to show no animations, there's no flight. In 2D the house and what's near it are drawn in 3D while the user is inside.
+- **No room models:** Kenney's set has none, so a build without the licensed models keeps the roof on and shows the panel alone.
 
 ### The models
 
@@ -83,7 +85,7 @@ tar --passphrase (Get-Content ~/cim-city-art-password.txt) -xf CimCity.zip
 
 A thing that no ANIMPIC pack has is CIM City's own, scripted and modelled in Blender (#104). Kenney's models are never mixed with ANIMPIC's. They only stand in for them, and no release is built with them. So that both kinds of build work, a new model goes into both sets under the same name:
 
-- **ANIMPIC:** edit `models.json` in `cim-city-art` and run its `bake.mjs`. It also makes up to four simpler versions of each model, for far away. What's inside a building is in this set only: it's marked `room`, is in metres, and ends up in `rooms.json`.
+- **ANIMPIC:** edit `models.json` in `cim-city-art` and run its `bake.mjs`. It also makes up to four simpler versions of each model, for far away. What's inside a building is in this set only: it's marked `room`, is in metres, and ends up in `rooms.json`. Every piece of the house was placed by hand in `house.json`, and nothing in the app arranges furniture.
 - **Kenney:**
   1. Edit its entry in `CimCity/art/models.json`: the kit, the file, how wide it is on its plot, what it's used for and what it looks like.
   2. Run `node tools/art/bake-app.mjs` with `KENNEY_PACK` set to the path of Kenney Game Assets All-in-1 3.9.0. It copies the models, measures them, draws the 2D pictures and writes `docs/kenney-models.md`.
