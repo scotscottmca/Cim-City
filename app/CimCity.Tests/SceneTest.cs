@@ -35,6 +35,7 @@ public class SceneTest
         _fine = 150;
         Main.Fresh = TimeSpan.FromSeconds(30);
         Census.Limit = TimeSpan.FromSeconds(5);
+        Main.Hurry = 1;
         Main.Restart = (_, args) => { _restarts.Add(string.Join(" ", args)); return true; };
     }
 
@@ -406,7 +407,7 @@ public class SceneTest
 
     static string Says(Control row) => string.Join("|", row.FindChildren("*", "Label", true, false).Select(l => ((Label)l).Text));
     static Button Direct(Control row) => (Button)row.FindChild("Direct", true, false);
-    static Button Tour(Control row) => (Button)row.FindChild("Tour", true, false);
+    static Button TourOf(Control row) => (Button)row.FindChild("Tour", true, false);
 
     // Statements 29 and 30: by either name, in every namespace, with both ways there on every result.
     [TestCase("TwoD")]
@@ -421,7 +422,7 @@ public class SceneTest
         AssertThat(List.IsVisibleInTree()).IsFalse();
         AssertThat(string.Join("\n", Finder.Rows.Select(Says))).IsEqual("Fines Hall|Fine|root, Civic Centre\nFines Hall|Fine|root\\good, Civic Centre");
         AssertThat(Finder.GetNode<Label>("%Found").Text).IsEqual("2 classes");
-        foreach (var row in Finder.Rows) AssertThat(Direct(row).IsVisibleInTree() && Tour(row).IsVisibleInTree()).IsTrue();
+        foreach (var row in Finder.Rows) AssertThat(Direct(row).IsVisibleInTree() && TourOf(row).IsVisibleInTree()).IsTrue();
         await _runner!.AwaitMillis(300);
         ShotOfAll($"search-{choice}");
         var side = Finder.GetGlobalRect().Grow(1);
@@ -470,6 +471,7 @@ public class SceneTest
     [TestCase]
     public async Task SearchWorksWithTheKeyboardAlone()
     {
+        Main.Settings.Save(Travel.Direct);
         var (main, city, _, _) = await OpenAtTheDisks(WithDisks(4));
         await Press(Key.F, true);
         AssertThat(Box.HasFocus() && Box.IsEditing()).IsTrue();
@@ -524,6 +526,7 @@ public class SceneTest
     public async Task AClassThatIsNotCountedYetOpensOnceItIs(bool moved)
     {
         using var go = new ManualResetEventSlim();
+        Main.Settings.Save(Travel.Direct);
         Census.Limit = TimeSpan.FromSeconds(30);
         Main.Reader = WithDisks(4) with { Count = (_, _, _, _) => { go.Wait(20000); return 4; } };
         Main.MachineId = () => "0f8fad5b-d9cb-469f-a165-70867728950e";
@@ -559,6 +562,188 @@ public class SceneTest
             if (more.Visible) more.EmitSignal(BaseButton.SignalName.Pressed);
         }
         AssertThat(Finder.Rows.Select(r => Says(r)).Distinct().Count()).IsEqual(Finder.Page * 2 + 5);
+    }
+
+    // ---------- the taxi tour (#86) ----------
+
+    Control Trip => _runner!.Scene().GetNode<Control>("%Trip");
+    string TripSays => string.Join("|", Trip.FindChildren("*", "Label", true, false).Select(l => ((Label)l).Text));
+
+    // The made-up device with the disks in one namespace of its own.
+    static Reader Apart(int counted) => WithDisks(counted) with
+    {
+        Namespaces = (ns, _) => ns == "root" ? ["apart", "other"] : [],
+        Classes = (ns, _) => ns == @"root\apart" ? ["Win32_LogicalDisk", "Win32_Volume", "Win32_DiskDrive", "Win32_DiskPartition", "Fine"] : ["Fine", "Thing"]
+    };
+
+    async Task Search(string text) { await Press(Key.F, true); await Type(text); }
+
+    async Task Until(Func<bool> so, int seconds = 40) { for (var i = 0; i < seconds * 60 && !so(); i++) await _runner!.AwaitIdleFrame(); AssertThat(so()).IsTrue(); }
+
+    // The first time, Enter takes the tour (statement 31). It stops four times, each with its sign, and then the user is inside.
+    [TestCase("TwoD")]
+    [TestCase("ThreeD")]
+    public async Task TheTourStopsFourTimesAndGoesIn(string choice)
+    {
+        Main.Settings.Save(Enum.Parse<Choice>(choice));
+        var (main, city, home, _) = await OpenAtTheDisks(Apart(4));
+        AssertThat(Trip.IsVisibleInTree()).IsFalse();
+        await Search("logicaldisk");
+        await Press(Key.Enter);
+        AssertThat(main.Tour != null && Trip.IsVisibleInTree() && !Finder.IsVisibleInTree()).IsTrue();
+        AssertThat(TripSays).IsEqual("Taxi to Logical Disks Warehouse|root|›|root\\apart|›|Storage|›|Logical Disks Warehouse");
+        var stops = main.Tour!.Stops;
+        AssertThat(stops.Count).IsEqual(4);
+        string[] signs = ["root\nThe top of WMI: 3 namespaces, 9 classes", "root\\apart\n5 classes in 2 districts", "Storage\n4 classes", "Logical Disks Warehouse\nWin32_LogicalDisk"];
+        var time = System.Diagnostics.Stopwatch.StartNew();
+        for (var n = 0; n < 4; n++)
+        {
+            await Until(() => main.Tour == null || main.Riding >= stops[n].From + .2);
+            AssertThat(main.Tour != null).IsTrue();
+            await _runner!.AwaitIdleFrame();
+            AssertThat(city.Sight.Visible).IsTrue();
+            AssertThat(city.Sight.Text).IsEqual(signs[n]);
+            AssertThat(new Rect2(Vector2.Zero, city.Size).Encloses(city.Sight.GetRect())).IsTrue();
+            AssertThat(city.Middle.DistanceTo(new Vector2(stops[n].At.X, stops[n].At.Y))).IsLess(1.5f);
+            AssertThat(city.Moving).IsGreater(0);
+            ShotOfAll($"tour-{n + 1}-{stops[n].Kind}-{choice}");
+        }
+        await Until(() => main.Tour == null);
+        AssertThat(time.Elapsed.TotalSeconds).IsLess(Tour.Longest + 5);
+        await WaitInside(4);
+        AssertThat(Trip.IsVisibleInTree() || city.Sight.Visible).IsFalse();
+        AssertThat(city.Middle.DistanceTo(new Vector2(home.At.X, home.At.Y))).IsLess(.01f);
+        AssertThat(city.Moving).IsEqual(0);
+    }
+
+    // A rank, close by, and the taxi that has left it.
+    [TestCase("TwoD")]
+    [TestCase("ThreeD")]
+    public async Task ATaxiLeavesTheRankAndIsBackAfterwards(string choice)
+    {
+        Main.Settings.Save(Enum.Parse<Choice>(choice));
+        var (main, city, _, _) = await OpenAtTheDisks(Apart(4));
+        var rank = main.City!.Sights.Ranks.MinBy(r => city.Middle.DistanceTo(new Vector2(r.Plot.X, r.Plot.Y)))!;
+        city.Look(new Vector2(rank.Plot.X, rank.Plot.Y), 8);
+        await _runner!.AwaitMillis(500);
+        using var before = Shot(city, $"rank-{choice}");
+        var spot = Scenery.Rank(rank).Last();
+        Vector2 on = city.On(new Vector2(spot.X, spot.Y), .05f) * before.GetWidth() / city.Size.X;
+        bool Yellow(Image img) => Enumerable.Range(-6, 13).Any(x => img.GetPixel(Math.Clamp((int)on.X + x, 0, img.GetWidth() - 1), (int)on.Y) is var c && c.R > .6f && c.G > .35f && c.B < c.G * .6f);
+        AssertThat(Yellow(before)).IsTrue();
+        await Search("logicaldisk");
+        TourOf(Finder.Rows.Single()).EmitSignal(BaseButton.SignalName.Pressed);
+        await Until(() => main.Riding > Tour.Pick + 1.5);
+        await Press(Key.Escape);
+        AssertThat(main.Tour == null).IsTrue();
+        city.Look(new Vector2(rank.Plot.X, rank.Plot.Y), 8);
+        await _runner.AwaitMillis(500);
+        using var after = Shot(city, $"rank-after-{choice}");
+        AssertThat(Yellow(after)).IsTrue();
+    }
+
+    // The done-when list's "at any time": Escape, the button, moving the map, a click on a building, another search or a row in the list.
+    [TestCase("escape")]
+    [TestCase("button")]
+    [TestCase("arrow")]
+    [TestCase("wheel")]
+    [TestCase("search")]
+    [TestCase("list")]
+    [TestCase("direct")]
+    public async Task TheUserCanEndATour(string how)
+    {
+        var (main, city, home, _) = await OpenAtTheDisks(Apart(4));
+        await Search("logicaldisk");
+        await Press(Key.Enter);
+        await Until(() => main.Riding > 2);
+        switch (how)
+        {
+            case "escape": await Press(Key.Escape); break;
+            case "button": Trip.GetNode<Button>("%EndTour").EmitSignal(BaseButton.SignalName.Pressed); break;
+            case "arrow": await Press(Key.Left); break;
+            case "wheel": city._GuiInput(new InputEventMouseButton { ButtonIndex = MouseButton.WheelUp, Pressed = true, Position = city.Size / 2 }); break;
+            case "search": await Search("fine"); break;
+            case "list": List.GetRoot().GetChild(1).GetChild(0).Select(0); break;
+            case "direct": await Search("logicaldisk"); Direct(Finder.Rows.Single()).EmitSignal(BaseButton.SignalName.Pressed); break;
+        }
+        await _runner!.AwaitIdleFrame();
+        AssertThat(main.Tour == null).IsTrue();
+        AssertThat(Trip.IsVisibleInTree() || city.Sight.Visible).IsFalse();
+        if (how == "direct") { await WaitInside(4); return; }
+        // The view stays where the user is, and nobody goes in.
+        var (middle, wide) = (city.Middle, city.Wide);
+        await _runner.AwaitMillis(700);
+        AssertThat(city.Middle == middle && city.Wide == wide && !city.Indoors && city.Moving == 0).IsTrue();
+    }
+
+    // Statement 31: what the user chose last is what Enter does next, after a restart too.
+    [TestCase]
+    public async Task TheLastWayThereIsTheNextOne()
+    {
+        var (main, city, _, _) = await OpenAtTheDisks(Apart(4));
+        await Search("logicaldisk");
+        await Press(Key.Down);
+        AssertThat(TourOf(Finder.Rows[0]).HasFocus()).IsTrue();   // the arrow keys come to it first
+        await Press(Key.Up);
+        AssertThat(Direct(Finder.Rows[0]).HasFocus()).IsTrue();
+        await Press(Key.Enter);
+        await WaitInside(4);
+        AssertThat(new Settings(_dir).Travel == Travel.Direct).IsTrue();
+        Main.Settings = new Settings(_dir);   // as after a restart
+        await Search("fine");
+        await Press(Key.Down);
+        AssertThat(Direct(Finder.Rows[0]).HasFocus()).IsTrue();
+        await Press(Key.Down);
+        AssertThat(TourOf(Finder.Rows[0]).HasFocus()).IsTrue();
+        await Press(Key.Enter);
+        AssertThat(main.Tour != null && new Settings(_dir).Travel == Travel.Tour).IsTrue();
+        AssertThat(city.Indoors).IsFalse();
+        await Press(Key.Escape);
+        // A folder that can't be written to doesn't stop anyone from going.
+        var taken = Path.Combine(_dir, "taken");
+        File.WriteAllText(taken, "");
+        Main.Settings = new Settings(taken);
+        await Search("logicaldisk");
+        Direct(Finder.Rows.Single()).EmitSignal(BaseButton.SignalName.Pressed);
+        await WaitInside(4);
+    }
+
+    // A class that can't be opened: the taxi stops in front of it, and the sign says why.
+    [TestCase]
+    public async Task ATourToAClosedClassEndsOutside()
+    {
+        Main.Hurry = 5;
+        var (main, city) = await OpenCity();
+        foreach (var (name, says) in new[] { ("Denied", "Fenced off: you don't have permission\nnot for you"), ("Failed", "Roadworks. Couldn't read: an error\nthe provider said no") })
+        {
+            await Search(name);
+            TourOf(Finder.Rows[1]).EmitSignal(BaseButton.SignalName.Pressed);
+            AssertThat(SignText).IsEqual("");
+            await Until(() => main.Tour == null);
+            AssertThat(SignText).StartsWith($"{Names.Friendly(name)}\n{name}\nroot\\good").EndsWith(says);
+            AssertThat(city.Indoors || Trip.IsVisibleInTree()).IsFalse();
+            AssertThat(List.IsVisibleInTree()).IsTrue();
+        }
+    }
+
+    // The class the taxi goes to is counted next, and when that takes longer than the ride it opens afterwards.
+    [TestCase]
+    public async Task ATourToAClassThatIsNotCountedYetWaitsOutside()
+    {
+        using var go = new ManualResetEventSlim();
+        Main.Hurry = 5;
+        Census.Limit = TimeSpan.FromSeconds(60);
+        Main.Reader = Apart(4) with { Count = (_, _, _, _) => { go.Wait(50000); return 4; } };
+        Main.MachineId = () => "0f8fad5b-d9cb-469f-a165-70867728950e";
+        await Open(10);
+        for (var i = 0; i < 100 && !Box.Editable; i++) await _runner!.AwaitMillis(100);
+        await Search("logicaldisk");
+        await Press(Key.Enter);
+        await Until(() => ((Main)_runner!.Scene()).Tour == null);
+        AssertThat(City.Indoors).IsFalse();
+        AssertThat(SignText).EndsWith("Not counted yet");
+        go.Set();
+        await WaitInside(4);
     }
 
     // ---------- inside a house (#85) ----------

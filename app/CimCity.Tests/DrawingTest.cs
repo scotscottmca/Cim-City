@@ -75,4 +75,36 @@ public class DrawingTest
         File.WriteAllText(Path.Combine(_dir, "settings.json"), "{\"view\": \"2d\"}");   // control: a good file is read
         AssertThat(new Settings(_dir).Choice.ToString()).IsEqual("TwoD");
     }
+
+    // Statement 31: the tour the first time, and then what the user chose last. Neither setting loses the other.
+    [TestCase]
+    public void TheWayThereIsKeptBesideTheChoice()
+    {
+        AssertThat(new Settings(_dir).Travel == Travel.Tour).IsTrue();
+        new Settings(_dir).Save(Choice.TwoD);
+        AssertThat(new Settings(_dir).Travel == Travel.Tour).IsTrue();
+        new Settings(_dir).Save(Travel.Direct);
+        AssertThat(new Settings(_dir) is { Travel: Travel.Direct, Choice: Choice.TwoD }).IsTrue();
+        new Settings(_dir).Save(Choice.ThreeD);
+        AssertThat(new Settings(_dir) is { Travel: Travel.Direct, Choice: Choice.ThreeD }).IsTrue();
+        new Settings(_dir).Save(Travel.Tour);
+        AssertThat(new Settings(_dir) is { Travel: Travel.Tour, Choice: Choice.ThreeD }).IsTrue();
+    }
+
+    // What's damaged falls back to where it started, and the rest of the file still counts.
+    [TestCase("", "Automatic", "Tour")]
+    [TestCase("{", "Automatic", "Tour")]
+    [TestCase("[]", "Automatic", "Tour")]
+    [TestCase("null", "Automatic", "Tour")]
+    [TestCase("{\"view\": \"2d\"}", "TwoD", "Tour")]
+    [TestCase("{\"view\": \"2d\", \"search\": 5}", "TwoD", "Tour")]
+    [TestCase("{\"view\": \"2d\", \"search\": \"bus\"}", "TwoD", "Tour")]
+    [TestCase("{\"view\": 7, \"search\": \"direct\"}", "Automatic", "Direct")]
+    [TestCase("{\"search\": \"direct\"}", "Automatic", "Direct")]
+    public void EachSettingIsReadByItself(string text, string choice, string travel)
+    {
+        File.WriteAllText(Path.Combine(_dir, "settings.json"), text);
+        var read = new Settings(_dir);
+        AssertThat($"{read.Choice} {read.Travel}").IsEqual($"{choice} {travel}");
+    }
 }
