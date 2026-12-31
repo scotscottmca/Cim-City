@@ -99,7 +99,7 @@ sealed class Tour
             _at[n] = Math.Max(at, _far[tiles[tile]] - (kind is StopAt.Root or StopAt.Namespace ? Before : 0));
             var far = _at[n] - at;
             var most = Most[kind == StopAt.Class ? 3 : kind == StopAt.District ? 2 : 0];
-            if (!still && far > .01) time += Math.Min(most, Off + far / Speed);
+            if (!still && (far > .01 || kind == StopAt.Class)) time += Math.Min(most, Off + far / Speed);
             plan.Add(new Stop(kind, way[tile], time, time += kind == StopAt.Class ? End : Stand));
             at = _at[n];
         }

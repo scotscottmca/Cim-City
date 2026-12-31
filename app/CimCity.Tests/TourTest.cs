@@ -69,6 +69,9 @@ public class TourTest
         foreach (var s in Map.Settlements)
         {
             AssertThat(s.Gates.Count).IsGreater(0);
+            // Close enough that the view at the stop shows where the taxi has come.
+            var plots = s.Districts.SelectMany(d => d.Buildings.Select(b => b.At).Concat(d.Parks)).ToList();
+            if (plots.Count > 0) foreach (var g in s.Gates) AssertThat(plots.Min(p => Far(p.X, p.Y, g))).IsLessEqual(4.0);
             foreach (var g in s.Gates)
             {
                 AssertThat(Map.Roads.Contains(g)).IsTrue();

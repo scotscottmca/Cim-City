@@ -1,10 +1,10 @@
 # CIM City, the rewrite
 
-The rewrite on Godot 4 with C# (`docs/intent/INTENT.md`, `docs/intent/engine-choice.md`). Read `docs/godot-notes.md` before changing the code. Today's app is in `desktop/`. For now it's one window with the device as a city, a building for every class (#83, #84), beside a list of every WMI namespace and its classes (#80, #82). It chooses 3D or 2D (#81). The user can go inside every building whose class has instances: a house for one to four, a block of flats for 5 to 99, and a shop, a supermarket or a warehouse for 100 or more (#85). The computer itself has a tower in the centre of its city, which has a panel but no inside. There's no search or traffic yet, only the crews that change a building's size.
+The rewrite on Godot 4 with C# (`docs/intent/INTENT.md`, `docs/intent/engine-choice.md`). Read `docs/godot-notes.md` before changing the code. Today's app is in `desktop/`. For now it's one window with the device as a city, a building for every class (#83, #84), beside a list of every WMI namespace and its classes (#80, #82). It chooses 3D or 2D (#81). The user can go inside every building whose class has instances: a house for one to four, a block of flats for 5 to 99, and a shop, a supermarket or a warehouse for 100 or more (#85). The computer itself has a tower in the centre of its city, which has a panel but no inside. The user can search for a class and go there at once or in a taxi (#86). There's no traffic yet, only that taxi and the crews that change a building's size.
 
 | Path | What it is |
 |---|---|
-| `CimCity/` | The Godot project. `Main.cs` is the window, `Wmi.cs` reads WMI, `Region.cs` walks every namespace, `Unreadable.cs` says why something can't be read, `Drawing.cs` chooses 3D or 2D, `Settings.cs` keeps the user's choice, `CityMap.cs` lays the city out with `Streets.cs`, `Subjects.cs` and `Dice.cs`, `CityView.cs` draws it, `Scenery.cs` says which model stands where, `Art.cs` knows the models, `CityView.Inside.cs` flies into a building and opens it, `House.cs`, `Flats.cs` and `Shop.cs` say what stands in it, `CityView.Shop.cs` draws what's on the shelves, `Crowd.cs` sorts, counts and filters the instances of a big class, `Inside.cs` is the panel and the signs, with `Inside.Crowd.cs` for the shops, `Story.cs` says what's in them, `Resident.cs` is one instance, `Census.cs` counts the instances, `Crews.cs` drives the crews that change a building's size, `Names.cs` gives each class its friendly name, `AppLog.cs` writes the log, `Caches.cs` removes the renderer caches that Godot leaves in `%APPDATA%\CimCity` (#109) |
+| `CimCity/` | The Godot project. `Main.cs` is the window, `Wmi.cs` reads WMI, `Region.cs` walks every namespace, `Unreadable.cs` says why something can't be read, `Drawing.cs` chooses 3D or 2D, `Settings.cs` keeps the user's choices, `Search.cs` finds classes by name, `Finder.cs` is the box and its results, `Tour.cs` works out the taxi tour, `Main.Tour.cs` and `CityView.Tour.cs` show it, `Sights.cs` says where the taxi ranks and the districts' boards are, `CityMap.cs` lays the city out with `Streets.cs`, `Subjects.cs` and `Dice.cs`, `CityView.cs` draws it, `Scenery.cs` says which model stands where, `Art.cs` knows the models, `CityView.Inside.cs` flies into a building and opens it, `House.cs`, `Flats.cs` and `Shop.cs` say what stands in it, `CityView.Shop.cs` draws what's on the shelves, `Crowd.cs` sorts, counts and filters the instances of a big class, `Inside.cs` is the panel and the signs, with `Inside.Crowd.cs` for the shops, `Story.cs` says what's in them, `Resident.cs` is one instance, `Census.cs` counts the instances, `Crews.cs` drives the crews that change a building's size, `Names.cs` gives each class its friendly name, `AppLog.cs` writes the log, `Caches.cs` removes the renderer caches that Godot leaves in `%APPDATA%\CimCity` (#109) |
 | `CimCity/art/` | Kenney's models, the free set, and what's recorded about each in `models.json` (#103). `docs/kenney-models.md` is the same record with pictures |
 | `CimCity.Tests/` | The tests, run by GdUnit4Net |
 | `check-app.ps1` | Checks the exported app from outside |
@@ -17,7 +17,16 @@ What can't be read stays in the list and on the map, and hovering over it in eit
 
 Double-click a class, or press Enter, to check whether it can be read, or to go inside when it has instances. Counting tries the classes by itself too (see below), but a class it couldn't count is only marked on the map, not in the list. It never reads a Windows Installer class such as `Win32_Product`, because that makes Windows check, and perhaps repair, every installed program.
 
-It writes `%LOCALAPPDATA%\CimCity\app.log`, which holds the last launch only, and, once you change something in Settings, `%APPDATA%\CimCity\settings.json`.
+## Search and the taxi tour
+
+Press Ctrl+F, or use the box over the list, and type part of a class's friendly or raw name. Every result says which namespace it's in and has two buttons:
+
+- **Go direct** arrives at once, with no animation.
+- **Take the tour** goes by taxi, from the rank nearest to what you're looking at. It stops at `root`, the namespace, the district and the class, and takes 25 seconds at most. Escape ends it, and so does moving the map or searching again.
+
+Enter takes the first result the way you chose last. The first time, that's the tour. Both end inside the building, or in front of it when the class can't be opened, with a sign that says why. Where Windows is set to show no animations, the tour goes from stop to stop without the ride.
+
+It writes `%LOCALAPPDATA%\CimCity\app.log`, which holds the last launch only, and `%APPDATA%\CimCity\settings.json`, once you change something in Settings or choose the other way to a class. That file has `view` (`auto`, `3d` or `2d`) and `search` (`tour` or `direct`).
 
 ## 3D or 2D
 

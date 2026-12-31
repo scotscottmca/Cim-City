@@ -490,10 +490,14 @@ public class SceneTest
         await Press(Key.Down);
         AssertThat(Direct(Finder.Rows[0]).HasFocus()).IsTrue();
         await Press(Key.Down);
+        AssertThat(TourOf(Finder.Rows[0]).HasFocus()).IsTrue();
+        await Press(Key.Down);
         AssertThat(Direct(Finder.Rows[1]).HasFocus()).IsTrue();
         await Press(Key.Up);
         await Press(Key.Up);
+        await Press(Key.Up);
         AssertThat(Box.HasFocus()).IsTrue();
+        await Press(Key.Down);
         await Press(Key.Down);
         await Press(Key.Down);
         await Press(Key.Enter);
@@ -629,15 +633,23 @@ public class SceneTest
         using var before = Shot(city, $"rank-{choice}");
         var spot = Scenery.Rank(rank).Last();
         Vector2 on = city.On(new Vector2(spot.X, spot.Y), .05f) * before.GetWidth() / city.Size.X;
-        bool Yellow(Image img) => Enumerable.Range(-6, 13).Any(x => img.GetPixel(Math.Clamp((int)on.X + x, 0, img.GetWidth() - 1), (int)on.Y) is var c && c.R > .6f && c.G > .35f && c.B < c.G * .6f);
+        bool Yellow(Image img) => Enumerable.Range(0, 81).Any(n => img.GetPixel(Math.Clamp((int)on.X + n % 9 - 4, 0, img.GetWidth() - 1), Math.Clamp((int)on.Y + n / 9 - 4, 0, img.GetHeight() - 1)) is var c && c.R > .6f && c.G > .35f && c.B < c.G * .6f);
         AssertThat(Yellow(before)).IsTrue();
         await Search("logicaldisk");
         TourOf(Finder.Rows.Single()).EmitSignal(BaseButton.SignalName.Pressed);
-        await Until(() => main.Riding > Tour.Pick + 1.5);
+        await Until(() => main.Riding > Tour.Pick + 1.2);
+        Main.Hurry = 0;   // it stops the clock
+        await _runner.AwaitMillis(300);
+        using (var gone = Shot(city, $"rank-gone-{choice}"))
+        {
+            on = city.On(new Vector2(spot.X, spot.Y), .05f) * gone.GetWidth() / city.Size.X;
+            AssertThat(on.X > 5 && on.Y > 5 && on.X < gone.GetWidth() - 5 && on.Y < gone.GetHeight() - 5 && !Yellow(gone)).IsTrue();
+        }
         await Press(Key.Escape);
         AssertThat(main.Tour == null).IsTrue();
         city.Look(new Vector2(rank.Plot.X, rank.Plot.Y), 8);
         await _runner.AwaitMillis(500);
+        on = city.On(new Vector2(spot.X, spot.Y), .05f) * before.GetWidth() / city.Size.X;
         using var after = Shot(city, $"rank-after-{choice}");
         AssertThat(Yellow(after)).IsTrue();
     }

@@ -73,15 +73,24 @@ sealed class CityMap
         };
     }
 
-    // Where a road from elsewhere comes in, on a straight piece of it: a sign over the road stands there.
+    // Where a road from elsewhere comes in, on a straight piece of it by the first plot or the first street: a sign over the road stands there.
     static List<Cell> Entries(Plan p, Cell at, HashSet<Cell> roads)
     {
         var entries = new List<Cell>();
+        var plots = p.Districts.SelectMany(d => d.Buildings.Select(b => b.At).Concat(d.Parks)).Select(c => c + at).ToHashSet();
         for (var g = 0; g < p.Gates.Count; g++)
         {
             Cell gate = p.Gates[g] + at, way = Cell.Ways[g];
             if (!roads.Contains(gate) || !Cell.Ways.Any(w => w != way * -1 && roads.Contains(gate + w))) continue;
-            entries.Add(Enumerable.Range(0, 3).Select(n => gate - way * n).Where(c => roads.Contains(c) && Runs(roads, c) == g % 2).Append(gate).First());
+            Cell? found = null;
+            for (var n = 0; n < 20; n++)
+            {
+                var c = gate - way * n;
+                if (roads.Contains(c) && Runs(roads, c) == g % 2) found = c;
+                else if (found != null || n > 3) break;
+                if (found != null && Cell.Ways.Any(w => plots.Contains(c + w))) break;
+            }
+            entries.Add(found ?? gate);
         }
         return entries;
     }
