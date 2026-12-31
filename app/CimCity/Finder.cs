@@ -17,7 +17,7 @@ public partial class Finder : VBoxContainer
     Search? _search;
     IReadOnlyList<Found> _all = [];
 
-    internal event Action<Building>? Chosen;   // to go direct
+    internal event Action<Building, Travel>? Chosen;
     internal event Action? Asked;              // something else was typed
     internal IReadOnlyList<Control> Rows => _rows;
 
@@ -25,13 +25,13 @@ public partial class Finder : VBoxContainer
     {
         (_box, _found, _more, _under) = (GetNode<LineEdit>("%Search"), GetNode<Label>("%Found"), GetNode<Button>("%MoreFound"), GetNode<Control>("%Under"));
         _box.TextChanged += Look;
-        _box.TextSubmitted += _ => { if (_all.Count > 0) Chosen?.Invoke(_all[0].Building); };
+        _box.TextSubmitted += _ => { if (_all.Count > 0) Chosen?.Invoke(_all[0].Building, Main.Settings.Travel); };
         _box.GuiInput += Keys;
         Inside.Edged(_more).Pressed += () =>
         {
             var first = _rows.Count;
             ShowMore();
-            DirectOf(_rows[first]).GrabFocus();
+            UsualOf(_rows[first]).GrabFocus();
         };
     }
 
@@ -81,9 +81,10 @@ public partial class Finder : VBoxContainer
         names.AddChild(Inside.Line(f.Building.Class, 13, true));
         names.AddChild(Inside.Line($"{f.Place.Town.Path}, {f.District.Name}", 13, true));
         var direct = Way("Direct", "Go direct", "Be there at once");
-        direct.Pressed += () => Chosen?.Invoke(f.Building);
-        var tour = Way("Tour", "Take the tour", "There's no taxi yet");   // the tour is the next part of #86
-        (tour.Disabled, tour.FocusMode) = (true, FocusModeEnum.None);
+        direct.Pressed += () => Chosen?.Invoke(f.Building, Travel.Direct);
+        var tour = Way("Tour", "Take the tour", "Go there in a taxi, by way of root, its namespace and its district");
+        tour.Pressed += () => Chosen?.Invoke(f.Building, Travel.Tour);
+        (Main.Settings.Travel == Travel.Tour ? tour : direct).AddThemeStyleboxOverride("normal", Inside.Box("#1b64be", 7));   // what Enter does
         ways.AddChild(direct);
         ways.AddChild(tour);
         both.AddChild(names);
@@ -101,13 +102,14 @@ public partial class Finder : VBoxContainer
         return way;
     }
 
-    static Button DirectOf(Control row) => (Button)row.FindChild("Direct", true, false);
+    // The way there that the user chose last, or the tour the first time (statement 31).
+    static Button UsualOf(Control row) => (Button)row.FindChild(Main.Settings.Travel.ToString(), true, false);
 
     // In the box, down goes to the first result.
     void Keys(InputEvent e)
     {
         if (e.IsActionPressed("ui_cancel") && Visible) Leave();
-        else if (e.IsActionPressed("ui_down") && _rows.Count > 0) DirectOf(_rows[0]).GrabFocus();
+        else if (e.IsActionPressed("ui_down") && _rows.Count > 0) UsualOf(_rows[0]).GrabFocus();
         else return;
         _box.AcceptEvent();
     }

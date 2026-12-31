@@ -10,33 +10,38 @@ sealed class Settings
     public Settings(string dir)
     {
         _file = Path.Combine(dir, "settings.json");
-        Choice = Load();
+        (Choice, Travel) = Load();
     }
 
     public Choice Choice { get; private set; }
+    public Travel Travel { get; private set; }
 
-    // A file that is missing or damaged never stops the app.
-    Choice Load()
+    // A file that is missing or damaged never stops the app, and neither setting depends on the other.
+    (Choice, Travel) Load()
     {
         try
         {
             using var json = JsonDocument.Parse(File.ReadAllText(_file));
-            return json.RootElement.GetProperty("view").GetString() switch { "3d" => Choice.ThreeD, "2d" => Choice.TwoD, _ => Choice.Automatic };
+            string? Of(string name) => json.RootElement.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+            return (Of("view") switch { "3d" => Choice.ThreeD, "2d" => Choice.TwoD, _ => Choice.Automatic }, Of("search") == "direct" ? Travel.Direct : Travel.Tour);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or System.Collections.Generic.KeyNotFoundException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
         {
-            return Choice.Automatic;
+            return (Choice.Automatic, Travel.Tour);
         }
     }
 
     // Throws IOException or UnauthorizedAccessException when it can't. Written beside the file and moved over it, so a crash
     // never leaves half a file.
-    public void Save(Choice choice)
+    public void Save(Choice choice) => Save(choice, Travel);
+    public void Save(Travel travel) => Save(Choice, travel);
+
+    void Save(Choice choice, Travel travel)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
         var part = _file + ".new";
-        File.WriteAllText(part, $"{{\"view\": \"{choice switch { Choice.ThreeD => "3d", Choice.TwoD => "2d", _ => "auto" }}\"}}");
+        File.WriteAllText(part, $"{{\"view\": \"{choice switch { Choice.ThreeD => "3d", Choice.TwoD => "2d", _ => "auto" }}\", \"search\": \"{(travel == Travel.Direct ? "direct" : "tour")}\"}}");
         File.Move(part, _file, true);
-        Choice = choice;
+        (Choice, Travel) = (choice, travel);
     }
 }

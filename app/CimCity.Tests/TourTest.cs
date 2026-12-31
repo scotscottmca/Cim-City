@@ -137,7 +137,7 @@ public class TourTest
         foreach (var (_, _, building) in Some.Where((_, n) => n % 5 == 0))
         {
             var tour = Plan(building, 40, 10);
-            var way = tour.Way.ToList();   // every place it drives over, in order
+            var way = tour.Track.ToList();   // every place it drives over, in order
             var out_ = way.FindIndex(p => On(p) == tour.Rank.Front);
             AssertThat(way.Take(out_).All(p => On(p) == tour.Rank.Plot)).IsTrue();
             foreach (var p in way.Skip(out_)) AssertThat(Map.Roads.Contains(On(p))).IsTrue();

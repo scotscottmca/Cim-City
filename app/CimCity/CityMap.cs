@@ -14,7 +14,8 @@ sealed record Building(string Class, Cell At, Cell Front, bool Tower = false);
 // Its spare plots are parks, until a class that's new takes one.
 sealed record District(string Name, IReadOnlyList<Building> Buildings, IReadOnlyList<Cell> Parks);
 
-sealed record Settlement(Town Town, Kind Kind, Cell Centre, IReadOnlyList<District> Districts);
+// Gates are the road tiles where a road from elsewhere comes in.
+sealed record Settlement(Town Town, Kind Kind, Cell Centre, IReadOnlyList<District> Districts, IReadOnlyList<Cell> Gates);
 
 // The whole device as a map: where every settlement, district, road and building is. Nothing here draws, and nothing here
 // depends on Godot. The same namespaces, classes and device always give the same map (statement 15).
@@ -22,6 +23,14 @@ sealed class CityMap
 {
     public required IReadOnlyList<Settlement> Settlements { get; init; }
     public required IReadOnlySet<Cell> Roads { get; init; }
+
+    // The taxi ranks and the districts' boards.
+    public Sights Sights => _sights ??= new Sights(this);
+    Sights? _sights;
+
+    // The way a straight piece of road runs, north to south (0) or west to east (1), or null for a bend, a crossing or an end.
+    public int? Runs(Cell c) => Runs(Roads, c);
+    static int? Runs(IReadOnlySet<Cell> roads, Cell c) => Enumerable.Range(0, 4).Where(w => roads.Contains(c + Cell.Ways[w])).Sum(w => 1 << w) switch { 0b0101 => 0, 0b1010 => 1, _ => null };
 
     // The class that stands for the computer itself. In a city it has a tower, in the centre and in no subject's district (statement 12).
     public const string Computer = "Win32_ComputerSystem", Centre = "City Centre";
@@ -60,8 +69,21 @@ sealed class CityMap
         {
             Roads = roads,
             Settlements = plans.Select((p, n) => new Settlement(p.Town, KindOf(p.Town.Classes.Count), at[n], p.Districts.Select(d => new District(d.Name,
-                d.Buildings.Select(b => b with { At = b.At + at[n], Front = b.Front + at[n] }).ToList(), d.Parks.Select(c => c + at[n]).ToList())).ToList())).ToList()
+                d.Buildings.Select(b => b with { At = b.At + at[n], Front = b.Front + at[n] }).ToList(), d.Parks.Select(c => c + at[n]).ToList())).ToList(), Entries(p, at[n], roads))).ToList()
         };
+    }
+
+    // Where a road from elsewhere comes in, on a straight piece of it: a sign over the road stands there.
+    static List<Cell> Entries(Plan p, Cell at, HashSet<Cell> roads)
+    {
+        var entries = new List<Cell>();
+        for (var g = 0; g < p.Gates.Count; g++)
+        {
+            Cell gate = p.Gates[g] + at, way = Cell.Ways[g];
+            if (!roads.Contains(gate) || !Cell.Ways.Any(w => w != way * -1 && roads.Contains(gate + w))) continue;
+            entries.Add(Enumerable.Range(0, 3).Select(n => gate - way * n).Where(c => roads.Contains(c) && Runs(roads, c) == g % 2).Append(gate).First());
+        }
+        return entries;
     }
 
     // Room for a few more classes than there are, in steps: a class or two more or less leaves every street where it is.

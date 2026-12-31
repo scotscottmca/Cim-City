@@ -5,14 +5,14 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 
-public partial class CityView : TextureRect   // and CityView.Inside.cs
+public partial class CityView : TextureRect   // and CityView.Inside.cs, CityView.Shop.cs and CityView.Tour.cs
 {
     const int Tile = 96, Shade = 48, Reach = 3, Row = 16;   // as tools/art/bake-app.html lays out top.png and shadows.png
     const int Side = 16;                                    // tiles along a block, which is drawn or skipped as a whole
     const float Closest = 8, Tilt = 52, Lens = 30, Ambient = .38f;
     static readonly Vector3 Sun = new(-.5f, 1.25f, .42f);   // as in the sheets
 
-    sealed class Block { public readonly List<Building> Buildings = []; public readonly List<Piece> Others = [], Roads = []; public List<Node> Standing = []; }
+    sealed class Block { public readonly List<Building> Buildings = []; public readonly List<Piece> Others = [], Roads = [], Paving = []; public List<Node> Standing = []; }
 
     readonly SubViewport _port = new() { RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled, GuiDisableInput = true, OwnWorld3D = true };
     readonly Dictionary<(int, int), Block> _blocks = [];
@@ -50,7 +50,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs
     internal int Moving { get; private set; }
     internal int Drawn => _movers.Values.Sum(m => m.VisibleInstanceCount);   // of those, in 3D
     internal Building? Landmark { get; private set; }   // the computer's tower, with its label. Null where there's none
-    internal readonly Label Label = new() { Visible = false, MouseFilter = MouseFilterEnum.Ignore, HorizontalAlignment = HorizontalAlignment.Center };
+    internal readonly Label Label = BlueSign(), Sight = BlueSign();   // the second is for where the taxi tour is
     internal event Action<Building?, Settlement?>? Pointed;
     internal event Action? Moved;
     internal event Action<Building>? Clicked;
@@ -58,10 +58,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs
     public override void _Ready()
     {
         AddChild(_port);
-        Label.AddThemeStyleboxOverride("normal", new StyleBoxFlat { BgColor = new Color("#1b64be"), ContentMarginLeft = 10, ContentMarginRight = 10, ContentMarginTop = 5, ContentMarginBottom = 5, CornerRadiusTopLeft = 6, CornerRadiusTopRight = 6, CornerRadiusBottomLeft = 6, CornerRadiusBottomRight = 6 });
-        Label.AddThemeFontSizeOverride("font_size", 14);
-        AddChild(Label);
-        MoveChild(Label, 0);   // the sign over the city goes in front of it
+        foreach (var sign in new[] { Sight, Label }) { AddChild(sign); MoveChild(sign, 0); }   // the sign over the city goes in front of them
         ExpandMode = ExpandModeEnum.IgnoreSize;
         StretchMode = StretchModeEnum.Scale;
         FocusMode = FocusModeEnum.Click;
@@ -69,11 +66,20 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs
         MouseExited += () => Pointed?.Invoke(null, null);
     }
 
+    static Label BlueSign()
+    {
+        var sign = new Label { Visible = false, MouseFilter = MouseFilterEnum.Ignore, HorizontalAlignment = HorizontalAlignment.Center };
+        sign.AddThemeStyleboxOverride("normal", new StyleBoxFlat { BgColor = new Color("#1b64be"), ContentMarginLeft = 10, ContentMarginRight = 10, ContentMarginTop = 5, ContentMarginBottom = 5, CornerRadiusTopLeft = 6, CornerRadiusTopRight = 6, CornerRadiusBottomLeft = 6, CornerRadiusBottomRight = 6 });
+        sign.AddThemeFontSizeOverride("font_size", 14);
+        return sign;
+    }
+
     // half draws a quarter of the pixels, for when the processor has to draw.
     internal void Build(CityMap map, bool threeD, bool half)
     {
         (_half, _threeD) = (half, threeD);
-        Flies = threeD && !half && DisplayServer.AccessibilityShouldReduceAnimation() != 1;
+        Still = DisplayServer.AccessibilityShouldReduceAnimation() == 1;
+        Flies = threeD && !half && !Still;
         _sharp = GetWindow().ContentScaleFactor / (half ? 2 : 1);
         if (threeD) SetUp3D(); else SetUp2D();
 
@@ -87,9 +93,17 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs
             foreach (var c in ground) _closed[c] = s;
             foreach (var p in Scenery.Around(ground, problem.Mark)) Put(p);
         }
+        foreach (var c in map.Settlements.SelectMany(s => s.Gates)) Put(Scenery.Gate(map, c));
+        var ranks = map.Sights.Ranks.Select(r => r.Plot).ToHashSet();
+        foreach (var r in map.Sights.Ranks)
+        {
+            Of(r.Plot.X, r.Plot.Y).Paving.Add(Scenery.Under(r));
+            foreach (var p in Scenery.Rank(r)) Of(r.Plot.X, r.Plot.Y).Others.Add(p);
+        }
         foreach (var d in map.Settlements.SelectMany(s => s.Districts))
         {
-            foreach (var c in d.Parks) foreach (var p in Scenery.Park(c)) Put(p);
+            if (map.Sights.Boards.TryGetValue(d, out var board)) Put(Scenery.Board(map, board));
+            foreach (var c in d.Parks) if (!ranks.Contains(c)) foreach (var p in Scenery.Park(c)) Put(p);
             foreach (var b in d.Buildings)
             {
                 Of(b.At.X, b.At.Y).Buildings.Add(b);
@@ -111,7 +125,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs
             DrawBlock(block);
         }
         Texture = _port.GetTexture();   // not before: until something is drawn, it's black
-        Pieces = _blocks.Values.Sum(b => b.Roads.Count + b.Others.Count) + _plots.Count;
+        Pieces = _blocks.Values.Sum(b => b.Roads.Count + b.Others.Count + b.Paving.Count) + _plots.Count;
         Fit();
     }
 
@@ -124,8 +138,8 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs
         block.Standing = [.. Stand(Paved(block), 1), .. Stand(Upright(block).Where(p => !_away.Contains(p)), 3)];
     }
 
-    IEnumerable<Piece> Paved(Block block) => block.Buildings.Select(b => Scenery.Ground(b, _sizes[b])).OfType<Piece>();
-    IEnumerable<Piece> Upright(Block block) => block.Others.Concat(block.Buildings.Where(b => b != _taken).Select(b => Scenery.House(b, _sizes[b])))
+    IEnumerable<Piece> Paved(Block block) => block.Buildings.Select(b => Scenery.Ground(b, _sizes[b])).OfType<Piece>().Concat(block.Paving);
+    IEnumerable<Piece> Upright(Block block) => block.Others.Where(p => p != _left).Concat(block.Buildings.Where(b => b != _taken).Select(b => Scenery.House(b, _sizes[b])))
         .Concat(block.Buildings.Where(_marks.ContainsKey).SelectMany(b => Scenery.Around([b.At], _marks[b])));
 
     // The building grows or shrinks to its size, at once.
@@ -153,7 +167,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs
         Moving = pieces.Count;
         if (Indoors) return;
         var seen = Wide < 150 && pieces.Any(p => Math.Abs(p.X - Middle.X) < Wide && Math.Abs(p.Y - Middle.Y) < Wide * 1.5f);
-        if (!seen && !_shown || (_beat += delta) < (_half ? .1 : 0)) return;
+        if (!seen && !_shown || (_beat += delta) < (_half ? _riding ? .04 : .1 : 0)) return;
         (_beat, _shown) = (0, seen);
         if (_threeD)
         {
@@ -218,9 +232,9 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs
     {
         var m = Art.Models[p.Model];
         var size = (float)m.Scale;
-        var basis = new Basis(Vector3.Up, -p.Turn * MathF.PI / 2).Scaled(new Vector3(size * stretch, size, size * stretch));
+        var basis = new Basis(Vector3.Up, -p.Turn * MathF.PI / 2 - p.Round).Scaled(new Vector3(size * stretch, size, size * stretch));
         // The grass a little lower, so that it never shows through a road.
-        many.SetInstanceTransform(n, new Transform3D(basis, new Vector3(p.X, stretch > 1 ? -.03f : m.Rise, p.Y)));
+        many.SetInstanceTransform(n, new Transform3D(basis, new Vector3(p.X, stretch > 1 ? -.03f : m.Rise + p.Up, p.Y)));
     }
 
     Node Draw2D(List<Piece> pieces, int layer, bool shadow, float stretch)
@@ -240,7 +254,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs
     {
         // A shadow's cell has the plot at its south-west.
         var at = new Vector2(p.X, p.Y) + (shadow ? new Vector2(1, -1) * (Reach - 1) / 2f : Vector2.Zero);
-        many.SetInstanceTransform2D(n, new Transform2D(0, Vector2.One * (shadow ? Reach : stretch), 0, at * Tile));
+        many.SetInstanceTransform2D(n, new Transform2D(shadow ? 0 : p.Round, Vector2.One * (shadow ? Reach : stretch), 0, at * Tile));
         many.SetInstanceCustomData(n, new Color(Art.Models[p.Model].Cell + p.Turn, 0, 0));
     }
 
@@ -418,6 +432,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs
             _layers[2].Visible = Wide < 200;   // from further away a shadow is less than a pixel, and still takes time to draw
         }
         PutUpLabel();
+        PutUpSight();
         _port.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
         QueueRedraw();
     }
