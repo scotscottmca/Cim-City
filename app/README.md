@@ -17,6 +17,8 @@ What can't be read stays in the list and on the map, and hovering over it in eit
 
 Double-click a class, or press Enter, to check whether it can be read, or to go inside when it has instances. Counting tries the classes by itself too (see below), but a class it couldn't count is only marked on the map, not in the list. It never reads a Windows Installer class such as `Win32_Product`, because that makes Windows check, and perhaps repair, every installed program.
 
+It writes `%LOCALAPPDATA%\CimCity\app.log`, which holds the last launch only, and `%APPDATA%\CimCity\settings.json`, once you change something in Settings or choose the other way to a class. That file has `view` (`auto`, `3d` or `2d`) and `search` (`tour` or `direct`).
+
 ## Search and the taxi tour
 
 Press Ctrl+F, or use the box over the list, and type part of a class's friendly or raw name. Every result says which namespace it's in and has two buttons:
@@ -25,8 +27,6 @@ Press Ctrl+F, or use the box over the list, and type part of a class's friendly 
 - **Take the tour** goes by taxi, from the rank nearest to what you're looking at. It stops at `root`, the namespace, the district and the class, and takes 25 seconds at most. Escape ends it, and so does moving the map or searching again.
 
 Enter takes the first result the way you chose last. The first time, that's the tour. Both end inside the building, or in front of it when the class can't be opened, with a sign that says why. Where Windows is set to show no animations, the tour goes from stop to stop without the ride.
-
-It writes `%LOCALAPPDATA%\CimCity\app.log`, which holds the last launch only, and `%APPDATA%\CimCity\settings.json`, once you change something in Settings or choose the other way to a class. That file has `view` (`auto`, `3d` or `2d`) and `search` (`tour` or `direct`).
 
 ## 3D or 2D
 
