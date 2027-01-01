@@ -293,6 +293,25 @@ layout_mode = 2
 visible = false
 text_overrun_behavior = 3
 
+[node name="News" type="HBoxContainer" parent="Margin/Column/Middle/Side/Under/Inside/Column"]
+unique_name_in_owner = true
+layout_mode = 2
+visible = false
+theme_override_constants/separation = 10
+
+[node name="NewsText" type="Label" parent="Margin/Column/Middle/Side/Under/Inside/Column/News"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 14
+autowrap_mode = 3
+
+[node name="Refresh" type="Button" parent="Margin/Column/Middle/Side/Under/Inside/Column/News"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 4
+text = "Refresh"
+
 [node name="Back" type="Button" parent="Margin/Column/Middle/Side/Under/Inside/Column"]
 unique_name_in_owner = true
 layout_mode = 2

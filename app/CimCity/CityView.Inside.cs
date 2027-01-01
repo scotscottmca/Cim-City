@@ -39,11 +39,13 @@ public partial class CityView
     readonly List<GeometryInstance3D> _sinking = [];
     float _sink;
     bool _atOnce, _paused;
+    internal bool AtOnce { get => _atOnce; set => _atOnce = value; }   // whether the rest of this visit has no flights
     internal bool Flies;   // whether there's a way in and out to see at all
 
     double[]? _box;   // what the view has moved in to
 
     internal Model Home => _model;   // the model of the house the user is in
+    internal static Model ModelOf(Building b, int size) => Art.Models[Scenery.House(b, size).Model];
     internal bool Indoors => _home != null;
     internal bool Furnished => _house != null;
     internal bool Open => Indoors && _time > 0 && _time == _goal && _closer == (_box == null ? 0 : 1) && (_house != null || !Art.HasRooms || _model.InView == null);   // some never open: the computer's tower, and the house of a class with no instances
@@ -57,11 +59,11 @@ public partial class CityView
     static View Between(View a, View b, float u) => new(a.Middle.Lerp(b.Middle, u), a.Far * MathF.Pow(b.Far / a.Far, u), Mathf.Lerp(a.Round, b.Round, u), Mathf.Lerp(a.High, b.High, u));
     View OnMap => new(new Vector3(Middle.X, 0, Middle.Y), Wide / 2 / MathF.Tan(Mathf.DegToRad(Lens / 2)), 0, Mathf.DegToRad(Tilt));
 
-    // atOnce skips the flight where there would be one.
-    internal void GoIn(Building b, bool atOnce = false)
+    // atOnce skips the flight where there would be one. size is the building's, if not the one it has on the map.
+    internal void GoIn(Building b, bool atOnce = false, int? size = null)
     {
         if (Indoors) Settle();
-        var piece = Scenery.House(b, _sizes[b]);
+        var piece = Scenery.House(b, size ?? _sizes[b]);
         (_home, _model, _time, _goal, _paused, _who, _box, _closer) = (b, Art.Models[piece.Model], 0, Flight, false, null, null, 0);
         _atOnce = atOnce || !Flies;
         if (_camera == null) SetUp3D();

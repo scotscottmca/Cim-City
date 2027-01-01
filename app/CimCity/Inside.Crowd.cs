@@ -89,6 +89,16 @@ public partial class Inside
         GetNode<Control>("%Ask").Show();
     }
 
+    // What the user asked, to ask it again once the class has been read again: the filters, and what the shelves are sorted by.
+    internal (IReadOnlyList<Condition> Asked, string? By) Question => ([.. _asked], _by);
+    internal void AskAgain((IReadOnlyList<Condition> Asked, string? By) question)
+    {
+        if (_asks == null) return;
+        _asked.AddRange(question.Asked);
+        if (_crowd != null && question.By is { } by && by != _by && _crowd.Ways.ToList().IndexOf(by) is var n and >= 0) { _shelved.Select(n); Shelve(by); }
+        else if (_asked.Count > 0) AnswerAll();
+    }
+
     // Other shelves for everything.
     void Shelve(string way)
     {
