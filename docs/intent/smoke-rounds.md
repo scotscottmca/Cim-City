@@ -6,7 +6,7 @@
 | B (no GPU over RDP, 2D) and C (forced 3D, no GPU) | DEVLAB, a Hyper-V virtual machine | Done on 28 December 2026, both pass |
 | E (no UAC prompt, files, registry) | Both | Done, passes in part. The rewrite fixed what was left (#109, #110) |
 
-**None of these is open**, but two of the rewrite's are, below. B had to pass before work on #83 starts (the owner's condition for choosing Godot, 27 December 2026), and it did. The steps stay here for another device.
+**None of these is open**, but one of the rewrite's is, below. B had to pass before work on #83 starts (the owner's condition for choosing Godot, 27 December 2026), and it did. The steps stay here for another device.
 
 Results go in `docs/intent/engine-choice.md`. A Hyper-V virtual machine without a GPU counts as the server, if you reach it over Remote Desktop.
 
@@ -14,17 +14,27 @@ Running the script on WIN-48VHO3RF3R4 itself doesn't cover B or C: it has a GPU.
 
 # The rewrite's rounds for 3D or 2D (#81, #140)
 
-These two can't be done by CI or by a Claude session: they need someone to sign in. `app/renderer-round.ps1` does the checking. It starts the exported app three times (as it is, with 3D chosen and with 2D chosen), takes a picture of each, and compares your registry before and after. It takes about 2 minutes, installs nothing, needs no administrator and sends no mouse or keyboard input.
+Rounds 1 and 2 need someone to sign in, so CI can't do them. `app/renderer-round.ps1` does the checking. It starts the exported app three times (as it is, with 3D chosen and with 2D chosen), takes a picture of each, and compares your registry before and after. It takes about 2 minutes, installs nothing, needs no administrator and sends no mouse or keyboard input.
 
 | Round | Machine | State |
 |---|---|---|
 | A PC with a graphics card, 3D | WIN-48VHO3RF3R4, over Remote Desktop | Done on 1 January 2027: 3D by itself, and the override works both ways |
-| Remote Desktop to a server with no graphics card, 2D | DEVLAB | Open |
+| Remote Desktop to a server with no graphics card, 2D | DEVLAB, Windows Server 2025, a Hyper-V virtual machine | Done on 1 January 2027: 2D by itself, and the override works both ways |
 | A session that gets no graphics card on a server that has one, 2D | WIN-48VHO3RF3R4, with the policy of a Session Host | Later: #140, before version 1 ships |
 
 The app is in `C:\CimCity-81` on WIN-48VHO3RF3R4, with the script beside it. It has the licensed models in it, so don't pass it on, and delete the folder afterwards.
 
 ## Round 1: DEVLAB
+
+Done on 1 January 2027, with the build of [run 53161676093](https://github.com/scotscottmca/Cim-City/actions/runs/53161676093). All ten checks passed. The adapter was Microsoft Basic Render Driver, and no registry keys were added.
+
+| Start | It drew | City drawn in |
+|---|---|---|
+| By itself | 2D (automatic) | 0.7 s |
+| 3D chosen in Settings | 3D, in the Compatibility renderer | 11.4 s |
+| 2D chosen in Settings | 2D | 0.6 s |
+
+The steps stay here for another device:
 
 1. On WIN-48VHO3RF3R4, copy `C:\CimCity-81` to the clipboard, sign in to DEVLAB over Remote Desktop, and paste it there as `C:\CimCity-81`.
 2. On DEVLAB, in a normal PowerShell window (not as administrator), run this. Keep the session connected, unlocked and not minimised until it ends.
