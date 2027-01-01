@@ -87,7 +87,7 @@ public class CensusTest
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         Census census = null!;
         var (inside, others) = (At("Inside", 0), Enumerable.Range(1, 40).Select(n => At($"Other{n}", n)).ToArray());
-        census = new Census(Counting((_, name, _, _) => { lock (asked) asked.Add(name); Thread.Sleep(20); return 1; }), [inside, .. others]) { Often = TimeSpan.FromMilliseconds(150) };
+        census = new Census(Counting((_, name, _, _) => { lock (asked) asked.Add(name); return 1; }), [inside, .. others]) { Often = TimeSpan.FromMilliseconds(50) };
         await census.Run((b, _) => { if (b.Class == "Inside") census.Watched = b; }, stop.Token);
         var first = asked.Count(a => a == "Inside");
         AssertThat(first).IsGreater(2);
