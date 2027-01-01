@@ -66,7 +66,7 @@ Where this file and the code disagree, the disagreement is the finding. Don't qu
 ## Inside a building
 
 38. The user can enter the building of any class.
-39. Inside, the class's instances are shown as residents. The inside matches the outside, with every resident in view: a house for 1 to 4 has a room for each, a block of flats for 5 to 99 has a flat for each, and a shop for 100 or more, or a warehouse for 2,000 or more, has a product or box for each, on shelves grouped by a property. The house of a class with no instances stays shut, and the panel lists the properties an instance would have. Past what the warehouse holds, a box stands for 10 or 100. The skyscraper of statement 12 has no inside: what's in the computer is the city around it.
+39. Inside, the class's instances are shown as residents. The inside matches the outside, with every resident in view: a house for 1 to 4 has a room for each, a block of flats for 5 to 99 has a flat for each, and a shop for 100 or more, or a warehouse for 2,000 or more, has a product or box for each, on shelves grouped by a property. The house of a class with no instances stays shut, and the panel lists the properties an instance would have. The building of a class that's never counted or can't be read also stays shut. The panel says why, and lists the properties from the class's definition when that can be read. What's inside is what was read on the way in. When the class's number of instances changes, nothing moves: the panel says so and offers to read it again. Past what the warehouse holds, a box stands for 10 or 100. The skyscraper of statement 12 has no inside: what's in the computer is the city around it.
 40. From inside, the user can run read-only queries against the class.
 
 ## How it's built
