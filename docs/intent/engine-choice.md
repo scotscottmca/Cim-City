@@ -276,7 +276,7 @@ So a switch is cheap after the app skeleton (#80), and gets dearer with each iss
 
 **How to close the gap without another server.** WIN-48VHO3RF3R4 already runs Hyper-V. A Windows Server virtual machine on it, with no GPU passed through and reached over Remote Desktop, is what test B asks for. It needs an administrator to create it, and a Windows Server evaluation image. Its CPU figures would come from a fast desktop processor, so give it 4 virtual processors and read them as a best case. A small cloud VM without a GPU would do as well. The round itself is one script (`docs/intent/smoke-rounds.md`).
 
-**Where the decision stands: Godot, and the condition on #83 is met.** A, B, C and D pass. E passes in part on both devices: what's left is the DirectInput registry entries (#110). They don't trigger the switch to MonoGame.
+**Where the decision stands: Godot, and the condition on #83 is met.** A, B, C and D pass. E passes in part on both devices: what's left is the DirectInput registry entries (#110), which the rewrite has stopped since (1 January 2027). They don't trigger the switch to MonoGame.
 
 ## What this decision doesn't settle
 

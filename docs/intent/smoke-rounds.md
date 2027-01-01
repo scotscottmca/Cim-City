@@ -4,7 +4,7 @@
 |---|---|---|
 | A (GPU, 3D) and D (forced 2D on a GPU) | WIN-48VHO3RF3R4, RTX 2060 SUPER | Done on 26 December 2026 |
 | B (no GPU over RDP, 2D) and C (forced 3D, no GPU) | DEVLAB, a Hyper-V virtual machine | Done on 28 December 2026, both pass |
-| E (no UAC prompt, files, registry) | Both | Done, passes in part (#110) |
+| E (no UAC prompt, files, registry) | Both | Done, passes in part. The rewrite fixed what was left (#109, #110) |
 
 **No round is open.** B had to pass before work on #83 starts (the owner's condition for choosing Godot, 27 December 2026), and it did. The steps stay here for another device.
 

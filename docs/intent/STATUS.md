@@ -111,7 +111,7 @@ Statement 59 (the ping fails silently) is counted as contradicted only because t
 | 51 | CPU and memory targets and ceilings | Missing | Not measured. `tests/perf.py` checks frame cost and renderer memory only |
 | 52 | Stops drawing when minimised | Partial | The page pauses on `document.hidden` (`index.html:4198`, `4564`); the host never tells WebView2 it's hidden |
 | 53 | Events where possible; poll no faster than 1 s | Partial | Within limits (`index.html:4561`, `Program.cs:1746`), but traffic is a polled snapshot (issue #10) |
-| 54 | No installer; writes only its log and saved cities to `%LOCALAPPDATA%\CimCity`, and settings to `%APPDATA%\CimCity` | Partial | Writes everything, settings included, to `%LOCALAPPDATA%\CimCity` (`Program.cs:690`, `888`), and needs the WebView2 Runtime installed (`Program.cs:773-778`) |
+| 54 | No installer; writes only its log and saved cities to `%LOCALAPPDATA%\CimCity`, and settings to `%APPDATA%\CimCity` | Partial | Writes everything, settings included, to `%LOCALAPPDATA%\CimCity` (`Program.cs:690`, `888`), and needs the WebView2 Runtime installed (`Program.cs:773-778`). The rewrite writes its log and its settings only, and nothing to the registry (#80, #109, #110): `app/check-app.ps1` |
 | 55 | Doesn't require admin | Done | No manifest asks for elevation |
 | 56 | Remote connections out of scope for now | Contradicted | City Gate is built: `Program.cs:937-967`, `index.html:3798-3820`. Accepted in the drift report |
 

@@ -11,6 +11,7 @@ description: "Where CimCity stands as of January 1, 2027: what's shipped, what's
 ## Shipped
 
 January 1:
+- **The rewrite adds nothing to the registry** (#110, closed): Godot asked DirectInput for game controllers at every start, and Windows then wrote registry keys for each device that looks like one. A small native extension, `no-controllers.dll`, now turns that off before Godot looks. CI fails when the app adds such keys, and every run proves that by checking an export without the extension.
 - **Buildings, size and names in the rewrite are finished** (#84, closed): the owner decided that associations stay uncounted, because reading one can take minutes, so their buildings keep the smallest size. Statement 12 of the intent now says so. The app already worked that way.
 
 December 31:
@@ -110,7 +111,7 @@ The machine this is developed on is a ConfigMgr site server with the client inst
 
 The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`, statement 42). Today's app gets fixes only. New features go into the rewrite, using the drift report as its checklist.
 
-1. **Finish the first milestone, "Explore the city":** everything in it is built. Left are two questions for the owner about the interiors (#85), the registry keys that Godot's controller support adds (#110), and the next item.
+1. **Finish the first milestone, "Explore the city":** everything in it is built. Left are two questions for the owner about the interiors (#85), and the next item.
 2. **Check the city without a GPU (#81):** over Remote Desktop on a server with none, and in a Session Host session.
 3. **Start version 1 with the resource budget (#92):** traffic (#88), emergency services (#90) and transit (#87) all add constant work, so the limits on processor use and memory should be tested first.
 4. **Polish the city's new look (#96):** the smallest size, which most classes have, has only two houses, so streets repeat. From far away the crossings look busy, and trees, fences and roadworks are hard to see.
@@ -126,7 +127,6 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 |---|---|---|---|---|
 | #81 | P1 | Explore the city | Rewrite: choose 3D or 2D from the graphics adapter | The choice and its setting are built. The city is drawn both ways. Left: check it over Remote Desktop with no GPU and in a Remote Desktop Session Host session. |
 | #85 | P2 | Explore the city | Rewrite: building interiors and read-only queries | Built for every number of instances: the house, the flats, the shops and the warehouse. The computer's tower, filters in every building and the panel for a class with no instances are built. Left to decide: a building for a class that's never counted or can't be read, and what happens when the number of instances changes while the user is inside. |
-| #110 | P3 | Explore the city | Rewrite: Godot's controller support adds DirectInput registry keys | Find a switch, or a change to statement 54. |
 | #87 | P2 | v1 | Rewrite: transit layers | Can start. |
 | #88 | P2 | v1 | Rewrite: real traffic | Can start. |
 | #90 | P2 | v1 | Rewrite: emergency services and garbage | Can start. |
@@ -150,4 +150,4 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 | #101 | P4 |  | Device testing: run rounds unattended when device testing starts again | Parked until device testing starts again. |
 | #102 | P4 |  | Usage ping: consider a hosted analytics service | An idea for later. |
 
-25 open. Closed since the move: #84 (buildings, size and names), #86 (search, go direct and the taxi tour), #103 (the record of Kenney models), #83 (the city layout), #106 (going public), #79 (engine smoke test), #82 (every namespace), #80 (the app skeleton), #100 (the real app tested in CI), #109 (renderer caches) and #113 (the flaky check and the site deploy), #98 and #99 (the desktop app tested in CI, with real input), #5, #13, #14, #16, #19, #24, #50, #51 and #53 (built, or carried into the rewrite by #92, #95, #101 and #105), #78 (relabel as 0.9.0), #55, #61, #10, #7, #74, #75, #58, #62, #64 and #8 (replaced by rewrite issues #86, #88, #90, #92 and #96), #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).
+24 open. Closed since the move: #110 (the registry keys for controllers), #84 (buildings, size and names), #86 (search, go direct and the taxi tour), #103 (the record of Kenney models), #83 (the city layout), #106 (going public), #79 (engine smoke test), #82 (every namespace), #80 (the app skeleton), #100 (the real app tested in CI), #109 (renderer caches) and #113 (the flaky check and the site deploy), #98 and #99 (the desktop app tested in CI, with real input), #5, #13, #14, #16, #19, #24, #50, #51 and #53 (built, or carried into the rewrite by #92, #95, #101 and #105), #78 (relabel as 0.9.0), #55, #61, #10, #7, #74, #75, #58, #62, #64 and #8 (replaced by rewrite issues #86, #88, #90, #92 and #96), #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).
