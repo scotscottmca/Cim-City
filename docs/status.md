@@ -6,11 +6,12 @@ description: "Where CimCity stands as of January 1, 2027: what's shipped, what's
 
 **January 1, 2027.** This repository started fresh on November 24, 2026 from the archive repository's main. The archive keeps the full history, the old issue numbers (#1 to #184) and the long status notes with every measurement.
 
-**The owner's rule for now:** no performance or device testing until feature work is done. Functional suites (smoke, live, zoom, a11y, story) still run on every PR.
+**The owner's rule for now:** no performance or device testing until feature work is done. It was lifted for the validation of phase 1 on January 1, 2027 (`docs/intent/phase-1.md`). Functional suites (smoke, live, zoom, a11y, story) still run on every PR.
 
 ## Shipped
 
 January 1:
+- **Phase 1 of the rewrite is validated** (`docs/intent/phase-1.md`): a table with every promise of the milestone "Explore the city" and what proves it, and a first baseline of processor use and memory for #92. Two checks that need somebody to sign in are still open (#81).
 - **The interiors in the rewrite are finished** (#85, closed): a class that's never counted, or that can't be read, can now be chosen like an empty one. Its building stays shut, and the panel says why and lists the properties an instance would have. When the number of instances of a class changes while the user is in its building, nothing moves: a line in the panel says so, and **Refresh** reads the class again and keeps the filters. Both are the owner's decisions, and statement 39 of the intent has them.
 - **The rewrite adds nothing to the registry** (#110, closed): Godot asked DirectInput for game controllers at every start, and Windows then wrote registry keys for each device that looks like one. A small native extension, `no-controllers.dll`, now turns that off before Godot looks. CI fails when the app adds such keys, and every run proves that by checking an export without the extension.
 - **Buildings, size and names in the rewrite are finished** (#84, closed): the owner decided that associations stay uncounted, because reading one can take minutes, so their buildings keep the smallest size. Statement 12 of the intent now says so. The app already worked that way.
@@ -112,9 +113,9 @@ The machine this is developed on is a ConfigMgr site server with the client inst
 
 The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`, statement 42). Today's app gets fixes only. New features go into the rewrite, using the drift report as its checklist.
 
-1. **Finish the first milestone, "Explore the city":** everything in it is built. Left is the next item.
-2. **Check the city without a GPU (#81):** over Remote Desktop on a server with none, and in a Session Host session.
-3. **Start version 1 with the resource budget (#92):** traffic (#88), emergency services (#90) and transit (#87) all add constant work, so the limits on processor use and memory should be tested first.
+1. **Finish the first milestone, "Explore the city":** everything in it is built and tested (`docs/intent/phase-1.md`). Left is the next item.
+2. **Two rounds for the owner (#81):** over Remote Desktop on a server with no graphics card, and in a session that gets none on a server that has one. The steps are in `docs/intent/smoke-rounds.md`.
+3. **Start version 1 with the resource budget (#92):** traffic (#88), emergency services (#90) and transit (#87) all add constant work, so the limits on processor use and memory should be tested first. The baseline says where to start: memory in 3D, reading WMI, and pausing in the background.
 4. **Polish the city's new look (#96):** the smallest size, which most classes have, has only two houses, so streets repeat. From far away the crossings look busy, and trees, fences and roadworks are hard to see.
 5. **On today's app:** decide on the browser opening after a script navigation (#111). Fixes only.
 
@@ -126,7 +127,7 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 
 | # | Priority | Milestone | Issue | Left |
 |---|---|---|---|---|
-| #81 | P1 | Explore the city | Rewrite: choose 3D or 2D from the graphics adapter | The choice and its setting are built. The city is drawn both ways. Left: check it over Remote Desktop with no GPU and in a Remote Desktop Session Host session. |
+| #81 | P1 | Explore the city | Rewrite: choose 3D or 2D from the graphics adapter | The choice and its setting are built. The city is drawn both ways. Checked on a PC with a graphics card, and in CI without one. Left: the two rounds in `docs/intent/smoke-rounds.md`. |
 | #87 | P2 | v1 | Rewrite: transit layers | Can start. |
 | #88 | P2 | v1 | Rewrite: real traffic | Can start. |
 | #90 | P2 | v1 | Rewrite: emergency services and garbage | Can start. |

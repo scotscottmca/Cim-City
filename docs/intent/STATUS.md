@@ -99,7 +99,7 @@ Statement 59 (the ping fails silently) is counted as contradicted only because t
 | 44 | Standard user, with an offer to relaunch as admin | Partial | Runs unelevated (`Program.cs:52`); no relaunch, only a hint (`index.html:4089`) |
 | 45 | 3D on a hardware graphics adapter | Missing | No 3D renderer: `DESIGN.md:434`. The rewrite draws the city in 3D (#84): `app/CimCity/CityView.cs` |
 | 46 | 2D top-down on a software adapter, same features | Done | The 2D canvas is today's only renderer and is tuned for no-GPU VMs: `docs/map-context.md:31`, `111` |
-| 47 | Renderer chosen from the adapter, user override, works over RDP | Partial | Works over RDP; nothing to choose between. `graphics()` only labels it: `index.html:3711-3724`. The rewrite chooses it, with an override in Settings (#81): `app/CimCity/Drawing.cs` |
+| 47 | Renderer chosen from the adapter, user override, works over RDP | Partial | Works over RDP; nothing to choose between. `graphics()` only labels it: `index.html:3711-3724`. The rewrite chooses it, with an override in Settings (#81): `app/CimCity/Drawing.cs`. Two rounds are open: `docs/intent/smoke-rounds.md` |
 
 ### What it must never do
 
@@ -108,7 +108,7 @@ Statement 59 (the ping fails silently) is counted as contradicted only because t
 | 48 | Changes the device only through the guarded Services desk | Done | As amended. `Program.cs:714-719`, `1049`, `1057`, `1277-1370`, `1391` |
 | 49 | Real models for everything: ANIMPIC's, and CIM City's own for what they lack | Partial | The rewrite's city is all ANIMPIC's. None of its own yet (#104). Today's app is Kenney's only. Code-drawn items in issue #74 (accepted), plus a facade kit, the yard and the Zoning view not in #74: `index.html:2577-2636`, `2862-2879`, `2959-2975` |
 | 50 | No WMI data leaves the device | Done | Navigation locked to the app's origin: `Program.cs:790-805`. No outbound calls of its own |
-| 51 | CPU and memory targets and ceilings | Missing | Not measured. `tests/perf.py` checks frame cost and renderer memory only |
+| 51 | CPU and memory targets and ceilings | Missing | Not measured for today's app. A first baseline of the rewrite is in `docs/intent/phase-1.md` (#92). `tests/perf.py` checks frame cost and renderer memory only |
 | 52 | Stops drawing when minimised | Partial | The page pauses on `document.hidden` (`index.html:4198`, `4564`); the host never tells WebView2 it's hidden |
 | 53 | Events where possible; poll no faster than 1 s | Partial | Within limits (`index.html:4561`, `Program.cs:1746`), but traffic is a polled snapshot (issue #10) |
 | 54 | No installer; writes only its log and saved cities to `%LOCALAPPDATA%\CimCity`, and settings to `%APPDATA%\CimCity` | Partial | Writes everything, settings included, to `%LOCALAPPDATA%\CimCity` (`Program.cs:690`, `888`), and needs the WebView2 Runtime installed (`Program.cs:773-778`). The rewrite writes its log and its settings only, and nothing to the registry (#80, #109, #110): `app/check-app.ps1` |

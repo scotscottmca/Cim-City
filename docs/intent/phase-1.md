@@ -15,8 +15,8 @@ Checked on 1 January 2027, for the milestone "Explore the city". **CI** means th
 | #80 | Lists the classes of `root\cimv2` | `TheClassesOfCimv2AreListed`, `NoClassIsMissing`, and `check-app.ps1` against PowerShell's own list | Pass |
 | #80 | Writes only to its two folders, and only settings in `%APPDATA%` | `check-app.ps1`: "it writes only its log", "%APPDATA%\CimCity holds only settings" | Pass |
 | #81 | A PC with a graphics card draws 3D | `renderer-round.ps1` by hand | Pass |
-| #81 | Remote Desktop to a server with no graphics card draws 2D | CI's runners have none, and draw 2D: `check-app.ps1`, `ItsRendererFitsTheAdapter`. A real server: `smoke-rounds.md` | DEVLAB |
-| #81 | A Session Host session on a server with a graphics card draws 2D | `smoke-rounds.md`, with the policy alone | SESSIONHOST |
+| #81 | Remote Desktop to a server with no graphics card draws 2D | CI's runners have none, and draw 2D: `check-app.ps1`, `ItsRendererFitsTheAdapter`. A real server: round 1 in `smoke-rounds.md` | Passes in CI. Open on a real server |
+| #81 | A Session Host session on a server with a graphics card draws 2D | Round 2 in `smoke-rounds.md`, with the policy alone | Open |
 | #81 | The override works in each case | `SettingsKeepTheChoiceAndRestart`, `TheAdapterDecidesUnlessTheUserHas`, `check-app.ps1 -View 3d`, and by hand both ways | Pass where it was run |
 | #82 | Every namespace is a town or fenced off | `EveryNamespaceOnThisDeviceIsATownOrFencedOff`, and `check-app.ps1` against PowerShell's own walk | Pass |
 | #82 | No read error sends police or an ambulance | `ADeniedNamespaceIsFencedAndAnyOtherFailureIsRoadworks`, `WhatCannotBeReadIsClosedOffOnTheMap`. The app has no police or ambulance at all yet | Pass |
@@ -32,8 +32,8 @@ Checked on 1 January 2027, for the milestone "Explore the city". **CI** means th
 | #85 | Every instance is inside | `EveryResidentHasARoomOfItsOwn`, `EveryInstanceHasAFlatOfItsOwn`, `EveryInstanceIsInTheShopOnce` | Pass |
 | #85 | Filter `Win32_Process` by name inside | `AShopHasAProductForEachProcess` | Pass |
 | #85 | In 3D and in 2D | The scene tests run each case in both, in both renderers, and by hand | Pass |
-| #85 | The tower is in its city's centre and nowhere else | `TheComputersTowerStandsInTheCentreOfItsCity`, `NoTowerStandsOutsideACity`, `ThereIsOneTowerThoughTwoCitiesHaveTheClass`, and by hand | Pass, after a fix: this PC had two |
-| #85 | A class that's never counted or can't be read, and one that changes while open (statement 39) | `AClosedClassSaysWhyAndWhatAnInstanceWouldTell`, `AnOpenHouseSaysWhenItsClassHasChanged`, `AWarehouseSaysWhenItsClassHasChanged`, `AClassThatOutgrowsItsBuildingMovesOnRefresh`, `AClassThatCanBeReadAgainSaysSo`, and by hand | Pass |
+| #85 | The tower is in its city's centre and nowhere else | `TheComputersTowerStandsInTheCentreOfItsCity`, `NoTowerStandsOutsideACity`, `ThereIsOneTowerThoughTwoCitiesHaveTheClass` | Pass in CI, after a fix: this PC had two. Open: choosing it by hand in the fixed build |
+| #85 | A class that's never counted or can't be read, and one that changes while open (statement 39) | `AClosedClassSaysWhyAndWhatAnInstanceWouldTell`, `AnOpenHouseSaysWhenItsClassHasChanged`, `AWarehouseSaysWhenItsClassHasChanged`, `AClassThatOutgrowsItsBuildingMovesOnRefresh`, `AClassThatCanBeReadAgainSaysSo` | Pass in CI. By hand, the news appeared for `Win32_Process`. Open: pressing **Refresh** by hand |
 | #86 | A search finds either name and says which namespace | `AClassIsFoundByEitherName`, `ASearchFindsAClassInEveryNamespace`, and by hand | Pass |
 | #86 | "Go direct" has no animation | `GoingDirectSkipsTheFlight`, and by hand | Pass |
 | #86 | The tour leaves from the nearest rank, stays on the roads, and makes its four stops in order | `TheTourLeavesFromTheNearestRank`, `ItStaysOnTheRoadsInItsOwnLaneAndNeverDrivesBackwards`, `ItStopsAtRootNamespaceDistrictAndClassInThatOrder`, and by hand on a graphics card | Pass |
@@ -62,4 +62,28 @@ Statements of `INTENT.md` that the issues name and that the table doesn't alread
 | 55: no administrator | `check-app.ps1`: "it asks for no elevation" | Pass |
 | 67: tests first, and the real app in CI | #100 above | Pass |
 
-BASELINE
+## A resource baseline for #92
+
+Measured on 1 January 2027 on WIN-48VHO3RF3R4, over Remote Desktop, with the exported app and ANIMPIC's models: 101 namespaces and 8,491 classes, in a window of 1,280 x 720. **This isn't the ordinary 4-core office PC that statement 51 names.** It has 8 cores and a graphics card.
+
+Each row is an average over 60 seconds, or over the 333 seconds that the rest of the first count took. Shares are of all 8 cores, and in brackets what the same work would be of 4. "Reading WMI" is the WMI service and its provider hosts, for every program on the PC: without the app they took 0.2% (0.4 to 0.5%).
+
+| State | App in 3D | Reading WMI | App in 2D | Reading WMI |
+|---|---|---|---|---|
+| In view and still, during the first count | 1.4% (2.9%) | 1.1% (2.3%) | 1.5% (3.1%) | 1.1% (2.1%) |
+| Moving the map without a stop | 1.9% (3.8%) | 2.0% (3.9%) | 1.2% (2.4%) | 1.8% (3.6%) |
+| In view, the rest of the first count | 1.2% (2.4%) | 1.9% (3.8%) | 1.3% (2.5%) | 2.0% (3.9%) |
+| In view and still, counting again | 1.1% (2.2%) | 1.7% (3.3%) | 1.4% (2.7%) | 1.8% (3.5%) |
+| Minimised | 0.1% (0.2%) | 0.2% (0.3%) | 0.4% (0.9%) | 0.3% (0.6%) |
+| Memory at most: in use, and set aside for the app | 941 MB, 1,329 MB | | 361 MB, 440 MB | |
+
+The city was drawn 14 seconds after the start, and the first count took 460 seconds in 3D and 458 in 2D.
+
+Against statement 51:
+
+- **Memory in 3D is over the target** of 1 GB when what's set aside for the app is counted, and under it when only what's in use is. It's under the ceiling of 2 GB either way.
+- **Reading WMI is at its target** of 2% on this PC. As a share of 4 cores it would be over the target and just under the ceiling of 4%. The app rests longer between reads on a PC with fewer cores, so a real 4-core PC should come out lower. That hasn't been measured.
+- **The app itself is well within its limits,** in view and minimised. In 3D and in 2D here the graphics card draws. Without one, the processor does.
+- **In the background but not minimised, nothing pauses.** The app only notices that it's minimised, so what it takes then is what it takes in view, over the ceiling of 2% for that state as a share of 4 cores. Statement 52 wants it to stop drawing there too.
+
+The fixes belong to #92.
