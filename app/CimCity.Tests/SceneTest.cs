@@ -1402,12 +1402,58 @@ public class SceneTest
         if (Art.HasRooms) AssertThat(city.Shop!.Goods.Sum(g => g.Who.Count)).IsEqual(280);
     }
 
-    // The building of a class that can't be read any more keeps its size. Once it can be read again, the panel says so.
+    // The warehouse has a class with thousands, and a change among those is a change too.
     [TestCase]
-    public async Task AClassThatCanBeReadAgainSaysSo()
+    public async Task AWarehouseSaysWhenItsClassHasChanged()
+    {
+        Main.Often = TimeSpan.FromMilliseconds(200);
+        var here = 4826;
+        var (_, city, _, at) = await OpenAtTheDisks(Slow(WithOne(Threads, [], null, 4826) with
+        {
+            Count = (_, _, most, _) => Math.Min(Volatile.Read(ref here), most),
+            Residents = (_, _, most, _) => [.. Enumerable.Range(0, Math.Min(Volatile.Read(ref here), most)).Select(i => new Resident([("Handle", $"{i}"), ("ProcessHandle", $"{i % 9}"), ("ThreadState", (uint)(i % 6))], ["Handle"]))]
+        }), Threads);
+        Click(city, at);
+        var inside = await WaitShop();
+        await _runner!.AwaitMillis(1000);
+        AssertThat(NewsIsUp).IsFalse();
+        here = 4026;
+        await Until(() => NewsIsUp, 20);
+        AssertThat(Indoors.News).IsEqual("The class has 4,026 instances now. This is how it was when it was read, with 4,826 instances.");
+        await Refresh();
+        await WaitShop();
+        AssertThat(NewsIsUp).IsFalse();
+        AssertThat(Tiles(inside)).Contains("4,026 instances");
+    }
+
+    // An error that nobody thought of: what's inside stays, the panel says so, and it can be tried again.
+    [TestCase]
+    public async Task ARefreshThatGoesWrongCanBeTriedAgain()
+    {
+        Main.Often = TimeSpan.FromMilliseconds(200);
+        var (here, wrong) = (4, false);
+        var (_, city, _, at) = await OpenAtTheDisks(Slow(WithDisks(4) with { Count = (_, name, _, _) => name == "Fine" ? 1 : Volatile.Read(ref here), Residents = (_, _, most, _) => wrong ? [null!, null!] : [.. Disks.Take(Math.Min(most, here))] }));
+        Click(city, at);
+        var inside = await WaitInside(4);
+        here = 3;
+        await Until(() => NewsIsUp, 20);
+        wrong = true;
+        await Refresh();
+        AssertThat(Indoors.News).StartsWith("Couldn't draw it again: ");
+        AssertThat(Indoors.GetNode<Button>("%Refresh").Disabled || Indoors.GetNode<Label>("%Says").Visible).IsFalse();
+        AssertThat(inside.Rows.Count).IsEqual(4);
+        wrong = false;
+        await Refresh();
+        await WaitInside(3);
+    }
+
+    // The building of a class that can't be read any more keeps its size. Once it can be read again, the panel says so.
+    [TestCase(false)]
+    [TestCase(true)]   // it never could before
+    public async Task AClassThatCanBeReadAgainSaysSo(bool never)
     {
         Main.Fresh = Main.Often = TimeSpan.FromMilliseconds(200);
-        var fail = false;
+        var fail = never;
         var (main, city, home, at) = await OpenAtTheDisks(Slow(WithDisks(4) with { Count = (_, name, _, _) => name == "Fine" ? 1 : Volatile.Read(ref fail) ? throw new InvalidOperationException("the provider said no") : 4 }));
         fail = true;
         await Until(() => main.Residents(home).StartsWith("Roadworks"), 20);

@@ -222,6 +222,10 @@ public class CityMapTest
             AssertThat(Buildings(map).Count(h => h.Tower)).IsEqual(1);
             AssertThat(Buildings(map).Count(h => h.Class == "Win32_ComputerSystem")).IsEqual(2);
         }
+        // A small namespace with the class doesn't take it away, though it comes before root\cimv2. Without that one, a city has it.
+        var small = new Town(@"root\appx", ["Win32_ComputerSystem", "Other"], null, null);
+        AssertThat(CityMap.Lay([small, own, copy], 1).Settlements.Single(s => s.Districts.Any(d => d.Buildings.Any(h => h.Tower))).Town.Path).IsEqual(@"root\cimv2");
+        AssertThat(CityMap.Lay([small, own with { Path = @"root\own" }], 1).Settlements.Single(s => s.Districts.Any(d => d.Buildings.Any(h => h.Tower))).Town.Path).IsEqual(@"root\own");
         // Nor does the copy get one when the class's own namespace is no city.
         AssertThat(Buildings(CityMap.Lay([own with { Classes = [.. own.Classes.TakeLast(400)] }, copy], 1)).Count(h => h.Tower)).IsEqual(0);
     }

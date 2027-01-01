@@ -5,11 +5,12 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
-// How many instances a class has, up to Art.Top. Null when the app never counts it. Since is when counting it began, on the Stopwatch's clock: two
+// How many instances a class has. Null when the app never counts it. More says that counting stopped there, so there can be more. Since is when counting it began, on the Stopwatch's clock: two
 // counts that say the same are equal, whenever they were made.
 readonly record struct Tally(int? Count, Unreadable? Problem)
 {
     public long Since { get; init; }
+    public bool More { get; init; }
     public bool Equals(Tally other) => Count == other.Count && Problem == other.Problem;
     public override int GetHashCode() => HashCode.Combine(Count, Problem);
 }

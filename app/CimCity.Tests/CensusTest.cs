@@ -98,6 +98,43 @@ public class CensusTest
         AssertThat(asked.Count).IsEqual(41);   // control: nobody is inside, so each is counted once
     }
 
+    // Its number is needed in full, to see that it has changed. The others are counted only as far as the size of a building needs.
+    [TestCase(4826, 4826, false)]
+    [TestCase(Art.Most + 9, Art.Most, true)]
+    [TestCase(-4826, Art.Top, true)]   // counting that far takes too long
+    [TestCase(1999, 1999, false)]
+    public async Task TheClassTheUserIsInIsCountedInFull(int has, int says, bool more)
+    {
+        var tallies = new Dictionary<string, Tally>();
+        var (inside, other) = (At("Inside", 0), At("Other", 1));
+        var census = new Census(Counting((_, _, most, _) => has < 0 && most > Art.Top ? throw new InvalidOperationException("no") : Math.Min(Math.Abs(has), most)), [inside, other]) { Watched = inside.Item2 };
+        await census.Run((b, t) => tallies[b.Class] = t, CancellationToken.None);
+        AssertThat($"{tallies["Inside"].Count} {tallies["Inside"].More} {tallies["Inside"].Problem == null}").IsEqual($"{says} {more} True");
+        AssertThat(tallies["Other"].Count!.Value).IsEqual(Math.Min(Math.Abs(has), Art.Top));
+    }
+
+    // One that failed from the start is tried again while the user is at its building. One that Windows denies isn't: that stays as it is.
+    [TestCase("Failed", true)]
+    [TestCase("Denied", false)]
+    [TestCase("Abstract", false)]
+    public async Task OneThatFailedIsTriedAgainWhileTheUserIsThere(string name, bool again)
+    {
+        var (asked, right) = (0, false);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        var there = At(name, 0);
+        var census = new Census(Counting((_, _, _, _) =>
+        {
+            asked++;
+            return right ? 3 : name switch { "Failed" => throw new InvalidOperationException("no"), "Denied" => throw new UnauthorizedAccessException("no"), _ => null };
+        }), [there]) { Often = TimeSpan.FromMilliseconds(50), Fresh = TimeSpan.FromMilliseconds(50) };
+        await census.Run((_, _) => { }, stop.Token);
+        (right, census.Watched) = (true, there.Item2);
+        Tally last = default;
+        try { await census.Again((_, t) => last = t, stop.Token); } catch (OperationCanceledException) { }
+        AssertThat(asked > 1).IsEqual(again);
+        AssertThat(last.Count == 3).IsEqual(again);
+    }
+
     // Win32_Product makes Windows Installer check, and perhaps repair, every program. The others are slow or huge.
     [TestCase("Win32_Product", true)]
     [TestCase("win32_product", true)]
