@@ -1,14 +1,17 @@
 ---
-description: "Where CimCity stands as of December 31, 2026: what's shipped, what's open, and the recommended next steps."
+description: "Where CimCity stands as of January 1, 2027: what's shipped, what's open, and the recommended next steps."
 ---
 
 # Project status
 
-**December 31, 2026.** This repository started fresh on November 24 from the archive repository's main. The archive keeps the full history, the old issue numbers (#1 to #184) and the long status notes with every measurement.
+**January 1, 2027.** This repository started fresh on November 24, 2026 from the archive repository's main. The archive keeps the full history, the old issue numbers (#1 to #184) and the long status notes with every measurement.
 
 **The owner's rule for now:** no performance or device testing until feature work is done. Functional suites (smoke, live, zoom, a11y, story) still run on every PR.
 
 ## Shipped
+
+January 1:
+- **Buildings, size and names in the rewrite are finished** (#84, closed): the owner decided that associations stay uncounted, because reading one can take minutes, so their buildings keep the smallest size. Statement 12 of the intent now says so. The app already worked that way.
 
 December 31:
 - **Search, "go direct" and the taxi tour in the rewrite** (#86): Ctrl+F, or the box over the list, finds a class by its friendly or its raw name and says which namespace each result is in. Every result has both ways to get there. **Go direct** arrives at once, inside the building when it opens. **Take the tour** leaves in a yellow taxi from the rank nearest the camera and drives along the roads to `root`, the namespace, the district and the class, with a sign at each stop. It takes 25 seconds at most on any device, because the taxi is faster, and seen from higher up, where it's far. The tour is what Enter does the first time, and after that it's the way chosen last. Escape, the button on the trip's panel, moving the map or another search ends a tour at any time. The map has new pieces for it: a rank in every town and in every district of a city, a gate over each road into a namespace, and a board in each district. They're ANIMPIC's models, with Kenney's under the same names in the free set.
@@ -23,8 +26,8 @@ December 29:
 - **Go inside a house in the rewrite** (#85, still open): click the building of a class with one to four instances, or press Enter on its row. The view glides down to the house, the roof lifts off, and each instance has a furnished room with a sign. A panel beside it has totals, a row for each instance, all the properties of the chosen one and the buildings of linked classes. For disks, each cardboard box is a tenth of the disk that's in use. The house is ANIMPIC's own, with every piece placed by hand. With no graphics card there's no flight, and in 2D the house opens in 3D.
 - **The rewrite's city uses ANIMPIC Studio's models** (#96): warmer colours, roads with crossings, leafy trees and taller towers. They're licensed and may not be in a public repository, so they're in the private `cim-city-art`, and CI fetches them with a read-only key and encrypts what it uploads. Builds without access, such as a fork's, get Kenney's as a stand-in. These models are for good: CIM City's own, from Blender, now only fill the gaps (#104), and Kenney's aren't mixed in. Each model has simpler versions for far away: without a graphics card, forced 3D takes 116 to 343 ms a frame against 122 to 463 with Kenney's, and 2D takes the same as before. On the development machine, processor use (1.5%) and memory (about 750 to 830 MB) are about the same too. Also fixed: the first truck, cone or barrier to appear was missing for one frame.
 - **The app's CI check takes about 10 minutes, not 25:** its export step waited 15 minutes for .NET's idle build helpers.
-- **Friendly names, fences, roadworks and crews in the rewrite** (#84, still open for associations): every class shows a friendly name with the raw one underneath, in the list and on the signs. What the user isn't allowed to read has a fence round it on the map, and what fails for another reason has barriers, lights and cones, with the full reason under the pointer. The app keeps counting while it's open, and when a class changes size a truck drives over, closes half the road while the building changes, and drives back. On the development machine the app takes about 1% of an 8-core processor and 750 MB with the city in view, and WMI's providers took 0.7% on average during the first count.
-- **The rewrite draws the city** (#84, still open): roads, ground, parks and a building for every class, in 3D or as a 2D map from above, with the same layout and controls. Each class is counted slowly in the background, and its building gets one of eight sizes from its number of instances. Pointing at a building shows its class, namespace, district and count, and choosing a row in the list goes there. On the development machine, 8,491 classes take about 8 minutes to count, with WMI's providers at 0.9% of an 8-core processor on average and 11% for a few seconds. On CI's software adapter, a moving 2D view takes 34 to 63 ms a frame, short of 30 frames a second, on a shared 4-core runner. Forced 3D takes about 265 ms there. It uses Godot's Compatibility renderer without a graphics card, because Forward+ took 577 ms and crashed on Windows on Arm.
+- **Friendly names, fences, roadworks and crews in the rewrite** (#84): every class shows a friendly name with the raw one underneath, in the list and on the signs. What the user isn't allowed to read has a fence round it on the map, and what fails for another reason has barriers, lights and cones, with the full reason under the pointer. The app keeps counting while it's open, and when a class changes size a truck drives over, closes half the road while the building changes, and drives back. On the development machine the app takes about 1% of an 8-core processor and 750 MB with the city in view, and WMI's providers took 0.7% on average during the first count.
+- **The rewrite draws the city** (#84): roads, ground, parks and a building for every class, in 3D or as a 2D map from above, with the same layout and controls. Each class is counted slowly in the background, and its building gets one of eight sizes from its number of instances. Pointing at a building shows its class, namespace, district and count, and choosing a row in the list goes there. On the development machine, 8,491 classes take about 8 minutes to count, with WMI's providers at 0.9% of an 8-core processor on average and 11% for a few seconds. On CI's software adapter, a moving 2D view takes 34 to 63 ms a frame, short of 30 frames a second, on a shared 4-core runner. Forced 3D takes about 265 ms there. It uses Godot's Compatibility renderer without a graphics card, because Forward+ took 577 ms and crashed on Windows on Arm.
 - **Every Kenney model in the rewrite is recorded** (#103): 32 so far, from four kits, in `docs/kenney-models.md`, with its file, size, fit, materials, colours and a picture. A test fails if the app has a model with no complete record. CIM City's own models (#104) are designed from it.
 - **The rewrite lays the device out as a region** (#83): every namespace is a city, town or village by its class count, with districts by subject, streets that grow out from a centre, and roads that reach every building. The development machine's 101 namespaces and 8,491 classes take under a second. The same device gives the same city on every launch, and another device gives a different one, from a hash of Windows' machine ID. The layout is plain C#.
 
@@ -107,15 +110,14 @@ The machine this is developed on is a ConfigMgr site server with the client inst
 
 The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`, statement 42). Today's app gets fixes only. New features go into the rewrite, using the drift report as its checklist.
 
-1. **Decide on associations (#84):** the app doesn't count them, because reading one can take minutes, although statement 12 gives every building its size from its count. It's all that's left of the issue.
-2. **Finish the first milestone, "Explore the city":** everything in it is built. Left are two questions for the owner about the interiors (#85), and the next item.
-3. **Check the city without a GPU (#81):** over Remote Desktop on a server with none, and in a Session Host session.
+1. **Finish the first milestone, "Explore the city":** everything in it is built. Left are two questions for the owner about the interiors (#85), the registry keys that Godot's controller support adds (#110), and the next item.
+2. **Check the city without a GPU (#81):** over Remote Desktop on a server with none, and in a Session Host session.
+3. **Start version 1 with the resource budget (#92):** traffic (#88), emergency services (#90) and transit (#87) all add constant work, so the limits on processor use and memory should be tested first.
 4. **Polish the city's new look (#96):** the smallest size, which most classes have, has only two houses, so streets repeat. From far away the crossings look busy, and trees, fences and roadworks are hard to see.
 5. **On today's app:** decide on the browser opening after a script navigation (#111). Fixes only.
 
 **Waiting on the owner:**
 - **#85:** whether a class that's never counted or can't be read needs more than its sign, and whether an open building should follow its class while the user is inside. For now it shows what was read on the way in.
-- **#84:** whether associations may stay uncounted.
 - **#6:** the signing choice and its secrets.
 
 ## Open issues
@@ -123,9 +125,7 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 | # | Priority | Milestone | Issue | Left |
 |---|---|---|---|---|
 | #81 | P1 | Explore the city | Rewrite: choose 3D or 2D from the graphics adapter | The choice and its setting are built. The city is drawn both ways. Left: check it over Remote Desktop with no GPU and in a Remote Desktop Session Host session. |
-| #84 | P2 | Explore the city | Rewrite: buildings, size and names | Built, but for associations, which are never counted and keep the smallest size. |
 | #85 | P2 | Explore the city | Rewrite: building interiors and read-only queries | Built for every number of instances: the house, the flats, the shops and the warehouse. The computer's tower, filters in every building and the panel for a class with no instances are built. Left to decide: a building for a class that's never counted or can't be read, and what happens when the number of instances changes while the user is inside. |
-| #86 | P2 | Explore the city | Rewrite: search, go direct, and the taxi tour | Built. It closes with its pull request. |
 | #110 | P3 | Explore the city | Rewrite: Godot's controller support adds DirectInput registry keys | Find a switch, or a change to statement 54. |
 | #87 | P2 | v1 | Rewrite: transit layers | Can start. |
 | #88 | P2 | v1 | Rewrite: real traffic | Can start. |
@@ -150,4 +150,4 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 | #101 | P4 |  | Device testing: run rounds unattended when device testing starts again | Parked until device testing starts again. |
 | #102 | P4 |  | Usage ping: consider a hosted analytics service | An idea for later. |
 
-27 open. Closed since the move: #103 (the record of Kenney models), #83 (the city layout), #106 (going public), #79 (engine smoke test), #82 (every namespace), #80 (the app skeleton), #100 (the real app tested in CI), #109 (renderer caches) and #113 (the flaky check and the site deploy), #98 and #99 (the desktop app tested in CI, with real input), #5, #13, #14, #16, #19, #24, #50, #51 and #53 (built, or carried into the rewrite by #92, #95, #101 and #105), #78 (relabel as 0.9.0), #55, #61, #10, #7, #74, #75, #58, #62, #64 and #8 (replaced by rewrite issues #86, #88, #90, #92 and #96), #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).
+25 open. Closed since the move: #84 (buildings, size and names), #86 (search, go direct and the taxi tour), #103 (the record of Kenney models), #83 (the city layout), #106 (going public), #79 (engine smoke test), #82 (every namespace), #80 (the app skeleton), #100 (the real app tested in CI), #109 (renderer caches) and #113 (the flaky check and the site deploy), #98 and #99 (the desktop app tested in CI, with real input), #5, #13, #14, #16, #19, #24, #50, #51 and #53 (built, or carried into the rewrite by #92, #95, #101 and #105), #78 (relabel as 0.9.0), #55, #61, #10, #7, #74, #75, #58, #62, #64 and #8 (replaced by rewrite issues #86, #88, #90, #92 and #96), #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).
