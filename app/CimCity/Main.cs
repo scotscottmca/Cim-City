@@ -25,6 +25,7 @@ public partial class Main : Control   // and Main.Tour.cs
     internal static Func<Main, string[], bool> Restart = StartAgain;
     internal static Func<string> MachineId = ReadMachineId;
     internal static TimeSpan Fresh = TimeSpan.FromSeconds(30);   // see Census
+    internal static TimeSpan Often = TimeSpan.FromSeconds(10);
     internal static double Hurry = 1;                            // how much faster the taxi tour goes
 
     // Windows' own ID for this machine. It goes straight into Dice.Device, which hashes it, and nowhere else (statement 15).
@@ -85,6 +86,7 @@ public partial class Main : Control   // and Main.Tour.cs
         _inside = GetNode<Inside>("%Inside");
         _inside.Left += ComeOut;
         _inside.Followed += Follow;
+        _inside.Refreshed += Refresh;
         _finder = GetNode<Finder>("%Finder");
         _finder.Chosen += Go;
         _finder.Asked += () => { _awaited = null; EndTour(); };
@@ -158,7 +160,7 @@ public partial class Main : Control   // and Main.Tour.cs
     // Counts each class's instances, which decides the size of its building (statement 12).
     async Task Count()
     {
-        _census = new Census(_reader, _homes.Select(h => (h.Value.place.Town.Path, h.Key)).ToList()) { Fresh = Fresh };
+        _census = new Census(_reader, _homes.Select(h => (h.Value.place.Town.Path, h.Key)).ToList()) { Fresh = Fresh, Often = Often };
         _crews = new Crews(City!);
         Follow();
         try
@@ -185,6 +187,7 @@ public partial class Main : Control   // and Main.Tour.cs
         while (_counted.TryDequeue(out var c))
         {
             _tallies[c.building] = c.tally;
+            if (c.building == _visited) Compare(c.tally);
             _city.Close(c.building, c.tally.Problem?.Mark);
             if (c.tally.Count is not { } n) continue;   // a read that fails later on leaves the building as it is
             // The first count is the size it has. After that, a crew changes it.
@@ -209,7 +212,7 @@ public partial class Main : Control   // and Main.Tour.cs
     {
         var sign = GetNode<Control>("%Sign");
         sign.Visible = b != null || closed != null;
-        if (b != null) sign.GetNode<Label>("Text").Text = $"{Named(b.Class)}\n{_homes[b].place.Town.Path}, {_homes[b].district.Name}\n{Residents(b)}{(!CanGoIn(b) ? "" : b == _city.Landmark || _tallies[b].Count == 0 ? "\nClick to see its properties" : "\nClick to go inside")}";
+        if (b != null) sign.GetNode<Label>("Text").Text = $"{Named(b.Class)}\n{_homes[b].place.Town.Path}, {_homes[b].district.Name}\n{Residents(b)}{(!CanGoIn(b) ? "" : !Opens(b) ? "\nClick to see its properties" : "\nClick to go inside")}";
         else if (closed?.Town.Problem is { } p) sign.GetNode<Label>("Text").Text = $"{closed.Town.Path}\n{Whole(p)}";
     }
 
@@ -218,8 +221,10 @@ public partial class Main : Control   // and Main.Tour.cs
         : t.Count is not { } n ? "Never counted: it's abstract, it links other classes, or reading it is slow or has side effects"
         : n >= Art.Top ? $"{Art.Top:N0} instances or more" : Count(n, "instance", "instances");
 
-    // A class with no instances has nobody inside: its house stays shut, and the panel tells what an instance would say.
-    bool CanGoIn(Building b) => _tallies.TryGetValue(b, out var t) && t.Problem == null && t.Count is { } n && n <= Art.Holds(_city.SizeOf(b));
+    // What has been counted can be chosen. A class with no instances has nobody inside, and one that's never counted or can't be read has nobody to
+    // show: their buildings stay shut, and the panel tells what an instance would say.
+    bool CanGoIn(Building b) => _tallies.TryGetValue(b, out var t) && (t.Problem != null || t.Count is not { } n || n <= Art.Holds(_city.SizeOf(b)));
+    bool Opens(Building b) => b != _city.Landmark && _tallies[b] is { Problem: null, Count: > 0 };
 
     // The view flies to the building while its residents are read, and then it opens. The panel takes the place of the list.
     const int Linked = 5000;   // instances of an association, at most
@@ -228,59 +233,43 @@ public partial class Main : Control   // and Main.Tour.cs
         if (!CanGoIn(b)) return;
         _awaited = null;
         EndTour();
-        var tower = b == _city.Landmark;   // it has no inside: the view goes to it, and the panel tells about it
-        var (visit, ns, most) = (++_visits, _homes[b].place.Town.Path, Art.Holds(_city.SizeOf(b)));
+        // A crew may change the building's size while it's read: the user is in the one that they chose.
+        var (visit, ns, size) = (++_visits, _homes[b].place.Town.Path, _city.SizeOf(b));
+        var most = Art.Holds(size);
         GetNode<Control>("%Sign").Hide();
         _region.Hide();
-        _inside.Enter(tower ? "The computer" : Names.Friendly(b.Class), b.Class, ns);
+        Enter(b, ns);
+        Visit(b);
         try
         {
-            _city.GoIn(b, atOnce);
-            if (most == 0)
+            _city.GoIn(b, atOnce, size);
+            if (_tallies[b] is var t && (most == 0 || t.Problem != null || t.Count == null))
             {
-                var (shape, unread) = await Region.Get(t => _reader.Shape(ns, b.Class, t), ClassLimit, _stop.Token);
+                var (shape, unread) = await Region.Get(s => _reader.Shape(ns, b.Class, s), ClassLimit, _stop.Token);
                 if (_stop.IsCancellationRequested || visit != _visits) return;
-                if (unread != null) { _inside.Say(Whole(unread)); _log.Write($"{ns}:{b.Class}, its properties: {Text(unread)} ({unread.Reason})"); return; }
-                _inside.FurnishEmpty(shape!);
+                if (unread != null) _log.Write($"{ns}:{b.Class}, its properties: {Text(unread)} ({unread.Reason})");
+                if (t is { Problem: null, Count: not null })
+                {
+                    if (unread != null) { _inside.Say(Whole(unread)); return; }
+                    _inside.FurnishEmpty(shape!);
+                    Told(new([], null), t.Since);
+                }
+                else
+                {
+                    var why = t.Problem is { } p ? $"{Text(p)}\n{p.Reason}" : "CIM City never reads this class, because it's abstract, it links other classes, or reading it is slow or has side effects.";
+                    if (unread != null) why += $"\n\nIts properties can't be read either. {Text(unread)}\n{unread.Reason}";
+                    _inside.FurnishShut($"In the building: it stays shut. {why}", shape);
+                    Told(null, t.Since);
+                }
                 await Link(b, ns, visit);
                 return;
             }
-            var crowd = Art.IsCrowd(_city.SizeOf(b));
-            var (residents, problem) = await Region.Get(t => _reader.Residents(ns, b.Class, most + 1, t), crowd ? CrowdLimit : ClassLimit, _stop.Token);
-            if (_stop.IsCancellationRequested || visit != _visits) return;   // the user has left again
-            var cut = false;
-            if (most == Art.Most)   // nothing is too big for the biggest building: then these are only the first of them, and fewer when reading so many takes too long
-            {
-                if (problem != null)
-                {
-                    _log.Write($"{ns}:{b.Class}, inside: {Text(problem)} ({problem.Reason}). Reading fewer");
-                    most = Art.Top;
-                    (residents, problem) = await Region.Get(t => _reader.Residents(ns, b.Class, most + 1, t), ClassLimit, _stop.Token);
-                    if (_stop.IsCancellationRequested || visit != _visits) return;
-                }
-                if (cut = residents?.Count > most) residents = [.. residents!.Take(most)];
-            }
-            if (problem != null) { _inside.Say(Whole(problem)); _log.Write($"{ns}:{b.Class}, inside: {Text(problem)} ({problem.Reason})"); return; }
-            if (residents!.Count == 0) { _inside.Say("Nobody lives here any more: the class has no instances now."); return; }
-            if (residents.Count > most) { _inside.Say($"The class has more than {most} instances now, so it's moving to a bigger building. Try again in a few minutes."); return; }
-            if (crowd) { await GoShopping(b, ns, visit, residents, cut); if (visit == _visits) await Link(b, ns, visit); return; }
-
-            // For some classes another one says which of them are in use. Without it, nothing is said about that.
-            IReadOnlyList<Resident>? linked = null;
-            if (most > House.Most && Story.Needs(b.Class) is { } other)
-            {
-                (linked, problem) = await Region.Get(t => _reader.Residents(ns, other, Linked, t), ClassLimit, _stop.Token);
-                if (_stop.IsCancellationRequested || visit != _visits) return;
-                if (problem != null) _log.Write($"{ns}:{other}, for {b.Class}: {Text(problem)} ({problem.Reason})");
-            }
-            var flats = Art.HasRooms && _city.Home.Flats != null;
-            if (most > House.Most) residents = Story.Sorted(b.Class, residents);
-            var story = new Story(b.Class, residents, linked, most <= House.Most ? null : flats ? Flats.Holds(_city.Home) - residents.Count : 0, tower);
-            Interior? home = !Art.HasRooms || tower ? null : flats ? new Flats(_city.Home, b.Class, [.. story.Residents.Select(r => r.Used)]) : new House(_city.Home, b.Class, residents);
-            if (home != null) _city.Furnish(home);
-            _inside.Furnish(story, residents, home, residents.Count > 1 && !tower ? new Crowd(b.Class, residents) : null, tower);
-
-            await Link(b, ns, visit);
+            var since = Stopwatch.GetTimestamp();
+            if (await Read(b, ns, visit, size) is not { } read) return;
+            if (read.Problem is { } problem) { _inside.Say(Whole(problem)); return; }
+            if (read.Residents!.Count == 0) { _inside.Say("Nobody lives here any more: the class has no instances now."); return; }
+            if (read.Residents.Count > most) { _inside.Say($"The class has more than {most} instances now, so it's moving to a bigger building. Try again in a few minutes."); return; }
+            if (await Furnish(b, ns, visit, size, read, null)) { Told(read, since); await Link(b, ns, visit); }
         }
         catch (OperationCanceledException) { }   // the window has closed
         catch (Exception e)
@@ -290,21 +279,137 @@ public partial class Main : Control   // and Main.Tour.cs
         }
     }
 
-    // A class with 100 instances or more. Sorting thousands takes a moment, so that isn't done on this thread.
-    async Task GoShopping(Building b, string ns, int visit, IReadOnlyList<Resident> residents, bool cut)
+    void Enter(Building b, string ns) => _inside.Enter(b == _city.Landmark ? "The computer" : Names.Friendly(b.Class), b.Class, ns);   // the tower has no inside: the view goes to it, and the panel tells about it
+
+    // All of a class's instances, or why there are none. Null when the user has left in the meantime.
+    sealed record Found(IReadOnlyList<Resident>? Residents, Unreadable? Problem, bool Cut = false);
+    async Task<Found?> Read(Building b, string ns, int visit, int size)
     {
+        var most = Art.Holds(size);
+        var (residents, problem) = await Region.Get(t => _reader.Residents(ns, b.Class, most + 1, t), Art.IsCrowd(size) ? CrowdLimit : ClassLimit, _stop.Token);
+        if (_stop.IsCancellationRequested || visit != _visits) return null;
+        var cut = false;
+        if (most == Art.Most)   // nothing is too big for the biggest building: then these are only the first of them, and fewer when reading so many takes too long
+        {
+            if (problem != null)
+            {
+                _log.Write($"{ns}:{b.Class}, inside: {Text(problem)} ({problem.Reason}). Reading fewer");
+                most = Art.Top;
+                (residents, problem) = await Region.Get(t => _reader.Residents(ns, b.Class, most + 1, t), ClassLimit, _stop.Token);
+                if (_stop.IsCancellationRequested || visit != _visits) return null;
+            }
+            if (cut = residents?.Count > most) residents = [.. residents!.Take(most)];
+        }
+        if (problem != null) _log.Write($"{ns}:{b.Class}, inside: {Text(problem)} ({problem.Reason})");
+        return new(residents, problem, cut);
+    }
+
+    // Puts everyone into the building. again is called just before, once everything is known, and so nothing changes until then. False when the user has left.
+    async Task<bool> Furnish(Building b, string ns, int visit, int size, Found read, Action? again)
+    {
+        var (tower, on, residents) = (b == _city.Landmark, CityView.ModelOf(b, size), read.Residents!);
+        var (crowd, house) = (Art.IsCrowd(size), Art.Holds(size) <= House.Most);
+        // For some classes another one says more about them, such as which are in use. Without it, nothing is said about that.
         IReadOnlyList<Resident>? linked = null;
-        if (Crowd.Needs(b.Class) is { } other)
+        if ((crowd ? Crowd.Needs(b.Class) : house ? null : Story.Needs(b.Class)) is { } other)
         {
             (linked, var problem) = await Region.Get(t => _reader.Residents(ns, other, Linked, t), ClassLimit, _stop.Token);
-            if (_stop.IsCancellationRequested || visit != _visits) return;
+            if (_stop.IsCancellationRequested || visit != _visits) return false;
             if (problem != null) _log.Write($"{ns}:{other}, for {b.Class}: {Text(problem)} ({problem.Reason})");
         }
-        var on = _city.Home;
-        var (crowd, shop) = await Task.Run(() => { var c = new Crowd(b.Class, residents, linked, cut); return (c, on.Trade != null ? new Shop(on, c, c.By) : null); }, _stop.Token);
-        if (_stop.IsCancellationRequested || visit != _visits) return;
-        if (shop != null) _city.Furnish(shop);
-        _inside.Furnish(crowd, shop);
+        if (crowd)
+        {
+            // Sorting thousands takes a moment, so that isn't done on this thread.
+            var (all, shop) = await Task.Run(() => { var c = new Crowd(b.Class, residents, linked, read.Cut); return (c, on.Trade != null ? new Shop(on, c, c.By) : null); }, _stop.Token);
+            if (_stop.IsCancellationRequested || visit != _visits) return false;
+            again?.Invoke();
+            if (shop != null) _city.Furnish(shop);
+            _inside.Furnish(all, shop);
+            return true;
+        }
+        var flats = Art.HasRooms && on.Flats != null;
+        if (!house) residents = Story.Sorted(b.Class, residents);
+        var story = new Story(b.Class, residents, linked, house ? null : flats ? Flats.Holds(on) - residents.Count : 0, tower);
+        Interior? home = !Art.HasRooms || tower ? null : flats ? new Flats(on, b.Class, [.. story.Residents.Select(r => r.Used)]) : new House(on, b.Class, residents);
+        again?.Invoke();
+        if (home != null) _city.Furnish(home);
+        _inside.Furnish(story, residents, home, residents.Count > 1 && !tower ? new Crowd(b.Class, residents) : null, tower);
+        return true;
+    }
+
+    // ---------- while the user is inside ----------
+
+    Building? _visited;                     // whose panel is open
+    (int? count, bool more, long since)? _told;   // what the panel says about how many there are, whether there are more, and when that was found out
+    int? _said;                             // the number that the news is about
+
+    void Visit(Building? b)
+    {
+        (_visited, _told, _said) = (b, null, null);
+        _census?.Watched = null;
+    }
+
+    void Told(Found? read, long since)
+    {
+        (_told, _said) = ((read?.Residents?.Count, read?.Cut == true, since), null);
+        _census?.Watched = _visited;
+    }
+
+    // The building the user is in was counted again. Nothing in it moves: the panel says that the number has changed, and the user can have it read again.
+    void Compare(Tally tally)
+    {
+        if (_told is not { } told || _refreshing == _visits || tally.Since <= told.since || tally.Count is not { } now || now == _said) return;   // the same again leaves what came of a Refresh where it is
+        if (tally.More && (told.more || told.count >= now)) return;   // there are so many that nobody knows whether it's another number
+        _said = now;
+        if (told.count == null) _inside.PutUpNews($"The class can be read now. It has {Many(now, tally.More)}.");
+        else if (told.more ? now >= told.count : now == told.count) _inside.PutUpNews("");
+        else _inside.PutUpNews($"The class has {Many(now, tally.More)} now. This is how it was when it was read, with {Many(told.count.Value, told.more)}.");
+    }
+    static string Many(int n, bool more) => more ? $"{n:N0} instances or more" : Count(n, "instance", "instances");
+
+    // Reads the class again. What's in the building stays until that's done, and for good when it can't be.
+    int _refreshing = -1;   // the visit in which that's going on
+    async void Refresh()
+    {
+        if (_visited is not { } b || _told == null || _refreshing == _visits) return;
+        // By now a crew may have given the building another size.
+        var (visit, ns, size, since, atOnce) = (_visits, _homes[b].place.Town.Path, _city.SizeOf(b), Stopwatch.GetTimestamp(), _city.AtOnce);
+        _refreshing = visit;
+        var back = false;
+        _inside.PutUpNews("Reading it again...", true);
+        try
+        {
+            if (await Read(b, ns, visit, size) is not { } read) return;
+            if (read.Problem is { } problem) { _inside.PutUpNews($"Couldn't read it again. {Text(problem)}\n{problem.Reason}"); return; }
+            if (read.Residents!.Count == 0)
+            {
+                var (shape, unread) = await Region.Get(s => _reader.Shape(ns, b.Class, s), ClassLimit, _stop.Token);
+                if (_stop.IsCancellationRequested || visit != _visits) return;
+                ComeBack();
+                if (unread != null) _inside.Say(Whole(unread)); else _inside.FurnishEmpty(shape!);
+            }
+            else if (read.Residents.Count > Art.Holds(size)) { _inside.PutUpNews("There isn't enough room for all its instances now. A crew is on its way to change the building, so try again in a moment."); return; }
+            else
+            {
+                var question = _inside.Question;
+                if (!await Furnish(b, ns, visit, size, read, ComeBack)) return;
+                _inside.AskAgain(question);
+            }
+            _city.AtOnce = atOnce;
+            Told(read, since);
+            await Link(b, ns, visit);
+        }
+        catch (OperationCanceledException) { }   // the window has closed
+        catch (Exception e)
+        {
+            _log.Write($"{b.Class}: the inside couldn't be drawn again: {e}");
+            if (visit != _visits) return;
+            if (back) _inside.Say($"Couldn't draw this: {e.Message}"); else _inside.PutUpNews($"Couldn't draw it again: {e.Message}");   // what was inside is still there, or it isn't
+        }
+        finally { if (_refreshing == visit) _refreshing = -1; }
+
+        // The same building without anyone in it, in the same moment as they move in again.
+        void ComeBack() { back = true; _city.GoIn(b, true, size); Enter(b, ns); }
     }
 
     // The buildings of the classes that a class is linked to.
@@ -320,6 +425,7 @@ public partial class Main : Control   // and Main.Tour.cs
     void ComeOut()
     {
         _visits++;
+        Visit(null);
         _inside.Close();
         _region.Show();
         _city.GoOut();
@@ -332,7 +438,7 @@ public partial class Main : Control   // and Main.Tour.cs
         _city.Look(new Vector2(b.At.X, b.At.Y), 14);
     }
 
-    // "Go direct" (statement 34): the user is in the building at once, or in front of one that has no way in, whose sign says why.
+    // "Go direct" (statement 34): the user is in the building at once, or at the panel of one that stays shut, which says why.
     // The census counts what's in the middle of the view next, so a class that hasn't been counted yet opens a moment later.
     void GoDirect(Building b)
     {

@@ -5,8 +5,15 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
-// How many instances a class has, up to Art.Top. Null when the app never counts it.
-readonly record struct Tally(int? Count, Unreadable? Problem);
+// How many instances a class has. Null when the app never counts it. More says that counting stopped there, so there can be more. Since is when counting it began, on the Stopwatch's clock: two
+// counts that say the same are equal, whenever they were made.
+readonly record struct Tally(int? Count, Unreadable? Problem)
+{
+    public long Since { get; init; }
+    public bool More { get; init; }
+    public bool Equals(Tally other) => Count == other.Count && Problem == other.Problem;
+    public override int GetHashCode() => HashCode.Combine(Count, Problem);
+}
 
 // Counts the classes one at a time, the ones nearest the middle of the view first, and slowly enough to stay inside the share of
 // the processor that statement 51 gives to reading WMI.
@@ -23,6 +30,8 @@ sealed class Census(Reader reader, IReadOnlyList<(string ns, Building building)>
     // How long a class is left alone before it's counted again, and how near the middle of the view it has to be to go first.
     public TimeSpan Fresh { get; init; } = TimeSpan.FromSeconds(30);
     const int Near = 12;
+    // The same for the class whose building the user is in.
+    public TimeSpan Often { get; init; } = TimeSpan.FromSeconds(10);
 
     // How long to rest after a read that took this long, on this many processors.
     public static TimeSpan Rest(TimeSpan took, int processors) =>
@@ -31,11 +40,13 @@ sealed class Census(Reader reader, IReadOnlyList<(string ns, Building building)>
     // Set by the window: where the user looks, and whether it's minimised, when nobody sees a building change.
     public (float x, float y) Middle { get => _middle; set { lock (_lock) _middle = value; } }
     public volatile bool Paused;
+    public volatile Building? Watched;   // the user is in its building, so it goes before all others
     readonly object _lock = new();
     (float x, float y) _middle;
 
-    // What could be counted, which is all that's counted again: Windows logs every read that fails.
-    readonly List<(string ns, Building building, long last)> _again = [];
+    // What could be counted, which is all that's counted again: Windows logs every read that fails. One that failed for another reason than that
+    // Windows denies it is here too, and it's tried again only while the user is at its building.
+    readonly List<(string ns, Building building, long last, bool counted)> _again = [];
 
     // Calls found for every class, on the thread it's started from.
     public async Task Run(Action<Building, Tally> found, CancellationToken stop)
@@ -45,8 +56,10 @@ sealed class Census(Reader reader, IReadOnlyList<(string ns, Building building)>
         while (left.Count > 0)
         {
             while (Paused) await Task.Delay(500, stop);
+            if (Due() is var due and >= 0) { await Recount(due, found, stop); continue; }
             var (ns, building) = Take(left);
-            if (await Count(ns, building, found, stop)) _again.Add((ns, building, Stopwatch.GetTimestamp()));
+            var tally = await Count(ns, building, found, stop);
+            if (tally.Count != null || tally.Problem is { Mark: not Mark.Fence }) _again.Add((ns, building, Stopwatch.GetTimestamp(), tally.Count != null));
         }
     }
 
@@ -56,13 +69,21 @@ sealed class Census(Reader reader, IReadOnlyList<(string ns, Building building)>
         for (var near = true; ; near = !near)
         {
             while (Paused) await Task.Delay(500, stop);
-            var n = near && Oldest(true) is var seen and >= 0 ? seen : Oldest(false);
+            var n = Due() is var due and >= 0 ? due : near && Oldest(true) is var seen and >= 0 ? seen : Oldest(false);
             if (n < 0) { await Task.Delay(100, stop); continue; }
-            var (ns, building, _) = _again[n];
-            await Count(ns, building, found, stop);
-            _again[n] = (ns, building, Stopwatch.GetTimestamp());
+            await Recount(n, found, stop);
         }
     }
+
+    async Task Recount(int n, Action<Building, Tally> found, CancellationToken stop)
+    {
+        var (ns, building, _, counted) = _again[n];
+        counted |= (await Count(ns, building, found, stop)).Count != null;
+        _again[n] = (ns, building, Stopwatch.GetTimestamp(), counted);
+    }
+
+    // The class that's watched, when it was counted long enough ago, or -1.
+    int Due() => Watched is { } w && _again.FindIndex(a => a.building == w) is var n and >= 0 && Stopwatch.GetElapsedTime(_again[n].last) >= Often ? n : -1;
 
     // The one that was counted longest ago, or -1 when that's too recent for all of them.
     int Oldest(bool near)
@@ -72,21 +93,25 @@ sealed class Census(Reader reader, IReadOnlyList<(string ns, Building building)>
         for (var n = 0; n < _again.Count; n++)
         {
             var at = _again[n].building.At;
-            if (_again[n].last <= oldest && (!near || Math.Abs(at.X - x) <= Near && Math.Abs(at.Y - y) <= Near)) (oldest, best) = (_again[n].last, n);
+            if (_again[n].counted && _again[n].last <= oldest && (!near || Math.Abs(at.X - x) <= Near && Math.Abs(at.Y - y) <= Near)) (oldest, best) = (_again[n].last, n);
         }
         return best;
     }
 
-    // Counts one class, and rests. Whether it could be counted.
-    async Task<bool> Count(string ns, Building building, Action<Building, Tally> found, CancellationToken stop)
+    // Counts one class, and rests. It stops at the number that gives the biggest building. The class that's watched is counted as far as the building has
+    // room, because its number is compared. When that takes too long, the first count stands.
+    async Task<Tally> Count(string ns, Building building, Action<Building, Tally> found, CancellationToken stop)
     {
-        var time = Stopwatch.StartNew();
+        var (since, time) = (Stopwatch.GetTimestamp(), Stopwatch.StartNew());
         var (count, problem) = await Region.Get(t => reader.Count(ns, building.Class, Art.Top, t), Limit, stop);
+        var most = Art.Top;
+        if (count >= Art.Top && Watched == building && (await Region.Get(t => reader.Count(ns, building.Class, Art.Most, t), Limit, stop)).value is { } all) (count, most) = (all, Art.Most);
         stop.ThrowIfCancellationRequested();
         var rest = Rest(time.Elapsed, Environment.ProcessorCount);
-        found(building, new Tally(count, problem));
+        var tally = new Tally(count, problem) { Since = since, More = count >= most };
+        found(building, tally);
         await Task.Delay(rest, stop);
-        return count != null;
+        return tally;
     }
 
     (string ns, Building building) Take(List<(string ns, Building building)> left)

@@ -207,6 +207,29 @@ public class CityMapTest
         AssertThat(Buildings(Big.Value).Count(b => b.Tower)).IsEqual(0);
     }
 
+    // Windows keeps a copy of most classes in each language in a namespace of its own, such as root\cimv2\ms_409, and on a server that's a city too.
+    // There's one computer, so there's one tower: in the namespace nearest the root, whatever the order they're read in. The copy is a building like any other.
+    [TestCase]
+    public void ThereIsOneTowerThoughTwoCitiesHaveTheClass()
+    {
+        var own = Town(@"root\cimv2", 1281) is var a ? a with { Classes = [.. a.Classes, "Win32_ComputerSystem"] } : a;
+        var copy = Town(@"root\cimv2\ms_409", 678) is var b ? b with { Classes = [.. b.Classes, "Win32_ComputerSystem"] } : b;
+        foreach (var towns in new Town[][] { [own, copy], [copy, own] })
+        {
+            var map = CityMap.Lay(towns, 1);
+            AssertThat(map.Settlements.Count(s => s.Kind == Kind.City)).IsEqual(2);
+            AssertThat(map.Settlements.Single(s => s.Districts.Any(d => d.Buildings.Any(h => h.Tower))).Town.Path).IsEqual(@"root\cimv2");
+            AssertThat(Buildings(map).Count(h => h.Tower)).IsEqual(1);
+            AssertThat(Buildings(map).Count(h => h.Class == "Win32_ComputerSystem")).IsEqual(2);
+        }
+        // A small namespace with the class doesn't take it away, though it comes before root\cimv2. Without that one, a city has it.
+        var small = new Town(@"root\appx", ["Win32_ComputerSystem", "Other"], null, null);
+        AssertThat(CityMap.Lay([small, own, copy], 1).Settlements.Single(s => s.Districts.Any(d => d.Buildings.Any(h => h.Tower))).Town.Path).IsEqual(@"root\cimv2");
+        AssertThat(CityMap.Lay([small, own with { Path = @"root\own" }], 1).Settlements.Single(s => s.Districts.Any(d => d.Buildings.Any(h => h.Tower))).Town.Path).IsEqual(@"root\own");
+        // Nor does the copy get one when the class's own namespace is no city.
+        AssertThat(Buildings(CityMap.Lay([own with { Classes = [.. own.Classes.TakeLast(400)] }, copy], 1)).Count(h => h.Tower)).IsEqual(0);
+    }
+
     // Statement 17: it can't be entered, but it's there, with ground to fence off and a road to it.
     [TestCase]
     public void ANamespaceThatCannotBeReadHasGroundAndARoad()

@@ -81,7 +81,7 @@ Statement 59 (the ping fails silently) is counted as contradicted only because t
 | # | Statement | Status | Evidence |
 |---|---|---|---|
 | 38 | Enter the building of any class | Partial | Association classes have no building: `index.html:1290`, `3475`. The rewrite has houses only, for classes with 1 to 4 instances (#85): `app/CimCity/House.cs` |
-| 39 | Instances shown as residents, inside a building that matches its outside | Partial | Today's app has one kind of inside: `index.html:3565-3611`. The rewrite has the house, the flats, the shops and the warehouse (#85). A class with no instances has a panel only |
+| 39 | Instances shown as residents, inside a building that matches its outside | Partial | Today's app has one kind of inside: `index.html:3565-3611`. The rewrite has the house, the flats, the shops and the warehouse (#85). A class that has no instances, is never counted or can't be read has a building that stays shut, and a panel with its properties. An open building doesn't follow its class: the panel says when the number has changed, and **Refresh** reads it again |
 | 40 | Run read-only queries from inside | Partial | In the rewrite, in every building that opens, filters on what was read on the way in (`app/CimCity/Crowd.cs`). Today's app: Residents list and one-by-key reads (`index.html:4107`, `4348`, `4361`); a query is only offered as PowerShell to copy (`3632`) |
 
 ### How it's built

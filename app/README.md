@@ -15,7 +15,7 @@ What can't be read stays in the list and on the map, and hovering over it in eit
 - **Fenced off:** you don't have permission. As a standard user that's about a dozen namespaces. On the map there's a wooden fence round the plot, or round each group of plots of a namespace.
 - **Roadworks:** anything else, such as a timeout or a provider that failed. On the map there are concrete barriers, striped lights and cones instead of the fence.
 
-Double-click a class, or press Enter, to check whether it can be read, or to go inside when it has instances. Counting tries the classes by itself too (see below), but a class it couldn't count is only marked on the map, not in the list. It never reads a Windows Installer class such as `Win32_Product`, because that makes Windows check, and perhaps repair, every installed program.
+Double-click a class, or press Enter, to go to its building, and inside when it has instances. One that isn't counted yet is only checked: the list then says whether it can be read. Counting tries the classes by itself too (see below), but a class it couldn't count is only marked on the map, not in the list. It never reads a Windows Installer class such as `Win32_Product`, because that makes Windows check, and perhaps repair, every installed program.
 
 It writes `%LOCALAPPDATA%\CimCity\app.log`, which holds the last launch only, and `%APPDATA%\CimCity\settings.json`, once you change something in Settings or choose the other way to a class. That file has `view` (`auto`, `3d` or `2d`) and `search` (`tour` or `direct`).
 
@@ -26,7 +26,7 @@ Press Ctrl+F, or use the box over the list, and type part of a class's friendly 
 - **Go direct** arrives at once, with no animation.
 - **Take the tour** goes by taxi, from the rank nearest to what you're looking at. It stops at `root`, the namespace, the district and the class, and takes 25 seconds at most. Escape ends it, and so does moving the map or searching again.
 
-Enter takes the first result the way you chose last. The first time, that's the tour. Both end inside the building, or in front of it when the class can't be opened, with a sign that says why. Where Windows is set to show no animations, the tour goes from stop to stop without the ride.
+Enter takes the first result the way you chose last. The first time, that's the tour. Both end inside the building. When that stays shut, they end in front of it with its panel open, which says why. Where Windows is set to show no animations, the tour goes from stop to stop without the ride.
 
 ## 3D or 2D
 
@@ -65,7 +65,8 @@ Once every namespace has been read, `CityMap.Lay` places all of it on a grid of 
 - **The panel** takes the place of the list. It shows totals, a row for each instance and links to the buildings of linked classes. Choose a row, a sign or a room to see every property, with the values as WMI has them.
 - **Disks** (`Win32_LogicalDisk` and `Win32_Volume`): each cardboard box is a tenth of the disk that's in use. In every other class the furniture means nothing, and the panel says so.
 - **Classes it knows:** those two and `Win32_Processor` have more in the panel (`Story.cs`). Any other class has its names and properties.
-- **When it's read:** once, on the way in. If the class then has none, more than four, or can't be read, the roof stays on and the panel says why.
+- **When it's read:** on the way in. If the class then has none, more than four, or can't be read, the roof stays on and the panel says why.
+- **When the class changes:** the app counts the class whose building is open every 10 seconds. When the number is another one, a line at the bottom of the panel says so, and nothing moves. **Refresh** reads the class again, keeps the filters, and moves the view to the bigger or smaller building if a crew has built one meanwhile. When it can't be read again, what's inside stays as it was. It's the same in every building that opens. A change that leaves the number the same isn't noticed. Nor is one above 50,000 instances, or above 2,000 when counting them all takes more than 5 seconds.
 - **At once:** on a software adapter, in 2D, and where Windows is set to show no animations, there's no flight. In 2D the house and what's near it are drawn in 3D while the user is inside.
 - **No room models:** Kenney's set has none, so a build without the licensed models keeps the roof on and shows the panel alone.
 
@@ -92,9 +93,11 @@ A class with 5 to 99 instances. What isn't here is the same as in a house.
 - **Show only** asks a question, as in a shop (below). It's there from two instances.
 - **What matches** stays as it was, every other room goes dark, and nothing moves. The panel lists only what matches, and a dark room can't be chosen.
 
-### A class with no instances
+### A building that stays shut
 
-Its house stays shut, because nobody lives there. Choosing it moves the view to it, and the panel lists the properties that an instance would have, with the kind of value in each, such as text or a number. That reads the class's definition only. A class that's never counted, or that can't be read, can't be chosen: its sign says why.
+The house of a class with no instances stays shut, because nobody lives there. Choosing it moves the view to it, and the panel lists the properties that an instance would have, with the kind of value in each, such as text or a number. That reads the class's definition only.
+
+A class that's never counted, or that can't be read, works the same way: the panel says why it stays shut, and lists the properties when the definition can be read. Its fence or roadworks stay where they are. While its panel is open, a class that couldn't be read is tried again every 10 seconds, unless Windows denied it. When it can be read, the panel says so and **Refresh** opens the building.
 
 ### Inside a shop, a supermarket or a warehouse
 

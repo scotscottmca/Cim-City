@@ -24,18 +24,22 @@ jobs:
     env:
       GODOT: '4.8-stable'
       LICENSED: ${{ secrets.ART_KEY != '' }}
+      TEMPLATES: 'yes'
     defaults:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
-      - name: The password comes before the models
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - &password
+        name: The password comes before the models
         if: env.LICENSED == 'true'
         env:
           ART_PASSWORD: ${{ secrets.ART_PASSWORD }}
         run: |
           if ("$env:ART_PASSWORD".Length -lt 32) { throw 'ART_KEY is set, but ART_PASSWORD is missing or short: what this uploads would be public' }
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - &models
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         if: env.LICENSED == 'true'
         with:
           repository: scotscottmca/cim-city-art
@@ -43,39 +47,37 @@ jobs:
           ssh-key: ${{ secrets.ART_KEY }}
           path: licensed
           persist-credentials: false
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6
+      - &dotnet
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6
         with:
           dotnet-version: |
             8.0.x
             10.0.x
 
-      - name: Get Godot .NET and its export templates (checked against SHA512-SUMS.txt)
+      - &godot
+        name: Get Godot .NET, and its export templates for the export (checked against SHA512-SUMS.txt)
         run: |
           $base = "https://github.com/godotengine/godot/releases/download/$env:GODOT"
           $ed = "Godot_v$($env:GODOT)_mono_win64.zip"; $tp = "Godot_v$($env:GODOT)_mono_export_templates.tpz"
           $g = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/godot"
-          foreach ($f in 'SHA512-SUMS.txt', $ed, $tp) { Invoke-WebRequest "$base/$f" -OutFile "$g/$f" }
+          $files = @($ed) + @(if ($env:TEMPLATES) { $tp })
+          foreach ($f in @('SHA512-SUMS.txt') + $files) { Invoke-WebRequest "$base/$f" -OutFile "$g/$f" }
           $sums = Get-Content "$g/SHA512-SUMS.txt"
-          foreach ($f in $ed, $tp) {
+          foreach ($f in $files) {
             $want = ($sums | Where-Object { $_ -match [regex]::Escape($f) + '$' }) -split '\s+' | Select-Object -First 1
             if (-not $want -or $want -ne (Get-FileHash "$g/$f" -Algorithm SHA512).Hash.ToLower()) { throw "checksum mismatch for $f" }
           }
           Expand-Archive "$g/$ed" $g -Force
-          # Only the Windows x64 templates: the file holds every platform's.
-          $tdir = New-Item -ItemType Directory -Force (Join-Path $env:APPDATA "Godot/export_templates/$($env:GODOT -replace '-','.').mono")
-          Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $zip = [IO.Compression.ZipFile]::OpenRead("$g/$tp")
-          try { foreach ($n in $zip.Entries | Where-Object { $_.Name -eq 'version.txt' -or $_.Name -like 'windows_*x86_64*' }) { [IO.Compression.ZipFileExtensions]::ExtractToFile($n, "$tdir/$($n.Name)", $true) } } finally { $zip.Dispose() }
-          Get-ChildItem $tdir | Format-Table Name, Length
+          if ($env:TEMPLATES) {
+            # Only the Windows x64 templates: the file holds every platform's.
+            $tdir = New-Item -ItemType Directory -Force (Join-Path $env:APPDATA "Godot/export_templates/$($env:GODOT -replace '-','.').mono")
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $zip = [IO.Compression.ZipFile]::OpenRead("$g/$tp")
+            try { foreach ($n in $zip.Entries | Where-Object { $_.Name -eq 'version.txt' -or $_.Name -like 'windows_*x86_64*' }) { [IO.Compression.ZipFileExtensions]::ExtractToFile($n, "$tdir/$($n.Name)", $true) } } finally { $zip.Dispose() }
+            Get-ChildItem $tdir | Format-Table Name, Length
+          }
           "GODOT_BIN=$((Get-ChildItem $g -Recurse -Filter 'Godot_*_win64.exe' | Select-Object -First 1).FullName)" >> $env:GITHUB_ENV
           "GODOT_CONSOLE=$((Get-ChildItem $g -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName)" >> $env:GITHUB_ENV
-
-      - name: Tests (GdUnit4Net)
-        run: dotnet test app/CimCity.Tests/CimCity.Tests.csproj --settings app/CimCity.Tests/tests.runsettings --logger 'trx;LogFileName=tests.trx' --logger 'console;verbosity=detailed'
-
-      - name: Scene tests again, in the 3D renderer
-        if: ${{ !cancelled() }}
-        run: dotnet test app/CimCity.Tests/CimCity.Tests.csproj --settings app/CimCity.Tests/tests-3d.runsettings --filter 'FullyQualifiedName~SceneTest' --logger 'trx;LogFileName=tests-3d.trx' --logger 'console;verbosity=detailed'
 
       - name: Export
         if: ${{ !cancelled() }}
@@ -136,7 +138,8 @@ jobs:
           foreach ($c in 'every namespace is listed with every class, or fenced off', 'it adds no keys for controllers to the registry') { if ($c -notin $failed) { throw "'$c' didn't fail, only: $($failed -join '; ')" } }
           exit 0
 
-      - name: Encrypt the results
+      - &lock
+        name: Encrypt the results
         if: ${{ always() && env.LICENSED == 'true' }}
         env:
           ART_PASSWORD: ${{ secrets.ART_PASSWORD }}
@@ -144,19 +147,54 @@ jobs:
           $what = 'app-results', 'app/CimCity.Tests/out' | Where-Object { Test-Path $_ }
           7z a -tzip -mem=AES256 "-p$env:ART_PASSWORD" locked/results.zip $what '-ir!app/CimCity.Tests/*.trx' | Select-Object -Last 3
           exit $LASTEXITCODE
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+      - &keep
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         if: ${{ always() && env.LICENSED == 'true' }}
         with:
-          name: app-results
+          name: ${{ matrix.leg && format('app-tests-{0}', matrix.leg) || 'app-results' }}
           path: locked/results.zip
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+      - &keep-free
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         if: ${{ always() && env.LICENSED != 'true' }}
         with:
-          name: app-results
+          name: ${{ matrix.leg && format('app-tests-{0}', matrix.leg) || 'app-results' }}
           path: |
             app-results
             app/CimCity.Tests/**/*.trx
             app/CimCity.Tests/out/*
+
+  # The tests run side by side, because one after another they take longer than the time limit in their .runsettings files. The scene tests are in two
+  # halves, by the first letter of their names, so a new one is always in one of them.
+  tests:
+    name: app-tests-${{ matrix.leg }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { leg: logic, settings: tests, filter: 'FullyQualifiedName!~SceneTest' }
+          - { leg: 2d-a, settings: tests, filter: 'FullyQualifiedName~SceneTest.A' }
+          - { leg: 2d-rest, settings: tests, filter: 'FullyQualifiedName~SceneTest&FullyQualifiedName!~SceneTest.A' }
+          - { leg: 3d-a, settings: tests-3d, filter: 'FullyQualifiedName~SceneTest.A' }
+          - { leg: 3d-rest, settings: tests-3d, filter: 'FullyQualifiedName~SceneTest&FullyQualifiedName!~SceneTest.A' }
+    env:
+      GODOT: '4.8-stable'
+      LICENSED: ${{ secrets.ART_KEY != '' }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - *checkout
+      - *password
+      - *models
+      - *dotnet
+      - *godot
+      - name: Tests (GdUnit4Net)
+        run: dotnet test app/CimCity.Tests/CimCity.Tests.csproj --settings app/CimCity.Tests/${{ matrix.settings }}.runsettings --filter '${{ matrix.filter }}' --logger 'trx;LogFileName=${{ matrix.leg }}.trx' --logger 'console;verbosity=detailed'
+      - *lock
+      - *keep
+      - *keep-free
 
   # The same export on Windows 11, which GitHub only has on arm64: Windows runs the x64 app there under emulation.
   windows-11:

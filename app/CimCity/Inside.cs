@@ -20,6 +20,7 @@ public partial class Inside : PanelContainer
     bool _drawn;        // whether its rooms are
 
     internal event Action? Left;
+    internal event Action? Refreshed;                 // the class is to be read again
     internal event Action<Building>? Followed;        // a linked building was chosen
     internal IReadOnlyList<Button> Signs => _signs;   // both are one for each resident, in order. No signs where no rooms are drawn
     internal IReadOnlyList<Button> Rows => _rows;
@@ -34,6 +35,7 @@ public partial class Inside : PanelContainer
         GetNode<Label>("%LinksTitle").Modulate = Quiet;
         AddThemeStyleboxOverride("panel", Box("#191919", 16));
         Edged(GetNode<Button>("%Back")).Pressed += Leave;
+        Edged(GetNode<Button>("%Refresh")).Pressed += () => Refreshed?.Invoke();
         _city.Posed += PutUpSigns;
         SetUpCrowd();
         _city.RoomClicked += who => { if (_crowd != null) PickGood(who); else if (who < _rows.Count && _match?[who] != false) { _rows[who].GrabFocus(); Choose(who); } };
@@ -69,12 +71,26 @@ public partial class Inside : PanelContainer
         _body.Visible = text == "";
     }
 
+    // What has changed since the class was read, or nothing. What's in the building stays as it is until the user reads it again.
+    internal void PutUpNews(string text, bool reading = false)
+    {
+        GetNode<Label>("%NewsText").Text = text;
+        GetNode<Button>("%Refresh").Disabled = reading;
+        GetNode<Control>("%News").Visible = text != "";
+    }
+    internal string News => GetNode<Label>("%NewsText").Text;
+
     // Nobody lives there. What an instance of the class would tell about itself is all there is to say.
-    internal void FurnishEmpty(IReadOnlyList<(string Name, string Kind)> shape)
+    internal void FurnishEmpty(IReadOnlyList<(string Name, string Kind)> shape) =>
+        FurnishShut("In the building: nobody. The class has no instances on this device now.", shape, ("0", "instances"));
+
+    // The building stays shut. key says why, and there's the class's definition, or null when that can't be read either.
+    internal void FurnishShut(string key, IReadOnlyList<(string Name, string Kind)>? shape, params (string, string)[] tiles)
     {
         GetNode<Label>("%About").Hide();
-        GetNode<Label>("%Key").Text = "In the building: nobody. The class has no instances on this device now.";
-        PutDownTiles([("0", "instances"), ($"{shape.Count:N0}", shape.Count == 1 ? "property" : "properties")]);
+        GetNode<Label>("%Key").Text = key;
+        PutDownTiles(shape == null ? tiles : [.. tiles, ($"{shape.Count:N0}", shape.Count == 1 ? "property" : "properties")]);
+        shape ??= [];
         var title = GetNode<Label>("%RowsTitle");
         (title.Text, title.Visible) = ("What an instance would tell", shape.Count > 0);
         _properties.SetColumnTitle(1, "Kind of value");
@@ -306,6 +322,7 @@ public partial class Inside : PanelContainer
 
     void Clear()
     {
+        PutUpNews("");
         foreach (var n in _signs.Concat<Node>(_floors).Concat(new[] { "%Tiles", "%Rows", "%Links" }.SelectMany(l => GetNode(l).GetChildren()))) { n.GetParent().RemoveChild(n); n.QueueFree(); }
         _signs.Clear();
         _floors.Clear();

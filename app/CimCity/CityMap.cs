@@ -57,8 +57,13 @@ sealed class CityMap
     // device is Dice.Device's hash.
     public static CityMap Lay(IReadOnlyList<Town> towns, ulong device, CancellationToken stop = default)
     {
+        // The tower is in one place, also when other namespaces have the class too: Windows keeps a copy in each language, such as in root\cimv2\ms_409.
+        // That's the class's own namespace, or else the city with it that's nearest the root.
+        bool IsOwn(int n) => towns[n].Path.Equals(@"root\cimv2", StringComparison.OrdinalIgnoreCase);
+        var tower = Enumerable.Range(0, towns.Count).Where(n => (IsOwn(n) || KindOf(towns[n].Classes.Count) == Kind.City) && towns[n].Classes.Contains(Computer, StringComparer.OrdinalIgnoreCase))
+            .OrderByDescending(IsOwn).ThenBy(n => towns[n].Path.Count(c => c == '\\')).ThenBy(n => towns[n].Path, StringComparer.OrdinalIgnoreCase).Append(-1).First();
         var plans = new Plan[towns.Count];
-        System.Threading.Tasks.Parallel.For(0, towns.Count, new() { CancellationToken = stop }, n => plans[n] = Draw(towns[n], device));
+        System.Threading.Tasks.Parallel.For(0, towns.Count, new() { CancellationToken = stop }, n => plans[n] = Draw(towns[n], device, n == tower));
 
         var at = Place(plans, device);
         var roads = new HashSet<Cell>();
@@ -103,11 +108,11 @@ sealed class CityMap
         return room;
     }
 
-    static Plan Draw(Town town, ulong device)
+    static Plan Draw(Town town, ulong device, bool tower)
     {
         var seed = Dice.Seed(device, town.Path);
         var dice = new Dice(seed);
-        var computer = KindOf(town.Classes.Count) != Kind.City ? null : town.Classes.FirstOrDefault(c => c.Equals(Computer, StringComparison.OrdinalIgnoreCase));
+        var computer = !tower || KindOf(town.Classes.Count) != Kind.City ? null : town.Classes.FirstOrDefault(c => c.Equals(Computer, StringComparison.OrdinalIgnoreCase));
         var subjects = Subjects.Districts(town.Classes.Where(c => c != computer)).Select(d => (name: d.Key, classes: d.Value, room: Room(d.Value.Count))).ToList();
         var room = subjects.Sum(d => d.room) + (computer != null ? 1 : 0);
         var streets = new Streets(dice, room + 4);   // the four gates take a plot each

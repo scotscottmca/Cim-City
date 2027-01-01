@@ -34,6 +34,7 @@ public class SceneTest
         _restarts.Clear();
         _fine = 150;
         Main.Fresh = TimeSpan.FromSeconds(30);
+        Main.Often = TimeSpan.FromSeconds(10);
         Census.Limit = TimeSpan.FromSeconds(5);
         Main.Hurry = 1;
         Main.Restart = (_, args) => { _restarts.Add(string.Join(" ", args)); return true; };
@@ -196,10 +197,10 @@ public class SceneTest
             city._GuiInput(new InputEventMouseMotion { Position = city.On(new Vector2(c.X, c.Y), .05f) });
             return text.IsVisibleInTree() ? text.Text : "";
         }
-        AssertThat(Sign(Homes(main).First(b => b.Class == "Denied").At)).EndsWith("Fenced off: you don't have permission\nnot for you");
+        AssertThat(Sign(Homes(main).First(b => b.Class == "Denied").At)).EndsWith("Fenced off: you don't have permission\nnot for you\nClick to see its properties");
         await _runner.AwaitMillis(300);
         Shot(city, $"fence-{choice}");
-        AssertThat(Sign(Homes(main).First(b => b.Class == "Failed").At)).EndsWith("Roadworks. Couldn't read: an error\nthe provider said no");
+        AssertThat(Sign(Homes(main).First(b => b.Class == "Failed").At)).EndsWith("Roadworks. Couldn't read: an error\nthe provider said no\nClick to see its properties");
         await _runner.AwaitMillis(300);
         Shot(city, $"roadworks-{choice}");
         foreach (var (path, says) in new[] { (@"root\locked", "Fenced off: you don't have permission\nno entry"), (@"root\broken", "Roadworks. Couldn't read: an error\nthe planned reason") })
@@ -506,9 +507,9 @@ public class SceneTest
         AssertThat(city.Indoors && !Finder.IsVisibleInTree()).IsTrue();
     }
 
-    // There's no way in, so the user arrives in front of it, and the sign says why.
+    // Nobody can be shown, so its building stays shut, and the panel says why.
     [TestCase]
-    public async Task GoingDirectToAClosedClassStopsOutside()
+    public async Task GoingDirectToAClosedClassStopsAtItsPanel()
     {
         var (main, city) = await OpenCity();
         foreach (var (name, says) in new[] { ("Denied", "Fenced off: you don't have permission\nnot for you"), ("Failed", "Roadworks. Couldn't read: an error\nthe provider said no") })
@@ -518,11 +519,23 @@ public class SceneTest
             Direct(Finder.Rows[1]).EmitSignal(BaseButton.SignalName.Pressed);
             var b = Homes(main).First(b => b.Class == name && city.Middle.DistanceTo(new Vector2(b.At.X, b.At.Y)) < .01f);
             AssertThat(main.City!.Settlements.First(s => s.Town.Path == @"root\good").Districts.SelectMany(d => d.Buildings).Contains(b)).IsTrue();
-            AssertThat(SignText).StartsWith($"{Names.Friendly(name)}\n{name}\nroot\\good").EndsWith(says);
-            AssertThat(city.Indoors).IsFalse();
-            AssertThat(List.IsVisibleInTree()).IsTrue();
+            await StaysShut(name, says);
+            AssertThat(Indoors.GetNode<Label>("%Where").Text).IsEqual($"{name} in root\\good");
         }
     }
+
+    // The panel of a class whose building doesn't open, and why it doesn't.
+    async Task StaysShut(string name, string why)
+    {
+        for (var i = 0; i < 200 && (!City.Indoors || Indoors.GetNode<Label>("%Says").Visible); i++) await _runner!.AwaitMillis(50);
+        AssertThat(City.Indoors && !City.Furnished && Indoors.IsVisibleInTree()).IsTrue();
+        AssertThat(List.IsVisibleInTree()).IsFalse();
+        AssertThat(Indoors.GetNode<Label>("%Class").Text).IsEqual(Names.Friendly(name));
+        AssertThat(Indoors.GetNode<Label>("%Key").Text).IsEqual($"In the building: it stays shut. {why}");
+        AssertThat(Indoors.Rows.Count + Indoors.Signs.Count).IsEqual(0);
+        AssertThat(Indoors.GetNode<Control>("%Ask").IsVisibleInTree() || NewsIsUp).IsFalse();
+    }
+    bool NewsIsUp => Indoors.GetNode<Control>("%News").IsVisibleInTree();
 
     // Counting every class takes minutes. The one the user goes to is counted next, and then they're inside, unless they've moved on.
     [TestCase(false)]
@@ -720,9 +733,9 @@ public class SceneTest
         await WaitInside(4);
     }
 
-    // A class that can't be opened: the taxi stops in front of it, and the sign says why.
+    // A class that can't be read: the taxi stops in front of it, its building stays shut, and the panel says why.
     [TestCase]
-    public async Task ATourToAClosedClassEndsOutside()
+    public async Task ATourToAClosedClassEndsAtItsPanel()
     {
         Main.Hurry = 5;
         var (main, city) = await OpenCity();
@@ -732,9 +745,8 @@ public class SceneTest
             TourOf(Finder.Rows[1]).EmitSignal(BaseButton.SignalName.Pressed);
             AssertThat(SignText).IsEqual("");
             await Until(() => main.Tour == null);
-            AssertThat(SignText).StartsWith($"{Names.Friendly(name)}\n{name}\nroot\\good").EndsWith(says);
-            AssertThat(city.Indoors || Trip.IsVisibleInTree()).IsFalse();
-            AssertThat(List.IsVisibleInTree()).IsTrue();
+            await StaysShut(name, says);
+            AssertThat(Trip.IsVisibleInTree()).IsFalse();
         }
     }
 
@@ -929,20 +941,23 @@ public class SceneTest
         ShotOfAll($"house-of-{residents}");
     }
 
-    // Dragging the map with the pointer on a house isn't a click, and a class that's never counted has no way in.
+    // Dragging the map with the pointer on a house isn't a click, and a class that isn't counted yet has no way in.
     [TestCase]
     public async Task OnlyAClickOnAHouseGoesIn()
     {
-        var (main, city, _, at) = await OpenAtTheDisks(WithDisks(4) with { Count = (_, name, _, _) => name == "Fine" ? null : 4 });
+        using var go = new ManualResetEventSlim();
+        Census.Limit = TimeSpan.FromSeconds(60);
+        var (main, city, _, at) = await OpenAtTheDisks(WithDisks(4) with { Count = (_, name, _, _) => { if (name == "Fine") go.Wait(50000); return 4; } });
         Click(city, at, new Vector2(40, 0));
         AssertThat(Indoors.IsVisibleInTree()).IsFalse();
         var fine = Homes(main).First(b => b.Class == "Fine");
         city.Look(new Vector2(fine.At.X, fine.At.Y), 12);
         at = city.On(new Vector2(fine.At.X, fine.At.Y), .1f);
         city._GuiInput(new InputEventMouseMotion { Position = at });
-        AssertThat(_runner!.Scene().GetNode<Control>("%Sign").GetNode<Label>("Text").Text).Contains("Never counted").NotContains("Click");
+        AssertThat(_runner!.Scene().GetNode<Control>("%Sign").GetNode<Label>("Text").Text).EndsWith("Not counted yet");
         Click(city, at);
         AssertThat(Indoors.IsVisibleInTree() || city.Indoors).IsFalse();
+        go.Set();
     }
 
     // The same by keyboard alone: Enter on the class's row goes in, and Escape comes out.
@@ -1202,6 +1217,254 @@ public class SceneTest
         await WaitInside(4);
         Indoors.Rows[0].EmitSignal(BaseButton.SignalName.Pressed);
         AssertThat(properties.GetColumnTitle(1)).IsEqual("Value");
+    }
+
+    // ---------- a class that's never counted or can't be read (#85) ----------
+
+    const string Never = "CIM City never reads this class, because it's abstract, it links other classes, or reading it is slow or has side effects.";
+
+    // It can be chosen like an empty one. Its building stays shut, the panel says why, and it lists the properties when the class's definition can be read.
+    [TestCase("TwoD", "never")]
+    [TestCase("ThreeD", "never")]
+    [TestCase("TwoD", "denied")]
+    [TestCase("ThreeD", "denied")]
+    [TestCase("TwoD", "failed")]
+    [TestCase("ThreeD", "failed")]
+    public async Task AClosedClassSaysWhyAndWhatAnInstanceWouldTell(string choice, string kind)
+    {
+        Main.Settings.Save(Enum.Parse<Choice>(choice));
+        var fail = false;
+        var asked = 0;
+        var (main, city, home, at) = await OpenAtTheDisks(WithDisks(4) with
+        {
+            Count = (_, name, _, _) => name != "Fine" ? 4 : kind switch { "never" => null, "denied" => throw new UnauthorizedAccessException("not for you"), _ => throw new InvalidOperationException("the provider said no") },
+            Residents = (_, name, most, _) => { if (name == "Fine") asked++; return [.. Disks.Take(most)]; },
+            Shape = (_, _, _) => fail ? throw new UnauthorizedAccessException("nor this") : [("Name", "Text"), ("Size", "Number"), ("Tags", "List of text")],
+            Links = (_, _, _) => ["Win32_LogicalDisk"]
+        }, "Fine");
+        city._GuiInput(new InputEventMouseMotion { Position = at });
+        AssertThat(SignText).EndsWith("\nClick to see its properties");
+        var (far, mark) = (city.Wide, city.MarkOf(home));
+        Mark? closed = kind switch { "never" => null, "denied" => Mark.Fence, _ => Mark.Roadworks };
+        AssertThat(mark == closed).IsTrue();
+        Click(city, at);
+        for (var i = 0; i < 200 && Indoors.GetNode("%Links").GetChildCount() == 0; i++) await _runner!.AwaitMillis(100);
+        await _runner!.AwaitMillis(500);
+        ShotOfAll($"closed-{kind}-{choice}");
+        var why = kind switch { "never" => Never, "denied" => "Fenced off: you don't have permission\nnot for you", _ => "Roadworks. Couldn't read: an error\nthe provider said no" };
+        await StaysShut("Fine", why);
+        AssertThat(city.Open).IsTrue();   // the view has arrived
+        AssertThat(Tiles(Indoors)).IsEqual("3 properties");
+        var properties = Indoors.GetNode<Tree>("%Properties");
+        AssertThat(properties.IsVisibleInTree() && properties.GetColumnTitle(1) == "Kind of value").IsTrue();
+        AssertThat(string.Join("|", properties.GetRoot().GetChildren().Select(r => $"{r.GetText(0)}={r.GetText(1)}"))).IsEqual("Name=Text|Size=Number|Tags=List of text");
+        Indoors.GetNode<Button>("%Back").EmitSignal(BaseButton.SignalName.Pressed);
+        await WaitOutside();
+        AssertThat(city.At(at) == home && city.Wide == far && city.MarkOf(home) == mark).IsTrue();
+
+        // With the keyboard, and when the definition can't be read either.
+        fail = true;
+        List.GetRoot().GetChildren().Single().GetChildren().First(c => Raw(c) == "Fine").Select(0);
+        List.EmitSignal(Tree.SignalName.ItemActivated);
+        await StaysShut("Fine", $"{why}\n\nIts properties can't be read either. Fenced off: you don't have permission\nnor this");
+        AssertThat(Tiles(Indoors)).IsEqual("");
+        AssertThat(properties.IsVisibleInTree() || Indoors.GetNode<Control>("%RowsTitle").IsVisibleInTree()).IsFalse();
+        AssertThat(asked).IsEqual(0);   // none of its instances are ever asked for
+    }
+
+    // ---------- a class that changes while the user is inside (#85) ----------
+
+    // Reading takes a moment here, as in the real thing, so there's time to see what the panel says meanwhile.
+    static Reader Slow(Reader r) => r with { Residents = (ns, name, most, stop) => { Thread.Sleep(150); return r.Residents(ns, name, most, stop); } };
+
+    async Task Refresh()
+    {
+        Indoors.GetNode<Button>("%Refresh").EmitSignal(BaseButton.SignalName.Pressed);
+        AssertThat(Indoors.News).IsEqual("Reading it again...");
+        for (var i = 0; i < 200 && NewsIsUp && Indoors.News.StartsWith("Reading"); i++) await _runner!.AwaitMillis(50);
+    }
+
+    // Nothing moves: the panel says that the number has changed, and Refresh reads the class again.
+    [TestCase("TwoD")]
+    [TestCase("ThreeD")]
+    public async Task AnOpenHouseSaysWhenItsClassHasChanged(string choice)
+    {
+        Main.Settings.Save(Enum.Parse<Choice>(choice));
+        Main.Often = TimeSpan.FromMilliseconds(200);
+        var (here, fail, reads) = (4, false, 0);
+        var (_, city, home, at) = await OpenAtTheDisks(Slow(WithDisks(4) with
+        {
+            Count = (_, name, _, _) => name == "Fine" ? 1 : Volatile.Read(ref here),
+            Residents = (_, _, most, _) => { reads++; return fail ? throw new InvalidOperationException("the provider said no") : [.. Disks.Take(Math.Min(most, here))]; }
+        }));
+        var wide = city.Wide;
+        Click(city, at);
+        var inside = await WaitInside(4);
+        await _runner!.AwaitMillis(1000);
+        AssertThat(NewsIsUp).IsFalse();   // it was counted again, and nothing has changed
+        Ask(inside, "DriveType", "is", "3");
+        await _runner.AwaitMillis(400);
+        using var before = city.Texture.GetImage();
+        var (rows, signs, far, size) = (inside.Rows.ToList(), inside.Signs.ToList(), city.Distance, city.SizeOf(home));
+        here = 3;
+        await Until(() => NewsIsUp, 20);
+        AssertThat(Indoors.News).IsEqual("The class has 3 instances now. This is how it was when it was read, with 4 instances.");
+        await _runner.AwaitMillis(1500);
+        ShotOfAll($"changed-{choice}");
+        // Everything is as it was, and nothing was read again by itself.
+        using (var after = city.Texture.GetImage()) AssertThat(before.GetData().AsSpan().SequenceEqual(after.GetData())).IsTrue();
+        AssertThat(inside.Rows.SequenceEqual(rows) && inside.Signs.SequenceEqual(signs) && city.Distance == far && reads == 1).IsTrue();
+        // Back to what it was, and there's nothing to say any more.
+        here = 4;
+        await Until(() => !NewsIsUp, 20);
+
+        here = 3;
+        await Until(() => NewsIsUp, 20);
+        fail = true;
+        await Refresh();
+        AssertThat(Indoors.News).IsEqual("Couldn't read it again. Roadworks. Couldn't read: an error\nthe provider said no");
+        AssertThat(inside.Rows.SequenceEqual(rows) && city.Distance == far).IsTrue();
+        fail = false;
+        await Refresh();
+        AssertThat(NewsIsUp).IsFalse();
+        AssertThat(city.Open && city.Indoors && city.SizeOf(home) == size).IsTrue();
+        await WaitInside(3);
+        ShotOfAll($"refreshed-{choice}");
+        AssertThat(Tiles(inside)).IsEqual("3 match|3 instances|100% of the building");   // the question is still asked
+        AssertThat(inside.GetNode<Button>("%ShowOnly").Text).IsEqual("1 filter");
+        if (Art.HasRooms) SignsPointAtTheirRooms(inside, city);
+
+        // Nobody is left, so it's shut.
+        here = 0;
+        await Until(() => NewsIsUp, 20);
+        AssertThat(Indoors.News).StartsWith("The class has 0 instances now.");
+        await Refresh();
+        AssertThat(inside.GetNode<Label>("%Key").Text).StartsWith("In the building: nobody.");
+        AssertThat(inside.Rows.Count + inside.Signs.Count).IsEqual(0);
+        AssertThat(city.Indoors && !city.Furnished).IsTrue();
+        inside.GetNode<Button>("%Back").EmitSignal(BaseButton.SignalName.Pressed);
+        await WaitOutside();
+        AssertThat(city.Wide).IsEqual(wide);
+        AssertThat(NewsIsUp).IsFalse();
+    }
+
+    // A class that has outgrown its house: the house stays open, a crew comes, and after that Refresh opens the bigger building.
+    [TestCase("TwoD")]
+    [TestCase("ThreeD")]
+    public async Task AClassThatOutgrowsItsBuildingMovesOnRefresh(string choice)
+    {
+        Main.Settings.Save(Enum.Parse<Choice>(choice));
+        Main.Often = TimeSpan.FromMilliseconds(200);
+        var here = 4;
+        Resident[] many = [.. Enumerable.Range(0, 6).Select(n => Disk($"{(char)('C' + n)}:", $"Disk {n}", 1000, 500))];
+        var (_, city, home, at) = await OpenAtTheDisks(Slow(WithDisks(4) with { Count = (_, name, _, _) => name == "Fine" ? 1 : Volatile.Read(ref here), Residents = (_, _, most, _) => [.. many.Take(Math.Min(most, here))] }));
+        Click(city, at);
+        var inside = await WaitInside(4);
+        var (size, far) = (city.SizeOf(home), city.Distance);
+        here = 6;
+        await Until(() => NewsIsUp, 20);
+        AssertThat(city.SizeOf(home)).IsEqual(size);
+        await Refresh();
+        AssertThat(inside.Rows.Count == 4 && city.Distance == far).IsTrue();
+        await Until(() => city.SizeOf(home) != size, 90);
+        await _runner!.AwaitMillis(1500);
+        AssertThat(inside.Rows.Count == 4 && city.Distance == far && city.Open).IsTrue();   // not before the user says so
+        await Refresh();
+        await WaitInside(6);
+        ShotOfAll($"moved-{choice}");
+        AssertThat(Tiles(inside)).StartsWith("6 instances");
+        AssertThat(city.Home == CityView.ModelOf(home, Art.Size(6))).IsTrue();
+        inside.GetNode<Button>("%Back").EmitSignal(BaseButton.SignalName.Pressed);
+        await WaitOutside();
+    }
+
+    // In a shop, what's asked and what the shelves are sorted by are still the same afterwards.
+    [TestCase]
+    public async Task ARefreshedShopKeepsItsQuestionAndItsShelves()
+    {
+        Main.Often = TimeSpan.FromMilliseconds(200);
+        var here = 250;
+        var (_, city, _, at) = await OpenAtTheDisks(Slow(WithOne(Processes, [], null, 250) with { Count = (_, _, _, _) => Volatile.Read(ref here), Residents = (_, _, most, _) => [.. Running(here).Take(most)] }), Processes);
+        Click(city, at);
+        var inside = await WaitShop();
+        Pick(inside.GetNode<OptionButton>("%By"), "WorkingSetSize");
+        Ask(inside, "Name", "is", "svchost.exe");
+        here = 280;
+        await Until(() => NewsIsUp, 20);
+        AssertThat(Tiles(inside)).StartsWith($"{Running(250).Count(r => (string)r["Name"]! == "svchost.exe")} match|250 instances");
+        await Refresh();
+        await WaitShop();
+        ShotOfAll("shop-refreshed");
+        AssertThat(Tiles(inside)).StartsWith($"{Running(280).Count(r => (string)r["Name"]! == "svchost.exe")} match|280 instances");
+        var by = inside.GetNode<OptionButton>("%By");
+        AssertThat(by.GetItemText(by.Selected)).IsEqual("WorkingSetSize");
+        AssertThat(inside.GetNode("%Chips").GetChildCount()).IsEqual(1);
+        if (Art.HasRooms) AssertThat(city.Shop!.Goods.Sum(g => g.Who.Count)).IsEqual(280);
+    }
+
+    // The warehouse has a class with thousands, and a change among those is a change too.
+    [TestCase]
+    public async Task AWarehouseSaysWhenItsClassHasChanged()
+    {
+        Main.Often = TimeSpan.FromMilliseconds(200);
+        var here = 4826;
+        var (_, city, _, at) = await OpenAtTheDisks(Slow(WithOne(Threads, [], null, 4826) with
+        {
+            Count = (_, _, most, _) => Math.Min(Volatile.Read(ref here), most),
+            Residents = (_, _, most, _) => [.. Enumerable.Range(0, Math.Min(Volatile.Read(ref here), most)).Select(i => new Resident([("Handle", $"{i}"), ("ProcessHandle", $"{i % 9}"), ("ThreadState", (uint)(i % 6))], ["Handle"]))]
+        }), Threads);
+        Click(city, at);
+        var inside = await WaitShop();
+        await _runner!.AwaitMillis(1000);
+        AssertThat(NewsIsUp).IsFalse();
+        here = 4026;
+        await Until(() => NewsIsUp, 20);
+        AssertThat(Indoors.News).IsEqual("The class has 4,026 instances now. This is how it was when it was read, with 4,826 instances.");
+        await Refresh();
+        await WaitShop();
+        AssertThat(NewsIsUp).IsFalse();
+        AssertThat(Tiles(inside)).Contains("4,026 instances");
+    }
+
+    // An error that nobody thought of: what's inside stays, the panel says so, and it can be tried again.
+    [TestCase]
+    public async Task ARefreshThatGoesWrongCanBeTriedAgain()
+    {
+        Main.Often = TimeSpan.FromMilliseconds(200);
+        var (here, wrong) = (4, false);
+        var (_, city, _, at) = await OpenAtTheDisks(Slow(WithDisks(4) with { Count = (_, name, _, _) => name == "Fine" ? 1 : Volatile.Read(ref here), Residents = (_, _, most, _) => wrong ? [null!, null!] : [.. Disks.Take(Math.Min(most, here))] }));
+        Click(city, at);
+        var inside = await WaitInside(4);
+        here = 3;
+        await Until(() => NewsIsUp, 20);
+        wrong = true;
+        await Refresh();
+        AssertThat(Indoors.News).StartsWith("Couldn't draw it again: ");
+        AssertThat(Indoors.GetNode<Button>("%Refresh").Disabled || Indoors.GetNode<Label>("%Says").Visible).IsFalse();
+        AssertThat(inside.Rows.Count).IsEqual(4);
+        wrong = false;
+        await Refresh();
+        await WaitInside(3);
+    }
+
+    // The building of a class that can't be read any more keeps its size. Once it can be read again, the panel says so.
+    [TestCase(false)]
+    [TestCase(true)]   // it never could before
+    public async Task AClassThatCanBeReadAgainSaysSo(bool never)
+    {
+        Main.Fresh = Main.Often = TimeSpan.FromMilliseconds(200);
+        var fail = never;
+        var (main, city, home, at) = await OpenAtTheDisks(Slow(WithDisks(4) with { Count = (_, name, _, _) => name == "Fine" ? 1 : Volatile.Read(ref fail) ? throw new InvalidOperationException("the provider said no") : 4 }));
+        fail = true;
+        await Until(() => main.Residents(home).StartsWith("Roadworks"), 20);
+        Click(city, at);
+        await StaysShut("Win32_LogicalDisk", "Roadworks. Couldn't read: an error\nthe provider said no");
+        fail = false;
+        await Until(() => NewsIsUp, 20);
+        AssertThat(Indoors.News).IsEqual("The class can be read now. It has 4 instances.");
+        AssertThat(city.Furnished).IsFalse();
+        await Refresh();
+        await WaitInside(4);
     }
 
     // ---------- the computer's tower (#85) ----------
@@ -1526,6 +1789,7 @@ public class SceneTest
 
         // The question: what matches keeps its colour, the rest goes dark, and nothing moves.
         var goods = city.Shop?.Goods;
+        inside.GetNode<Button>("%ShowOnly").ButtonPressed = true;   // as a real click leaves it
         inside.GetNode<Button>("%ShowOnly").EmitSignal(BaseButton.SignalName.Pressed);
         Ask(inside, "Name", "is", "svchost.exe");
         await _runner!.AwaitMillis(300);
@@ -1565,6 +1829,7 @@ public class SceneTest
         AssertThat(city.At(at) == home).IsTrue();
         // Nothing of it is left for the next one.
         AssertThat(inside.Crowd == null && city.Shop == null).IsTrue();
+        AssertThat(inside.GetNode<Button>("%ShowOnly").ButtonPressed).IsFalse();
         await _runner.AwaitMillis(300);
         ShotOfAll($"shop-after-{choice}");
     }
@@ -1664,6 +1929,34 @@ public class SceneTest
         ShotOfAll($"device-{name}");
     }
 
+    // The three classes that #85 names, as they are on this device. Each opens to the inside of the very building that's on the map, with everyone in it.
+    [TestCase("TwoD", "Win32_LogicalDisk")]
+    [TestCase("ThreeD", "Win32_LogicalDisk")]
+    [TestCase("TwoD", "Win32_NetworkAdapter")]
+    [TestCase("ThreeD", "Win32_NetworkAdapter")]
+    [TestCase("TwoD", "Win32_Process")]
+    [TestCase("ThreeD", "Win32_Process")]
+    public async Task ThisDevicesOwnOpenToTheInsideThatMatches(string choice, string name)
+    {
+        Main.Settings.Save(Enum.Parse<Choice>(choice));
+        var own = Wmi.Reader.Residents(@"root\cimv2", name, 5000, CancellationToken.None).Count;
+        AssertThat(own).IsGreater(0);
+        var read = 0;
+        var (_, city, home, at) = await OpenAtTheDisks(WithOne(name, [], null, own) with
+        {
+            Residents = (_, asked, most, stop) => { var all = Wmi.Reader.Residents(@"root\cimv2", asked, most, stop); if (asked == name) read = all.Count; return all; }
+        }, name);
+        var outside = CityView.ModelOf(home, city.SizeOf(home));
+        if (Art.HasRooms) AssertThat(outside.Trade != null ? "shop" : outside.Flats != null ? "flats" : "house").IsEqual(own < 5 ? "house" : own < 100 ? "flats" : "shop");
+        Click(city, at);
+        for (var i = 0; i < 300 && (Indoors.Rows.Count == 0 || !city.Open); i++) await _runner!.AwaitMillis(100);
+        await _runner!.AwaitMillis(500);
+        ShotOfAll($"device-{name}-{choice}");
+        AssertThat(city.Open && city.Home == outside).IsTrue();
+        AssertThat(Tiles(Indoors)).Contains($"{read} instance");
+        if (Art.HasRooms) AssertThat(city.Shop is { } shop ? shop.Goods.Sum(g => g.Who.Count) : Indoors.Signs.Count).IsEqual(read);
+    }
+
     [TestCase]
     public async Task TheListIsDrawn()
     {
@@ -1691,7 +1984,9 @@ public class SceneTest
     [TestCase]
     public async Task OpeningAClassSaysWhetherItCanBeRead()
     {
-        Main.Reader = Fake with { Count = (_, _, _, _) => null };   // one that's counted would show its building
+        using var go = new ManualResetEventSlim();
+        Census.Limit = TimeSpan.FromSeconds(60);
+        Main.Reader = Fake with { Count = (_, _, _, _) => { go.Wait(50000); return null; } };   // one that's counted would show its building
         var (_, towns) = await Open(10);
         var good = towns.Single(t => t.GetText(0) == @"root\good");
         good.Collapsed = false;
@@ -1705,6 +2000,7 @@ public class SceneTest
             "Denied | Fenced off: you don't have permission | not for you",
             "Failed | Roadworks. Couldn't read: an error | the provider said no",
             "Fine | Can be read | "));
+        go.Set();
     }
 
     [TestCase]
