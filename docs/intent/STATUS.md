@@ -10,8 +10,8 @@ Most of what is missing or contradicted goes to the engine rewrite (statement 42
 
 | Status | Count | Statements |
 |---|---|---|
-| Done | 20 | 1, 2, 3, 4, 5, 11, 19, 28, 29, 39, 41, 43, 46, 48, 50, 55, 60, 61, 63, 68 |
-| Partial | 22 | 7, 8, 10, 12, 13, 14, 15, 18, 20, 21, 23, 38, 40, 44, 47, 49, 52, 53, 54, 64, 66, 67 |
+| Done | 19 | 1, 2, 3, 4, 5, 11, 19, 28, 29, 41, 43, 46, 48, 50, 55, 60, 61, 63, 68 |
+| Partial | 23 | 7, 8, 10, 12, 13, 14, 15, 18, 20, 21, 23, 38, 39, 40, 44, 47, 49, 52, 53, 54, 64, 66, 67 |
 | Missing | 12 | 6, 16, 22, 27, 30, 31, 34, 37, 45, 51, 57, 58 |
 | Contradicted | 14 | 9, 17, 24, 25, 26, 32, 33, 35, 36, 42, 56, 59, 62, 65 |
 
@@ -80,7 +80,7 @@ Statement 59 (the ping fails silently) is counted as contradicted only because t
 
 | # | Statement | Status | Evidence |
 |---|---|---|---|
-| 38 | Enter the building of any class | Partial | Association classes have no building: `index.html:1290`, `3475`. The rewrite has houses only, for classes with 1 to 4 instances (#85): `app/CimCity/House.cs` |
+| 38 | Enter the building of any class | Partial | Association classes have no building: `index.html:1290`, `3475`. In the rewrite any class that has been counted can be chosen. Its building opens when it has instances, and otherwise stays shut with a panel (#85): `app/CimCity/Main.cs` |
 | 39 | Instances shown as residents, inside a building that matches its outside | Partial | Today's app has one kind of inside: `index.html:3565-3611`. The rewrite has the house, the flats, the shops and the warehouse (#85). A class that has no instances, is never counted or can't be read has a building that stays shut, and a panel with its properties. An open building doesn't follow its class: the panel says when the number has changed, and **Refresh** reads it again |
 | 40 | Run read-only queries from inside | Partial | In the rewrite, in every building that opens, filters on what was read on the way in (`app/CimCity/Crowd.cs`). Today's app: Residents list and one-by-key reads (`index.html:4107`, `4348`, `4361`); a query is only offered as PowerShell to copy (`3632`) |
 

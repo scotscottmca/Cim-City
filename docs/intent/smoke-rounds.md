@@ -6,11 +6,80 @@
 | B (no GPU over RDP, 2D) and C (forced 3D, no GPU) | DEVLAB, a Hyper-V virtual machine | Done on 28 December 2026, both pass |
 | E (no UAC prompt, files, registry) | Both | Done, passes in part. The rewrite fixed what was left (#109, #110) |
 
-**No round is open.** B had to pass before work on #83 starts (the owner's condition for choosing Godot, 27 December 2026), and it did. The steps stay here for another device.
+**None of these is open**, but two of the rewrite's are, below. B had to pass before work on #83 starts (the owner's condition for choosing Godot, 27 December 2026), and it did. The steps stay here for another device.
 
 Results go in `docs/intent/engine-choice.md`. A Hyper-V virtual machine without a GPU counts as the server, if you reach it over Remote Desktop.
 
 Running the script on WIN-48VHO3RF3R4 itself doesn't cover B or C: it has a GPU. That was tried in full on 27 December, and the script reported them as not run.
+
+# The rewrite's rounds for 3D or 2D (#81)
+
+These two can't be done by CI or by a Claude session: they need someone to sign in. `app/renderer-round.ps1` does the checking. It starts the exported app three times (as it is, with 3D chosen and with 2D chosen), takes a picture of each, and compares your registry before and after. It takes about 2 minutes, installs nothing, needs no administrator and sends no mouse or keyboard input.
+
+| Round | Machine | State |
+|---|---|---|
+| A PC with a graphics card, 3D | WIN-48VHO3RF3R4, over Remote Desktop | Done on 1 January 2027: 3D by itself, and the override works both ways |
+| Remote Desktop to a server with no graphics card, 2D | DEVLAB | Open |
+| A session that gets no graphics card on a server that has one, 2D | WIN-48VHO3RF3R4, with the policy of a Session Host | Open |
+
+The app is in `C:\CimCity-81` on WIN-48VHO3RF3R4, with the script beside it. It has the licensed models in it, so don't pass it on, and delete the folder afterwards.
+
+## Round 1: DEVLAB
+
+1. On WIN-48VHO3RF3R4, copy `C:\CimCity-81` to the clipboard, sign in to DEVLAB over Remote Desktop, and paste it there as `C:\CimCity-81`.
+2. On DEVLAB, in a normal PowerShell window (not as administrator), run this. Keep the session connected, unlocked and not minimised until it ends.
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File C:\CimCity-81\renderer-round.ps1 -Exe C:\CimCity-81\CimCity\CimCity.exe -Expect 2D -Out C:\CimCity-81\devlab
+   ```
+
+3. Copy `C:\CimCity-81\devlab` back into `C:\CimCity-81` on WIN-48VHO3RF3R4. The last line of `report.txt` should be "All passed".
+
+## Round 2: a session without the graphics card, on WIN-48VHO3RF3R4
+
+A Session Host gives its sessions a software adapter unless a policy says otherwise. This sets that policy to Disabled, without installing the role, so it's close to the real case and not the same. Your own session stays as it is: the policy counts for sessions that start after it.
+
+1. In PowerShell as administrator, make a user for the test. It asks you for a password.
+
+   ```powershell
+   New-LocalUser cimcity-round -Password (Read-Host 'A password for the test user' -AsSecureString) | Add-LocalGroupMember -Group 'Remote Desktop Users'
+   ```
+
+2. Set the policy "Use hardware graphics adapters for all Remote Desktop Services sessions" to Disabled.
+
+   ```powershell
+   New-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services' bEnumerateHWBeforeSW -Value 0 -PropertyType DWord -Force
+   ```
+
+3. Sign in as `.\cimcity-round`.
+
+   ```powershell
+   mstsc /v:127.0.0.2
+   ```
+
+4. In that session, in PowerShell:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File C:\CimCity-81\renderer-round.ps1 -Exe C:\CimCity-81\CimCity\CimCity.exe -Expect 2D -Out C:\CimCity-81\session
+   ```
+
+5. Sign out of that session (Start, the user, Sign out). Then undo both, in the administrator's PowerShell:
+
+   ```powershell
+   Remove-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services' bEnumerateHWBeforeSW
+   ```
+
+   ```powershell
+   Get-CimInstance Win32_UserProfile | Where-Object LocalPath -like '*\cimcity-round*' | Remove-CimInstance
+   ```
+
+   ```powershell
+   Remove-LocalUser cimcity-round
+   ```
+
+If the session gets the real graphics card, the app draws 3D and the script says FAIL. That isn't necessarily a fault: statement 47 goes by the adapter the app gets. It's then the owner's decision which is right.
+
+# The engine's rounds
 
 ## The round for the server with no GPU
 
