@@ -273,6 +273,7 @@ public partial class Inside
         _test.Select(0);
         foreach (var n in GetNode("%Chips").GetChildren()) { GetNode("%Chips").RemoveChild(n); n.QueueFree(); }
         foreach (var n in new[] { "%Ask", "%Filter", "%Wrong", "%RowsTitle", "%More", "%See", "%Several" }) GetNode<Control>(n).Hide();
+        _only.ButtonPressed = false;
         GetNode<Control>("%Key").Show();
         _lines.QueueRedraw();
     }
