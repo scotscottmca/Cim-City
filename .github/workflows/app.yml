@@ -84,6 +84,7 @@ jobs:
           MSBUILDDISABLENODEREUSE: 1
           UseSharedCompilation: false
         run: |
+          app/build-no-controllers.ps1
           & $env:GODOT_CONSOLE --headless --path app/CimCity --import
           $out = Join-Path $PWD 'build/CimCity/CimCity.exe'
           New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null
@@ -91,6 +92,7 @@ jobs:
           # Godot exits 0 even when the C# part of an export fails, so look for its errors and for the .NET folder.
           if (-not (Test-Path $out)) { throw 'export produced no exe' }
           if ($exportLog -match 'ERROR: Export') { throw 'export reported an error' }
+          if (-not (Test-Path build/CimCity/no-controllers.dll)) { throw 'export has no no-controllers.dll: controllers would add registry keys (#110)' }
           if (-not (Get-ChildItem build/CimCity -Directory -Filter 'data_*')) { throw 'export has no data_* folder: the C# assemblies are missing' }
           Get-ChildItem build/CimCity -Recurse -File | Measure-Object Length -Sum | ForEach-Object { "files=$($_.Count) bytes=$($_.Sum)" }
           exit 0
@@ -123,15 +125,15 @@ jobs:
           pwsh -NoProfile -File app/check-app.ps1 -Exe build/CimCity/CimCity.exe -Out app-results/check-3d -View 3d -AsNewUser
           exit $LASTEXITCODE
 
-      - name: Counter-check, an export without its .NET folder (has to fail)
+      - name: Counter-check, an export without its .NET folder and its no-controllers.dll (has to fail on both)
         if: ${{ !cancelled() }}
         run: |
           New-Item -ItemType Directory -Force build/broken | Out-Null
-          Copy-Item build/CimCity/* build/broken -Recurse -Exclude 'data_*'
+          Copy-Item build/CimCity/* build/broken -Recurse -Exclude 'data_*', 'no-controllers.dll'
           pwsh -NoProfile -File app/check-app.ps1 -Exe build/broken/CimCity.exe -Out app-results/broken -AsNewUser -TimeoutSec 20
           if (-not $LASTEXITCODE) { throw 'the broken export passed' }
           $failed = (Get-Content app-results/broken/check.json | ConvertFrom-Json).checks | Where-Object { -not $_.ok } | ForEach-Object name
-          if ('every namespace is listed with every class, or fenced off' -notin $failed) { throw "it failed for another reason: $($failed -join '; ')" }
+          foreach ($c in 'every namespace is listed with every class, or fenced off', 'it adds no keys for controllers to the registry') { if ($c -notin $failed) { throw "'$c' didn't fail, only: $($failed -join '; ')" } }
           exit 0
 
       - name: Encrypt the results
