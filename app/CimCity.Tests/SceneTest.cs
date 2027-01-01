@@ -1782,6 +1782,7 @@ public class SceneTest
         AssertThat(city.At(at) == home).IsTrue();
         // Nothing of it is left for the next one.
         AssertThat(inside.Crowd == null && city.Shop == null).IsTrue();
+        AssertThat(inside.GetNode<Button>("%ShowOnly").ButtonPressed).IsFalse();
         await _runner.AwaitMillis(300);
         ShotOfAll($"shop-after-{choice}");
     }
