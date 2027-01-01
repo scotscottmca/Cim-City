@@ -1,4 +1,4 @@
-// One window with this device as a city (#83, #84), in 3D or 2D (#81), beside a list of every namespace and its classes (#80, #82).
+// One window with this device as a city (#83, #84), in 3D or 2D (#81), beside a list of every namespace and its classes (#80, #82), and a search for them (#86).
 // What can't be read is marked, not left out.
 using System;
 using System.Collections.Generic;
@@ -12,7 +12,7 @@ using Godot;
 using Microsoft.Win32;
 using Env = System.Environment;
 
-public partial class Main : Control
+public partial class Main : Control   // and Main.Tour.cs
 {
     static readonly TimeSpan NamespaceLimit = TimeSpan.FromSeconds(60), ClassLimit = TimeSpan.FromSeconds(30);
     internal static TimeSpan CrowdLimit = TimeSpan.FromSeconds(45);   // to read all of a big class: the tests change it
@@ -25,6 +25,7 @@ public partial class Main : Control
     internal static Func<Main, string[], bool> Restart = StartAgain;
     internal static Func<string> MachineId = ReadMachineId;
     internal static TimeSpan Fresh = TimeSpan.FromSeconds(30);   // see Census
+    internal static double Hurry = 1;                            // how much faster the taxi tour goes
 
     // Windows' own ID for this machine. It goes straight into Dice.Device, which hashes it, and nowhere else (statement 15).
     internal static string ReadMachineId()
@@ -42,6 +43,8 @@ public partial class Main : Control
     readonly Dictionary<Building, (Settlement place, District district)> _homes = [];
     CityView _city = null!;
     Inside _inside = null!;
+    Finder _finder = null!;
+    Building? _awaited;   // the user is in front of it, and it opens as soon as it's counted
     int _visits;
     Census? _census;
     Crews? _crews;
@@ -76,12 +79,17 @@ public partial class Main : Control
         _region.ItemActivated += Open;
         _region.ItemSelected += GoTo;
         _city = GetNode<CityView>("%City");
-        _city.Pointed += PutUpSign;
-        _city.Moved += Follow;
-        _city.Clicked += GoIn;
+        _city.Pointed += (b, closed) => { if (Tour == null) PutUpSign(b, closed); };
+        _city.Moved += () => { _awaited = null; EndTour(); Follow(); };
+        _city.Clicked += b => GoIn(b);
         _inside = GetNode<Inside>("%Inside");
         _inside.Left += ComeOut;
         _inside.Followed += Follow;
+        _finder = GetNode<Finder>("%Finder");
+        _finder.Chosen += Go;
+        _finder.Asked += () => { _awaited = null; EndTour(); };
+        Inside.Edged(GetNode<Button>("%EndTour")).Pressed += EndTour;
+        GetNode<Control>("%Trip").AddThemeStyleboxOverride("panel", Inside.Box("#191919e8", 10));
         _heading.Text = "Reading this device's namespaces...";
         var time = Stopwatch.StartNew();
         try
@@ -106,12 +114,14 @@ public partial class Main : Control
         var time = Stopwatch.StartNew();
         CityMap city;
         string plan;
+        Search search;
         try
         {
-            (city, plan) = await Task.Run(() =>
+            (city, plan, search) = await Task.Run(() =>
             {
                 var map = CityMap.Lay(towns, Dice.Device(MachineId()), _stop.Token);
-                return (map, map.Fingerprint());
+                _ = map.Sights;   // worked out here, and not when it's drawn
+                return (map, map.Fingerprint(), new Search(map));
             });
         }
         catch (Exception e)   // the list is still there without it
@@ -135,6 +145,7 @@ public partial class Main : Control
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             if (_stop.IsCancellationRequested) return false;
             _log.Write($"city drawn in {(_threeD ? "3D" : "2D")} in {time.Elapsed.TotalSeconds:F1} s: {_city.Pieces:N0} models");
+            _finder.Open(search);
             return true;
         }
         catch (Exception e)
@@ -180,6 +191,7 @@ public partial class Main : Control
             if (_sized.Add(c.building)) _city.Resize(c.building, Art.Size(n));
             else _crews!.Call(c.building, _city.SizeOf(c.building), Art.Size(n, _city.SizeOf(c.building)));
         }
+        if (_awaited is { } b && _tallies.ContainsKey(b)) Arrive(b, _direct);
     }
 
     public override void _Process(double delta)
@@ -188,7 +200,8 @@ public partial class Main : Control
         if (_census == null || _crews == null) return;
         if (_census.Paused = GetWindow().Mode == Window.ModeEnum.Minimized) return;
         _crews.Advance(delta, _city.Resize);
-        if (_city.Visible) _city.Move(_crews.Pieces.ToList(), delta);
+        var taxi = Drive(delta);
+        if (_city.Visible) _city.Move(taxi is { } t ? [.. _crews.Pieces, t] : _crews.Pieces.ToList(), delta);
     }
 
     // The sign over the city: the class whose building is under the pointer, or the namespace whose ground is closed off.
@@ -210,9 +223,11 @@ public partial class Main : Control
 
     // The view flies to the building while its residents are read, and then it opens. The panel takes the place of the list.
     const int Linked = 5000;   // instances of an association, at most
-    async void GoIn(Building b)
+    async void GoIn(Building b, bool atOnce = false)
     {
         if (!CanGoIn(b)) return;
+        _awaited = null;
+        EndTour();
         var tower = b == _city.Landmark;   // it has no inside: the view goes to it, and the panel tells about it
         var (visit, ns, most) = (++_visits, _homes[b].place.Town.Path, Art.Holds(_city.SizeOf(b)));
         GetNode<Control>("%Sign").Hide();
@@ -220,7 +235,7 @@ public partial class Main : Control
         _inside.Enter(tower ? "The computer" : Names.Friendly(b.Class), b.Class, ns);
         try
         {
-            _city.GoIn(b);
+            _city.GoIn(b, atOnce);
             if (most == 0)
             {
                 var (shape, unread) = await Region.Get(t => _reader.Shape(ns, b.Class, t), ClassLimit, _stop.Token);
@@ -315,6 +330,33 @@ public partial class Main : Control
     {
         ComeOut();
         _city.Look(new Vector2(b.At.X, b.At.Y), 14);
+    }
+
+    // "Go direct" (statement 34): the user is in the building at once, or in front of one that has no way in, whose sign says why.
+    // The census counts what's in the middle of the view next, so a class that hasn't been counted yet opens a moment later.
+    void GoDirect(Building b)
+    {
+        _finder.Close();
+        if (_inside.Visible) ComeOut();
+        _city.Look(new Vector2(b.At.X, b.At.Y), 14);
+        _city.GrabFocus();
+        Arrive(b, true);
+    }
+
+    void Arrive(Building b, bool atOnce)
+    {
+        (_awaited, _direct) = (null, atOnce);
+        PutUpSign(b, null);
+        GoIn(b, atOnce);
+        if (!_tallies.ContainsKey(b)) _awaited = b;
+    }
+    bool _direct;   // no flight, once it's counted either
+
+    public override void _ShortcutInput(InputEvent e)
+    {
+        if (e is not InputEventKey { Pressed: true, Keycode: Key.F } key || !key.IsCommandOrControlPressed()) return;
+        GetViewport().SetInputAsHandled();
+        _finder.Ask();
     }
 
     // The building of a class's row, once there's a city.

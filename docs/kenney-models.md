@@ -568,3 +568,105 @@ All of them are CC0, by Kenney (kenney.nl), from Kenney Game Assets All-in-1 3.9
 | Materials | colormap, texture `car.png` |
 | Colours in the file | `#6B6D82` 35%, `#E8E8F0` 34%, `#3C3C42` 16%, `#3A3A40` 10% |
 | Moving parts | None as drawn. In Kenney's file the four wheels are separate from the body, and here they are joined to it. |
+
+## taxi
+
+![taxi](kenney-models/taxi.webp)
+
+| | |
+|---|---|
+| Kit and file | Car Kit 3.1, `taxi.glb` |
+| Used for | The taxi that takes the user to a class, and the ones that wait at a rank |
+| Look | A yellow taxi with a white sign on its roof, pale windows, a dark bumper and dark sills. |
+| Fit | Keeps to its own half of a road tile. It faces south (Z) in the file. |
+| Size in the file (X, Y, Z) | 1.5 × 1.5 × 2.75 |
+| As drawn (X, Y, Z) | 0.15 × 0.15 × 0.28 tiles, scaled by 0.1 |
+| Triangles | 2,072 |
+| Materials | colormap, texture `car.png` |
+| Colours in the file | `#6A6B80` 31%, `#FFB147` 26%, `#44444E` 20%, `#3A3A3F` 10%, `#F3F3F7` 5%, `#D9D9E7` 4%, `#65657A` 4%, `#7F8499` 1%, `#A0A8C9` 1% |
+| Moving parts | None as drawn. In Kenney's file the four wheels are separate from the body, and here they are joined to it. |
+
+## shelter
+
+![shelter](kenney-models/shelter.webp)
+
+| | |
+|---|---|
+| Kit and file | City Kit - Commercial 2.1, `detail-awning-wide.glb` |
+| Used for | The shelter of a taxi rank |
+| Look | A green sloping roof on two dark posts. |
+| Fit | Stands on the back half of a spare plot. It runs from west to east (X). |
+| Size in the file (X, Y, Z) | 0.8 × 0.4 × 0.15 |
+| As drawn (X, Y, Z) | 0.34 × 0.17 × 0.06 tiles, scaled by 0.42 |
+| Triangles | 40 |
+| Materials | colormap, texture `commercial.png` |
+| Colours in the file | `#36A076` 59%, `#747990` 22%, `#4EB882` 19% |
+| Moving parts | None |
+
+## bench
+
+![bench](kenney-models/bench.webp)
+
+| | |
+|---|---|
+| Kit and file | Holiday Kit 2.0, `bench.glb` |
+| Used for | Beside the shelter of a taxi rank |
+| Look | A bench with two orange-brown planks for a seat and two for a back, on pale legs. |
+| Fit | Stands beside the shelter. |
+| Size in the file (X, Y, Z) | 1.12 × 0.73 × 0.63 |
+| As drawn (X, Y, Z) | 0.16 × 0.1 × 0.09 tiles, scaled by 0.14 |
+| Triangles | 160 |
+| Materials | colormap, texture `holiday.png` |
+| Colours in the file | `#BE6C4B` 67%, `#A6ADD0` 21%, `#8B92AE` 11%, `#BDC5ED` 1% |
+| Moving parts | None |
+
+## lamp
+
+![lamp](kenney-models/lamp.webp)
+
+| | |
+|---|---|
+| Kit and file | City Kit - Roads 2.2, `light-square.glb` |
+| Used for | At a taxi rank |
+| Look | A pale blue street lamp with one straight arm, on a thicker foot. |
+| Fit | Stands beside the shelter. |
+| Size in the file (X, Y, Z) | 0.05 × 0.6 × 0.24 |
+| As drawn (X, Y, Z) | 0.02 × 0.25 × 0.1 tiles, scaled by 0.42 |
+| Triangles | 60 |
+| Materials | colormap, texture `roads.png` |
+| Colours in the file | `#9CA3C4` 52%, `#BDC5ED` 44%, `#FFFFFF` 4% |
+| Moving parts | None |
+
+## gate
+
+![gate](kenney-models/gate.webp)
+
+| | |
+|---|---|
+| Kit and file | City Kit - Roads 2.2, `sign-highway-wide.glb` |
+| Used for | Over the road where it enters a namespace |
+| Look | One long green sign on a beam between two pale blue posts. |
+| Fit | Spans the road, with a post on each pavement. It runs from north to south (Z). |
+| Size in the file (X, Y, Z) | 0.13 × 0.71 × 1 |
+| As drawn (X, Y, Z) | 0.11 × 0.57 × 0.8 tiles, scaled by 0.8 |
+| Triangles | 144 |
+| Materials | colormap, texture `roads.png` |
+| Colours in the file | `#666B80` 35%, `#339C75` 20%, `#9198B6` 18%, `#BDC5ED` 15%, `#A5ADD0` 8%, `#E5E5EE` 3%, `#7D829C` 2% |
+| Moving parts | None |
+
+## board
+
+![board](kenney-models/board.webp)
+
+| | |
+|---|---|
+| Kit and file | City Kit - Roads 2.2, `road-sign-street.glb` |
+| Used for | At the kerb in the middle of a district |
+| Look | A pale blue pole with two green street signs, one above the other, pointing different ways. |
+| Fit | Stands on the pavement at the edge of a road tile. |
+| Size in the file (X, Y, Z) | 0.2 × 0.47 × 0.2 |
+| As drawn (X, Y, Z) | 0.16 × 0.39 × 0.16 tiles, scaled by 0.82 |
+| Triangles | 154 |
+| Materials | colormap, texture `roads.png` |
+| Colours in the file | `#949BB9` 52%, `#47B07E` 28%, `#666B80` 10%, `#BDC6EE` 4%, `#A7AFD2` 3%, `#8086A0` 2% |
+| Moving parts | None |

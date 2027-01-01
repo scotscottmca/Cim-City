@@ -66,12 +66,12 @@ Statement 59 (the ping fails silently) is counted as contradicted only because t
 
 | # | Statement | Status | Evidence |
 |---|---|---|---|
-| 29 | Search for a class | Done | `index.html:3433-3452` |
-| 30 | Every result offers "go direct" and "take the tour" | Missing | Search goes straight to a route: `index.html:3441-3452` |
-| 31 | Tour first, then the last choice remembered | Missing | No stored search mode in the `store('cimcity-*')` keys |
-| 32 | Several taxi ranks, the nearest to the camera | Contradicted | One rank for the region: `index.html:1505-1509`, `4959` |
-| 33 | Taxi stops along the namespace path | Contradicted | Stops follow the inheritance chain: `index.html:3370`, `3413` |
-| 34 | "Go direct" skips the taxi and animation | Missing | No such option: `index.html:3398`, `3441-3452` |
+| 29 | Search for a class | Done | `index.html:3433-3452`. In the rewrite: `app/CimCity/Search.cs`, `Finder.cs` (#86) |
+| 30 | Every result offers "go direct" and "take the tour" | Missing | Search goes straight to a route: `index.html:3441-3452`. The rewrite has both on every result (#86), `app/CimCity/Finder.cs` |
+| 31 | Tour first, then the last choice remembered | Missing | No stored search mode in the `store('cimcity-*')` keys. The rewrite keeps it in `settings.json` (#86), `app/CimCity/Settings.cs` |
+| 32 | Several taxi ranks, the nearest to the camera | Contradicted | One rank for the region: `index.html:1505-1509`, `4959`. The rewrite has one in every town and every district of a city (#86), `app/CimCity/Sights.cs` |
+| 33 | Taxi stops along the namespace path | Contradicted | Stops follow the inheritance chain: `index.html:3370`, `3413`. The rewrite stops at `root`, the namespace, the district and the class (#86), `app/CimCity/Tour.cs` |
+| 34 | "Go direct" skips the taxi and animation | Missing | No such option: `index.html:3398`, `3441-3452`. The rewrite has it (#86), `app/CimCity/Main.cs` |
 | 35 | Underground metro shows WMI providers | Contradicted | Shows association classes: `index.html:2036-2042` |
 | 36 | Overground rail links parent and child namespaces, and those sharing a provider | Contradicted | Lines chosen by geography: `index.html:1583-1594` |
 | 37 | Tram network shows inheritance | Missing | Trams only as decorative engines: `index.html:1755`, `1829` |

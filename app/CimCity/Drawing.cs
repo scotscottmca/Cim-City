@@ -3,6 +3,9 @@ using System;
 // In the settings: what the user chose. The order is the order of the list in Settings.
 enum Choice { Automatic, ThreeD, TwoD }
 
+// The way to a class that was searched for (statement 31): the taxi tour, or there at once.
+enum Travel { Tour, Direct }
+
 // 3D or 2D (statements 45 to 47): from the adapter the app actually got, not from the machine or the session.
 static class Drawing
 {

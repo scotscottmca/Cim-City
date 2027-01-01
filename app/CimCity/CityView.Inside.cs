@@ -39,6 +39,7 @@ public partial class CityView
     readonly List<GeometryInstance3D> _sinking = [];
     float _sink;
     bool _atOnce, _paused;
+    internal bool Flies;   // whether there's a way in and out to see at all
 
     double[]? _box;   // what the view has moved in to
 
@@ -56,12 +57,13 @@ public partial class CityView
     static View Between(View a, View b, float u) => new(a.Middle.Lerp(b.Middle, u), a.Far * MathF.Pow(b.Far / a.Far, u), Mathf.Lerp(a.Round, b.Round, u), Mathf.Lerp(a.High, b.High, u));
     View OnMap => new(new Vector3(Middle.X, 0, Middle.Y), Wide / 2 / MathF.Tan(Mathf.DegToRad(Lens / 2)), 0, Mathf.DegToRad(Tilt));
 
-    internal void GoIn(Building b)
+    // atOnce skips the flight where there would be one.
+    internal void GoIn(Building b, bool atOnce = false)
     {
         if (Indoors) Settle();
         var piece = Scenery.House(b, _sizes[b]);
         (_home, _model, _time, _goal, _paused, _who, _box, _closer) = (b, Art.Models[piece.Model], 0, Flight, false, null, null, 0);
-        _atOnce = !_threeD || _half || DisplayServer.AccessibilityShouldReduceAnimation() == 1;
+        _atOnce = atOnce || !Flies;
         if (_camera == null) SetUp3D();
         if (!_threeD) { _port.Disable3D = false; _camera!.MakeCurrent(); foreach (var l in _layers) l.Hide(); }
 
