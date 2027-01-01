@@ -88,7 +88,7 @@ The rule is statement 67 of `docs/intent/INTENT.md`: tests come first, and nothi
 | The exported app on an ordinary PC, before each release: it starts without a UAC prompt and answers a real click | The runner is already elevated, and nothing in CI sends real input. |
 | 3D on a real GPU: it looks right and runs at 30 fps | Hosted runners have no GPU. |
 | CPU and memory against statement 51 on an ordinary 4-core PC | A runner is a shared 2-core virtual machine, and its figures moved by a third or more between runs. The editor program's figures aren't the app's either. |
-| 2D over Remote Desktop to a server with no GPU | A runner has no RDP session. |
+| 2D over Remote Desktop to a server with no GPU, and in a Session Host session. `app/renderer-round.ps1` checks it, and the registry (`docs/intent/smoke-rounds.md`) | A runner has no RDP session, and somebody has to sign in. |
 | How the city looks and whether it's pleasant to explore | A judgement. CI keeps screenshots to help. |
 
 ### Options not chosen
