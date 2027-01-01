@@ -1881,6 +1881,34 @@ public class SceneTest
         ShotOfAll($"device-{name}");
     }
 
+    // The three classes that #85 names, as they are on this device. Each opens to the inside of the very building that's on the map, with everyone in it.
+    [TestCase("TwoD", "Win32_LogicalDisk")]
+    [TestCase("ThreeD", "Win32_LogicalDisk")]
+    [TestCase("TwoD", "Win32_NetworkAdapter")]
+    [TestCase("ThreeD", "Win32_NetworkAdapter")]
+    [TestCase("TwoD", "Win32_Process")]
+    [TestCase("ThreeD", "Win32_Process")]
+    public async Task ThisDevicesOwnOpenToTheInsideThatMatches(string choice, string name)
+    {
+        Main.Settings.Save(Enum.Parse<Choice>(choice));
+        var own = Wmi.Reader.Residents(@"root\cimv2", name, 5000, CancellationToken.None).Count;
+        AssertThat(own).IsGreater(0);
+        var read = 0;
+        var (_, city, home, at) = await OpenAtTheDisks(WithOne(name, [], null, own) with
+        {
+            Residents = (_, asked, most, stop) => { var all = Wmi.Reader.Residents(@"root\cimv2", asked, most, stop); if (asked == name) read = all.Count; return all; }
+        }, name);
+        var outside = CityView.ModelOf(home, city.SizeOf(home));
+        if (Art.HasRooms) AssertThat(outside.Trade != null ? "shop" : outside.Flats != null ? "flats" : "house").IsEqual(own < 5 ? "house" : own < 100 ? "flats" : "shop");
+        Click(city, at);
+        for (var i = 0; i < 300 && (Indoors.Rows.Count == 0 || !city.Open); i++) await _runner!.AwaitMillis(100);
+        await _runner!.AwaitMillis(500);
+        ShotOfAll($"device-{name}-{choice}");
+        AssertThat(city.Open && city.Home == outside).IsTrue();
+        AssertThat(Tiles(Indoors)).Contains($"{read} instance");
+        if (Art.HasRooms) AssertThat(city.Shop is { } shop ? shop.Goods.Sum(g => g.Who.Count) : Indoors.Signs.Count).IsEqual(read);
+    }
+
     [TestCase]
     public async Task TheListIsDrawn()
     {
