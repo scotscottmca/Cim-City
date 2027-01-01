@@ -25,7 +25,8 @@ function Say($line) { $line; Add-Content $report $line }
 function Check($name, $ok, $detail) { if (-not $ok) { $script:failed++ }; Say "$(if ($ok) { 'PASS' } else { 'FAIL' }) $name ($detail)" }
 function Mine { @(Get-Process -Name $name -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $Exe }) }
 # Every key of the user's registry, apart from the classes, which are a registry of their own.
-function Keys { $lines = & reg.exe query HKCU /s 2>$null; @($lines | Where-Object { $_ -like 'HKEY_CURRENT_USER*' -and $_ -notlike 'HKEY_CURRENT_USER\Software\Classes\*' } | Sort-Object -Unique) }
+# Letters outside ASCII can come out of reg.exe in two ways, so they're left out.
+function Keys { $lines = & reg.exe query HKCU /s 2>$null; @($lines | ForEach-Object { $_ -replace '[^\x20-\x7E]|\?' } | Where-Object { $_ -like 'HKEY_CURRENT_USER*' -and $_ -notlike 'HKEY_CURRENT_USER\Software\Classes\*' } | Sort-Object -Unique) }
 
 $own = "$env:APPDATA\CimCity\settings.json"; $log = "$env:LOCALAPPDATA\CimCity\app.log"
 if (Mine) { throw 'CIM City is open already: close it first' }
@@ -47,14 +48,17 @@ try {
     $how = if ($text -match 'drawing in ((2D|3D) .*)') { $Matches[1].Trim() } else { 'no word of it' }
     $drawn = if ($text -match 'city drawn in (2D|3D) in .*') { $Matches[0].Trim() } else { 'the city was not drawn' }
     Check "$what`: it draws in $($run.want)" ($how.StartsWith("$($run.want) ($(if ($run.view) { 'chosen in Settings' } else { 'automatic' }))") -and $drawn.StartsWith("city drawn in $($run.want)")) "$how; $drawn"
-    Start-Sleep 12   # without a graphics card the first picture can take that long
     $p = Mine | Sort-Object StartTime | Select-Object -Last 1
     if ($p) {
-      $z = New-Object Rw+Rc; [void][Rw]::GetClientRect($p.MainWindowHandle, [ref]$z)
-      $b = New-Object Drawing.Bitmap ([Math]::Max($z.R, 1)), ([Math]::Max($z.B, 1)); $g = [Drawing.Graphics]::FromImage($b); $d = $g.GetHdc(); [void][Rw]::PrintWindow($p.MainWindowHandle, $d, 3); $g.ReleaseHdc($d); $g.Dispose()
-      $green = 0; $all = 0
-      for ($y = 0; $y -lt $b.Height; $y += 8) { for ($x = 0; $x -lt $b.Width; $x += 8) { $c = $b.GetPixel($x, $y); $all++; if ($c.G - $c.R -gt 25 -and $c.G - $c.B -gt 25) { $green++ } } }
-      $file = "$Out\$(if ($run.view) { $run.view } else { 'automatic' }).png"; $b.Save($file); $b.Dispose()
+      $file = "$Out\$(if ($run.view) { $run.view } else { 'automatic' }).png"; $until = (Get-Date).AddSeconds(40)   # without a graphics card the first picture can take a while
+      do {
+        Start-Sleep 3
+        $z = New-Object Rw+Rc; [void][Rw]::GetClientRect($p.MainWindowHandle, [ref]$z)
+        $b = New-Object Drawing.Bitmap ([Math]::Max($z.R, 1)), ([Math]::Max($z.B, 1)); $g = [Drawing.Graphics]::FromImage($b); $d = $g.GetHdc(); [void][Rw]::PrintWindow($p.MainWindowHandle, $d, 3); $g.ReleaseHdc($d); $g.Dispose()
+        $green = 0; $all = 0
+        for ($y = 0; $y -lt $b.Height; $y += 8) { for ($x = 0; $x -lt $b.Width; $x += 8) { $c = $b.GetPixel($x, $y); $all++; if ($c.G - $c.R -gt 25 -and $c.G - $c.B -gt 25) { $green++ } } }
+        $b.Save($file); $b.Dispose()
+      } until ($green -gt $all * .1 -or (Get-Date) -gt $until)
       Check "$what`: the city can be seen" ($green -gt $all * .1) "$([int](100 * $green / $all))% of the window is grass or roofs, $(Split-Path $file -Leaf)"
       [void]$p.CloseMainWindow()
       Check "$what`: it closes when asked" ($p.WaitForExit(20000)) "after $([int]((Get-Date) - $start).TotalSeconds) s"
