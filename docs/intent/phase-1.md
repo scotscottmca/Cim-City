@@ -16,7 +16,7 @@ Checked on 1 January 2027, for the milestone "Explore the city". **CI** means th
 | #80 | Writes only to its two folders, and only settings in `%APPDATA%` | `check-app.ps1`: "it writes only its log", "%APPDATA%\CimCity holds only settings" | Pass |
 | #81 | A PC with a graphics card draws 3D | `renderer-round.ps1` by hand | Pass |
 | #81 | Remote Desktop to a server with no graphics card draws 2D | CI's runners have none, and draw 2D: `check-app.ps1`, `ItsRendererFitsTheAdapter`. A real server: round 1 in `smoke-rounds.md` | Passes in CI. Open on a real server |
-| #81 | A Session Host session on a server with a graphics card draws 2D | Round 2 in `smoke-rounds.md`, with the policy alone | Open |
+| #81 | A Session Host session on a server with a graphics card draws 2D | Round 2 in `smoke-rounds.md`, with the policy alone | Not checked. Moved to #140 (v1, P4) by the owner, to do before version 1 ships |
 | #81 | The override works in each case | `SettingsKeepTheChoiceAndRestart`, `TheAdapterDecidesUnlessTheUserHas`, `check-app.ps1 -View 3d`, and by hand both ways | Pass where it was run |
 | #82 | Every namespace is a town or fenced off | `EveryNamespaceOnThisDeviceIsATownOrFencedOff`, and `check-app.ps1` against PowerShell's own walk | Pass |
 | #82 | No read error sends police or an ambulance | `ADeniedNamespaceIsFencedAndAnyOtherFailureIsRoadworks`, `WhatCannotBeReadIsClosedOffOnTheMap`. The app has no police or ambulance at all yet | Pass |

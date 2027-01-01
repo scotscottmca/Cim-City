@@ -12,7 +12,7 @@ Results go in `docs/intent/engine-choice.md`. A Hyper-V virtual machine without 
 
 Running the script on WIN-48VHO3RF3R4 itself doesn't cover B or C: it has a GPU. That was tried in full on 27 December, and the script reported them as not run.
 
-# The rewrite's rounds for 3D or 2D (#81)
+# The rewrite's rounds for 3D or 2D (#81, #140)
 
 These two can't be done by CI or by a Claude session: they need someone to sign in. `app/renderer-round.ps1` does the checking. It starts the exported app three times (as it is, with 3D chosen and with 2D chosen), takes a picture of each, and compares your registry before and after. It takes about 2 minutes, installs nothing, needs no administrator and sends no mouse or keyboard input.
 
@@ -20,7 +20,7 @@ These two can't be done by CI or by a Claude session: they need someone to sign 
 |---|---|---|
 | A PC with a graphics card, 3D | WIN-48VHO3RF3R4, over Remote Desktop | Done on 1 January 2027: 3D by itself, and the override works both ways |
 | Remote Desktop to a server with no graphics card, 2D | DEVLAB | Open |
-| A session that gets no graphics card on a server that has one, 2D | WIN-48VHO3RF3R4, with the policy of a Session Host | Open |
+| A session that gets no graphics card on a server that has one, 2D | WIN-48VHO3RF3R4, with the policy of a Session Host | Later: #140, before version 1 ships |
 
 The app is in `C:\CimCity-81` on WIN-48VHO3RF3R4, with the script beside it. It has the licensed models in it, so don't pass it on, and delete the folder afterwards.
 
@@ -35,7 +35,9 @@ The app is in `C:\CimCity-81` on WIN-48VHO3RF3R4, with the script beside it. It 
 
 3. Copy `C:\CimCity-81\devlab` back into `C:\CimCity-81` on WIN-48VHO3RF3R4. The last line of `report.txt` should be "All passed".
 
-## Round 2: a session without the graphics card, on WIN-48VHO3RF3R4
+## Round 2: a session without the graphics card, on WIN-48VHO3RF3R4 (#140)
+
+Do this one before version 1 ships, with the build that's going to ship in `C:\CimCity-81\CimCity`.
 
 A Session Host gives its sessions a software adapter unless a policy says otherwise. This sets that policy to Disabled, without installing the role, so it's close to the real case and not the same. Your own session stays as it is: the policy counts for sessions that start after it.
 
