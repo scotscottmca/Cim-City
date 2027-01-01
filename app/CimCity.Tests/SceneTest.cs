@@ -197,10 +197,10 @@ public class SceneTest
             city._GuiInput(new InputEventMouseMotion { Position = city.On(new Vector2(c.X, c.Y), .05f) });
             return text.IsVisibleInTree() ? text.Text : "";
         }
-        AssertThat(Sign(Homes(main).First(b => b.Class == "Denied").At)).EndsWith("Fenced off: you don't have permission\nnot for you");
+        AssertThat(Sign(Homes(main).First(b => b.Class == "Denied").At)).EndsWith("Fenced off: you don't have permission\nnot for you\nClick to see its properties");
         await _runner.AwaitMillis(300);
         Shot(city, $"fence-{choice}");
-        AssertThat(Sign(Homes(main).First(b => b.Class == "Failed").At)).EndsWith("Roadworks. Couldn't read: an error\nthe provider said no");
+        AssertThat(Sign(Homes(main).First(b => b.Class == "Failed").At)).EndsWith("Roadworks. Couldn't read: an error\nthe provider said no\nClick to see its properties");
         await _runner.AwaitMillis(300);
         Shot(city, $"roadworks-{choice}");
         foreach (var (path, says) in new[] { (@"root\locked", "Fenced off: you don't have permission\nno entry"), (@"root\broken", "Roadworks. Couldn't read: an error\nthe planned reason") })
@@ -1274,6 +1274,9 @@ public class SceneTest
 
     // ---------- a class that changes while the user is inside (#85) ----------
 
+    // Reading takes a moment here, as in the real thing, so there's time to see what the panel says meanwhile.
+    static Reader Slow(Reader r) => r with { Residents = (ns, name, most, stop) => { Thread.Sleep(150); return r.Residents(ns, name, most, stop); } };
+
     async Task Refresh()
     {
         Indoors.GetNode<Button>("%Refresh").EmitSignal(BaseButton.SignalName.Pressed);
@@ -1289,11 +1292,11 @@ public class SceneTest
         Main.Settings.Save(Enum.Parse<Choice>(choice));
         Main.Often = TimeSpan.FromMilliseconds(200);
         var (here, fail, reads) = (4, false, 0);
-        var (_, city, home, at) = await OpenAtTheDisks(WithDisks(4) with
+        var (_, city, home, at) = await OpenAtTheDisks(Slow(WithDisks(4) with
         {
             Count = (_, name, _, _) => name == "Fine" ? 1 : Volatile.Read(ref here),
             Residents = (_, _, most, _) => { reads++; return fail ? throw new InvalidOperationException("the provider said no") : [.. Disks.Take(Math.Min(most, here))]; }
-        });
+        }));
         var wide = city.Wide;
         Click(city, at);
         var inside = await WaitInside(4);
@@ -1354,7 +1357,7 @@ public class SceneTest
         Main.Often = TimeSpan.FromMilliseconds(200);
         var here = 4;
         Resident[] many = [.. Enumerable.Range(0, 6).Select(n => Disk($"{(char)('C' + n)}:", $"Disk {n}", 1000, 500))];
-        var (_, city, home, at) = await OpenAtTheDisks(WithDisks(4) with { Count = (_, name, _, _) => name == "Fine" ? 1 : Volatile.Read(ref here), Residents = (_, _, most, _) => [.. many.Take(Math.Min(most, here))] });
+        var (_, city, home, at) = await OpenAtTheDisks(Slow(WithDisks(4) with { Count = (_, name, _, _) => name == "Fine" ? 1 : Volatile.Read(ref here), Residents = (_, _, most, _) => [.. many.Take(Math.Min(most, here))] }));
         Click(city, at);
         var inside = await WaitInside(4);
         var (size, far) = (city.SizeOf(home), city.Distance);
@@ -1381,7 +1384,7 @@ public class SceneTest
     {
         Main.Often = TimeSpan.FromMilliseconds(200);
         var here = 250;
-        var (_, city, _, at) = await OpenAtTheDisks(WithOne(Processes, [], null, 250) with { Count = (_, _, _, _) => Volatile.Read(ref here), Residents = (_, _, most, _) => [.. Running(here).Take(most)] }, Processes);
+        var (_, city, _, at) = await OpenAtTheDisks(Slow(WithOne(Processes, [], null, 250) with { Count = (_, _, _, _) => Volatile.Read(ref here), Residents = (_, _, most, _) => [.. Running(here).Take(most)] }), Processes);
         Click(city, at);
         var inside = await WaitShop();
         Pick(inside.GetNode<OptionButton>("%By"), "WorkingSetSize");
@@ -1405,7 +1408,7 @@ public class SceneTest
     {
         Main.Fresh = Main.Often = TimeSpan.FromMilliseconds(200);
         var fail = false;
-        var (main, city, home, at) = await OpenAtTheDisks(WithDisks(4) with { Count = (_, name, _, _) => name == "Fine" ? 1 : Volatile.Read(ref fail) ? throw new InvalidOperationException("the provider said no") : 4 });
+        var (main, city, home, at) = await OpenAtTheDisks(Slow(WithDisks(4) with { Count = (_, name, _, _) => name == "Fine" ? 1 : Volatile.Read(ref fail) ? throw new InvalidOperationException("the provider said no") : 4 }));
         fail = true;
         await Until(() => main.Residents(home).StartsWith("Roadworks"), 20);
         Click(city, at);
