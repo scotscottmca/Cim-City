@@ -48,6 +48,9 @@ When a note turns out wrong, or a new trap costs time, change this file in the s
 
 - **Set `exclusive = false` on a dialog,** as `Main.tscn` does for Settings. Godot's dialogs are exclusive by default, and while one is open the main window ignores everything, closing it included. (Seen here, #81)
 
+- **Godot asks DirectInput for controllers at start, and Windows then writes registry keys for every device that looks like one.** No setting turns that off. Godot's copy of SDL reads the hint `SDL_JOYSTICK_DIRECTINPUT` from the process's environment, but our C# starts after Godot's window, which is too late. A native extension is loaded early enough, and `app/CimCity/no-controllers` is one that does nothing else. An export template built with `sdl=no` would do it too, but then we'd build all of Godot ourselves for every version. Look at this again with each new version of Godot: `app/check-app.ps1` fails when keys are added. (Read in Godot 4.8's source and seen here, #110)
+- **A native extension is missing without a word.** Godot goes on when the DLL in a `.gdextension` file isn't there. The export step stops when it isn't beside the exe. (Seen here, #110)
+
 ## Changed in recent versions
 
 Older examples get these wrong. (Docs: upgrading to [4.7](https://docs.godotengine.org/en/stable/tutorials/migrating/upgrading_to_godot_4.7.html) and [4.8](https://docs.godotengine.org/en/stable/tutorials/migrating/upgrading_to_godot_4.8.html))

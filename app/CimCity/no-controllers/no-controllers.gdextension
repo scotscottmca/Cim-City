@@ -1,0 +1,8 @@
+[configuration]
+
+entry_symbol = "no_controllers"
+compatibility_minimum = "4.8"
+
+[libraries]
+
+windows.x86_64 = "no-controllers.dll"

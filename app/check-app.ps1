@@ -1,6 +1,6 @@
 # Runs the exported app from outside, with no test code in it (docs/test-plan.md): from a read-only copy of its folder it
 # asks for no elevation, draws in 3D or 2D as the graphics adapter or the settings say, shows a window, draws the city, lists every namespace or fences it off, isn't blank, uses nothing installed on the
-# machine, closes when asked with exit code 0, leaves no process, and writes only where statement 54 allows.
+# machine, closes when asked with exit code 0, leaves no process, writes only where statement 54 allows, and adds no registry keys for controllers.
 #   pwsh app/check-app.ps1 -Exe <CimCity.exe> [-Out <dir>] [-View 3d|2d] [-AsNewUser]
 # -View puts that choice in settings.json first, as the app's Settings do, and removes the file again. Without -AsNewUser it
 # stops if you have a settings.json of your own.
@@ -52,6 +52,8 @@ function Walk {
   $s = @{}; foreach ($l in $lines -split '\r?\n' | Where-Object { $_ -match "`t" }) { $n, $v = $l -split "`t"; $s[$n] = $v }
   $s
 }
+# What DirectInput makes for each device that looks like a controller, as soon as a program asks for one (#110, statement 54).
+function ControllerKeys { @(Get-ChildItem "$hive\System\CurrentControlSet\Control\MediaProperties\PrivateProperties" -Recurse -ErrorAction SilentlyContinue | ForEach-Object Name) }
 function Mine { @(Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($app)) -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app }) }
 try {
   Copy-Item $from $dir -Recurse
@@ -80,6 +82,8 @@ try {
     [IO.File]::WriteAllText($settings, "{`"view`": `"$View`"}")
   }
   $walked = Walk
+  $hive = if ($sid) { "Registry::HKEY_USERS\$sid" } else { 'Registry::HKEY_CURRENT_USER' }
+  $hadKeys = ControllerKeys
   if ($AsNewUser) { Start-Sleep 5 }   # Windows is still filling the new profile
   $before = Snapshot $watched
 
@@ -141,8 +145,9 @@ try {
     $alien = @($mods | Where-Object { -not $_.StartsWith("$dir\", 'OrdinalIgnoreCase') -and -not $_.StartsWith("$env:ProgramData\Microsoft\Windows Defender\", 'OrdinalIgnoreCase') -and (-not $_.StartsWith("$env:SystemRoot\", 'OrdinalIgnoreCase') -or $_ -match '\\(vcruntime|msvcp|concrt|mfc)\d+[^\\]*$') })
     Check 'it uses nothing installed on the machine' (($mods -match 'coreclr\.dll$') -and -not $alien) "$($mods.Count) modules, .NET from $(@($mods -match 'coreclr\.dll$')[0]), others: $(if ($alien) { $alien -join '; ' } else { 'none' })"
 
-    # Only while the app runs: Windows unloads the user's registry with their last process.
-    if ($sid) { 'INFO DirectInput keys in the new user''s registry (#110): ' + @(Get-ChildItem "Registry::HKEY_USERS\$sid\System\CurrentControlSet\Control\MediaProperties\PrivateProperties" -Recurse -ErrorAction SilentlyContinue).Count }
+    # Only while the app runs: Windows unloads a new user's registry with their last process.
+    $keys = ControllerKeys; $added = @($keys | Where-Object { $_ -notin $hadKeys })
+    Check 'it adds no keys for controllers to the registry' ((Test-Path "$hive\Software") -and -not $added) $(if ($added) { "$($added.Count) added: " + (($added | ForEach-Object { $_ -replace '^.*PrivateProperties\\' }) -join '; ') } else { "$($hadKeys.Count) before, $($keys.Count) now" })
 
     [void]$p.CloseMainWindow()
     $ended = $p.WaitForExit(15000)

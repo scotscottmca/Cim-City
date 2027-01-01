@@ -5,3 +5,7 @@ obj/
 TestResults/
 out/
 *.uid
+# Built by build-no-controllers.ps1
+no-controllers.*
+!no-controllers.c
+!no-controllers.gdextension

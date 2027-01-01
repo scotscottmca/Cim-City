@@ -150,11 +150,12 @@ A thing that no ANIMPIC pack has is CIM City's own, scripted and modelled in Ble
 
 ## Build and test
 
-You need the .NET 10 SDK, Godot 4.8 .NET (with `GODOT_BIN` set to its `Godot_v4.8-stable_mono_win64.exe`) and, for the export, its export templates.
+You need the .NET 10 SDK, Godot 4.8 .NET (with `GODOT_BIN` set to its `Godot_v4.8-stable_mono_win64.exe`) and, for the export, its export templates and the C++ build tools of Visual Studio. Those build `no-controllers.dll`, which stops Godot from looking for game controllers: Windows would add registry keys for each one.
 
 ```
 dotnet test app/CimCity.Tests/CimCity.Tests.csproj --settings app/CimCity.Tests/tests.runsettings
 dotnet test app/CimCity.Tests/CimCity.Tests.csproj --settings app/CimCity.Tests/tests-3d.runsettings --filter FullyQualifiedName~SceneTest
+pwsh app/build-no-controllers.ps1
 & $env:GODOT_BIN --headless --path app/CimCity --import
 & $env:GODOT_BIN --headless --path app/CimCity --export-release "Windows Desktop" <folder>\CimCity.exe
 pwsh app/check-app.ps1 -Exe <folder>\CimCity.exe
