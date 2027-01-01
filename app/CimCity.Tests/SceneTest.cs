@@ -1743,6 +1743,7 @@ public class SceneTest
 
         // The question: what matches keeps its colour, the rest goes dark, and nothing moves.
         var goods = city.Shop?.Goods;
+        inside.GetNode<Button>("%ShowOnly").ButtonPressed = true;   // as a real click leaves it
         inside.GetNode<Button>("%ShowOnly").EmitSignal(BaseButton.SignalName.Pressed);
         Ask(inside, "Name", "is", "svchost.exe");
         await _runner!.AwaitMillis(300);
