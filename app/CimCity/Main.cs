@@ -252,7 +252,7 @@ public partial class Main : Control   // and Main.Tour.cs
                 {
                     if (unread != null) { _inside.Say(Whole(unread)); return; }
                     _inside.FurnishEmpty(shape!);
-                    Told(0, t.Since);
+                    Told(new([], null), t.Since);
                 }
                 else
                 {
@@ -269,7 +269,7 @@ public partial class Main : Control   // and Main.Tour.cs
             if (read.Problem is { } problem) { _inside.Say(Whole(problem)); return; }
             if (read.Residents!.Count == 0) { _inside.Say("Nobody lives here any more: the class has no instances now."); return; }
             if (read.Residents.Count > most) { _inside.Say($"The class has more than {most} instances now, so it's moving to a bigger building. Try again in a few minutes."); return; }
-            if (await Furnish(b, ns, visit, size, read, null)) { Told(read.Residents.Count, since); await Link(b, ns, visit); }
+            if (await Furnish(b, ns, visit, size, read, null)) { Told(read, since); await Link(b, ns, visit); }
         }
         catch (OperationCanceledException) { }   // the window has closed
         catch (Exception e)
@@ -340,7 +340,7 @@ public partial class Main : Control   // and Main.Tour.cs
     // ---------- while the user is inside ----------
 
     Building? _visited;                     // whose panel is open
-    (int? count, long since)? _told;        // what the panel says about how many there are, and when that was found out
+    (int? count, bool more, long since)? _told;   // what the panel says about how many there are, whether there are more, and when that was found out
     int? _said;                             // the number that the news is about
 
     void Visit(Building? b)
@@ -349,9 +349,9 @@ public partial class Main : Control   // and Main.Tour.cs
         _census?.Watched = null;
     }
 
-    void Told(int? count, long since)
+    void Told(Found? read, long since)
     {
-        (_told, _said) = ((count, since), null);
+        (_told, _said) = ((read?.Residents?.Count, read?.Cut == true, since), null);
         _census?.Watched = _visited;
     }
 
@@ -359,12 +359,13 @@ public partial class Main : Control   // and Main.Tour.cs
     void Compare(Tally tally)
     {
         if (_told is not { } told || _refreshing == _visits || tally.Since <= told.since || tally.Count is not { } now || now == _said) return;   // the same again leaves what came of a Refresh where it is
+        if (tally.More && (told.more || told.count >= now)) return;   // there are so many that nobody knows whether it's another number
         _said = now;
-        if (told.count == null) _inside.PutUpNews($"The class can be read now. It has {Many(now)}.");
-        else if (Math.Min(told.count.Value, Art.Top) == now) _inside.PutUpNews("");
-        else _inside.PutUpNews($"The class has {Many(now)} now. This is how it was when it was read, with {Count(told.count.Value, "instance", "instances")}.");
+        if (told.count == null) _inside.PutUpNews($"The class can be read now. It has {Many(now, tally.More)}.");
+        else if (told.more ? now >= told.count : now == told.count) _inside.PutUpNews("");
+        else _inside.PutUpNews($"The class has {Many(now, tally.More)} now. This is how it was when it was read, with {Many(told.count.Value, told.more)}.");
     }
-    static string Many(int n) => n >= Art.Top ? $"{Art.Top:N0} instances or more" : Count(n, "instance", "instances");
+    static string Many(int n, bool more) => more ? $"{n:N0} instances or more" : Count(n, "instance", "instances");
 
     // Reads the class again. What's in the building stays until that's done, and for good when it can't be.
     int _refreshing = -1;   // the visit in which that's going on
@@ -374,6 +375,7 @@ public partial class Main : Control   // and Main.Tour.cs
         // By now a crew may have given the building another size.
         var (visit, ns, size, since, atOnce) = (_visits, _homes[b].place.Town.Path, _city.SizeOf(b), Stopwatch.GetTimestamp(), _city.AtOnce);
         _refreshing = visit;
+        var back = false;
         _inside.PutUpNews("Reading it again...", true);
         try
         {
@@ -394,19 +396,20 @@ public partial class Main : Control   // and Main.Tour.cs
                 _inside.AskAgain(question);
             }
             _city.AtOnce = atOnce;
-            Told(read.Residents.Count, since);
+            Told(read, since);
             await Link(b, ns, visit);
         }
         catch (OperationCanceledException) { }   // the window has closed
         catch (Exception e)
         {
             _log.Write($"{b.Class}: the inside couldn't be drawn again: {e}");
-            if (visit == _visits) _inside.Say($"Couldn't draw this: {e.Message}");
+            if (visit != _visits) return;
+            if (back) _inside.Say($"Couldn't draw this: {e.Message}"); else _inside.PutUpNews($"Couldn't draw it again: {e.Message}");   // what was inside is still there, or it isn't
         }
         finally { if (_refreshing == visit) _refreshing = -1; }
 
         // The same building without anyone in it, in the same moment as they move in again.
-        void ComeBack() { _city.GoIn(b, true, size); Enter(b, ns); }
+        void ComeBack() { back = true; _city.GoIn(b, true, size); Enter(b, ns); }
     }
 
     // The buildings of the classes that a class is linked to.

@@ -58,8 +58,10 @@ sealed class CityMap
     public static CityMap Lay(IReadOnlyList<Town> towns, ulong device, CancellationToken stop = default)
     {
         // The tower is in one place, also when other namespaces have the class too: Windows keeps a copy in each language, such as in root\cimv2\ms_409.
-        var tower = Enumerable.Range(0, towns.Count).Where(n => towns[n].Classes.Contains(Computer, StringComparer.OrdinalIgnoreCase))
-            .OrderBy(n => towns[n].Path.Count(c => c == '\\')).ThenBy(n => towns[n].Path, StringComparer.OrdinalIgnoreCase).Append(-1).First();
+        // That's the class's own namespace, or else the city with it that's nearest the root.
+        bool IsOwn(int n) => towns[n].Path.Equals(@"root\cimv2", StringComparison.OrdinalIgnoreCase);
+        var tower = Enumerable.Range(0, towns.Count).Where(n => (IsOwn(n) || KindOf(towns[n].Classes.Count) == Kind.City) && towns[n].Classes.Contains(Computer, StringComparer.OrdinalIgnoreCase))
+            .OrderByDescending(IsOwn).ThenBy(n => towns[n].Path.Count(c => c == '\\')).ThenBy(n => towns[n].Path, StringComparer.OrdinalIgnoreCase).Append(-1).First();
         var plans = new Plan[towns.Count];
         System.Threading.Tasks.Parallel.For(0, towns.Count, new() { CancellationToken = stop }, n => plans[n] = Draw(towns[n], device, n == tower));
 

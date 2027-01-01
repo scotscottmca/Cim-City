@@ -66,7 +66,7 @@ Once every namespace has been read, `CityMap.Lay` places all of it on a grid of 
 - **Disks** (`Win32_LogicalDisk` and `Win32_Volume`): each cardboard box is a tenth of the disk that's in use. In every other class the furniture means nothing, and the panel says so.
 - **Classes it knows:** those two and `Win32_Processor` have more in the panel (`Story.cs`). Any other class has its names and properties.
 - **When it's read:** on the way in. If the class then has none, more than four, or can't be read, the roof stays on and the panel says why.
-- **When the class changes:** the app counts the class whose building is open every 10 seconds. When the number is another one, a line at the bottom of the panel says so, and nothing moves. **Refresh** reads the class again, keeps the filters, and moves the view to the bigger or smaller building if a crew has built one meanwhile. When it can't be read again, what's inside stays as it was. It's the same in every building that opens. A change that leaves the number the same isn't noticed.
+- **When the class changes:** the app counts the class whose building is open every 10 seconds. When the number is another one, a line at the bottom of the panel says so, and nothing moves. **Refresh** reads the class again, keeps the filters, and moves the view to the bigger or smaller building if a crew has built one meanwhile. When it can't be read again, what's inside stays as it was. It's the same in every building that opens. A change that leaves the number the same isn't noticed. Nor is one above 50,000 instances, or above 2,000 when counting them all takes more than 5 seconds.
 - **At once:** on a software adapter, in 2D, and where Windows is set to show no animations, there's no flight. In 2D the house and what's near it are drawn in 3D while the user is inside.
 - **No room models:** Kenney's set has none, so a build without the licensed models keeps the roof on and shows the panel alone.
 
@@ -97,7 +97,7 @@ A class with 5 to 99 instances. What isn't here is the same as in a house.
 
 The house of a class with no instances stays shut, because nobody lives there. Choosing it moves the view to it, and the panel lists the properties that an instance would have, with the kind of value in each, such as text or a number. That reads the class's definition only.
 
-A class that's never counted, or that can't be read, works the same way: the panel says why it stays shut, and lists the properties when the definition can be read. Its fence or roadworks stay where they are. When a class that couldn't be read can be counted again while its panel is open, the panel says so and **Refresh** opens the building.
+A class that's never counted, or that can't be read, works the same way: the panel says why it stays shut, and lists the properties when the definition can be read. Its fence or roadworks stay where they are. While its panel is open, a class that couldn't be read is tried again every 10 seconds, unless Windows denied it. When it can be read, the panel says so and **Refresh** opens the building.
 
 ### Inside a shop, a supermarket or a warehouse
 
