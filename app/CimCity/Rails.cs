@@ -93,12 +93,19 @@ sealed class Rails
     public static Rails Lay(IReadOnlyList<Town> towns, Station[] stations, IReadOnlySet<Cell> roads, IReadOnlySet<Cell> closed, CancellationToken stop)
     {
         if (stations.Length == 0) return None;
-        var rails = new Rails { Stations = stations, Lines = new List<RailLine>() };
-        rails.Lay(towns, roads, closed, (List<RailLine>)rails.Lines, stop);
-        return rails;
+        // The main line leaves each station on the side away from the road, because the station's own train stands there. When that boxes a station in, the whole
+        // railway is laid again without it: every place on the line matters more.
+        Rails Try(bool clear)
+        {
+            var rails = new Rails { Stations = stations, Lines = new List<RailLine>() };
+            rails.Lay(towns, roads, closed, (List<RailLine>)rails.Lines, clear, stop);
+            return rails;
+        }
+        var first = Try(true);
+        return first.Missing == 0 || Try(false) is var second && second.Missing >= first.Missing ? first : second;
     }
 
-    void Lay(IReadOnlyList<Town> towns, IReadOnlySet<Cell> roads, IReadOnlySet<Cell> closed, List<RailLine> lines, CancellationToken stop)
+    void Lay(IReadOnlyList<Town> towns, IReadOnlySet<Cell> roads, IReadOnlySet<Cell> closed, List<RailLine> lines, bool clear, CancellationToken stop)
     {
         var parents = Parents([.. towns.Select(t => t.Path)]);
         const int margin = 12;   // for ways round the outermost places
@@ -118,7 +125,7 @@ sealed class Rails
         var up = Enumerable.Repeat(-1, towns.Count).ToArray();     // the side on which the main line leaves for the place above. Everything else uses the other one.
 
         // The cheapest way for one line: along its own track, over new ground, and across others. An extra line also uses the main line's track where that's much shorter.
-        List<Cell>? Find(int a, int b, int line)
+        List<Cell>? Find(int a, int b, int line, bool away)
         {
             int? Pass(Cell c, int came, int goes)
             {
@@ -142,14 +149,14 @@ sealed class Rails
                 return line == Extra && !road ? 50 : null;
             }
             var (from, to) = (Stations[a], Stations[b]);
-            var ways = new[] { from.Along, (from.Along + 2) % 4 }.Where(w => line != Extra || w != up[a]);
+            var ways = new[] { from.Along, (from.Along + 2) % 4 }.Where(w => away ? w == from.Along : line != Extra || w != up[a]);
             return map.Way(from.Track, ways, to.Track, Pass, w => w % 2 == to.Along % 2 && (w + 2) % 4 != up[b], 9);
         }
 
         Run? Join(int a, int b, int line)
         {
             stop.ThrowIfCancellationRequested();
-            if (Find(a, b, line) is not { } way) { Missing++; return null; }
+            if (((line == Extra || !clear ? null : Find(a, b, line, true)) ?? Find(a, b, line, false)) is not { } way) { Missing++; return null; }
             _track.Lay(way);
             foreach (var (c, pair) in Tracks.Along(way)) _owners.TryAdd((c, pair), line);
             return new Run(Stations[a], Stations[b], way);

@@ -32,6 +32,14 @@ public class RailsTest
     static List<CityMap> Several => Made.Value;
 
     [TestCase]
+    public void AStationsOwnTrainStandsBesideTheRoadAndNotAcrossIt()
+    {
+        var map = CityMap.Lay(Device(), Dice.Device("here"));
+        var runs = map.Rails.Lines.Where(l => l.Main).SelectMany(l => l.Runs).ToList();
+        AssertThat(runs.Count(r => map.Roads.Contains(r.Way[1]))).IsLessEqual(runs.Count / 20);   // only where there's no other way out
+    }
+
+    [TestCase]
     public void EachNamespaceBelongsToTheOneItIsIn() =>
         AssertThat(string.Join(" ", Rails.Parents(["root", @"root\a", @"ROOT\A\b", @"root\lost\c", @"root\ab"]))).IsEqual("-1 0 1 0 0");
 
