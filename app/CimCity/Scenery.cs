@@ -51,6 +51,9 @@ static class Scenery
             }
     }
 
+    // Over the front of the building of a class that was deleted, until the garbage truck takes it away.
+    public static IEnumerable<Piece> Boards(Building b) => Art.Find("boards") is { } boards ? [new(boards, (System.Array.IndexOf(Cell.Ways, b.Front - b.At) + 2) % 4, b.At.X, b.At.Y)] : Around([b.At], Mark.Roadworks);
+
     // The half of the road in front of a building, closed while a crew works there. The crew's truck stands in the middle.
     public static IEnumerable<Piece> Site(Building b)
     {
@@ -83,6 +86,32 @@ static class Scenery
     // One of the city's own buildings, towards its street.
     public static Piece? Of(Service s) => Art.Find(s.Duty switch { Duty.Water => "water-tower", Duty.Yard => "yard", Duty.Hospital => "hospital", Duty.Police => "police-station", Duty.Fire => "fire-station", _ => "garbage-depot" }) is { } model
         ? new(model, (System.Array.IndexOf(Cell.Ways, s.Front - s.Plot) + 2) % 4, s.Plot.X, s.Plot.Y, 0, Kerb) : null;
+
+    // A traffic light on each corner of a crossroads. Both sets' models face west in their files, and ANIMPIC's has an arm that reaches to its right from the
+    // post, so each stands across the crossroads from the cars it's for, on their left. The cars that wait right next to it have the same light.
+    static Piece Post(Cell c, int heading)
+    {
+        Cell ahead = Cell.Ways[heading], left = ahead.Turned() * -1;
+        var side = .47f - (float)(Art.Models[TrafficLight].Size[2] * Art.Models[TrafficLight].Scale) / 2;
+        return new(TrafficLight, (heading + 3) % 4, c.X + ahead.X * .44f + left.X * side, c.Y + ahead.Y * .44f + left.Y * side);
+    }
+    public static IEnumerable<Piece> Lights(CityMap map, Cell c) => Traffic.HasLights(map, c) ? Enumerable.Range(0, 4).Select(w => Post(c, w)) : [];
+
+    // Where the lamps are in those models, in their own measures: below each other at Kenney's, and beside each other on ANIMPIC's arm.
+    public static IEnumerable<Lamp> Lamps(IEnumerable<(Cell at, Cell heading, Signal light)> lights)
+    {
+        var m = Art.Models[TrafficLight];
+        foreach (var (at, heading, light) in lights)
+        {
+            var nth = (int)light - 1;   // from the one in the middle
+            var post = Post(at, System.Array.IndexOf(Cell.Ways, heading));
+            var (west, up, south) = m.Size[2] > 1 ? (0f, 4f, .58f - nth * .3f) : (.07f, .44f + nth * -.055f, 0f);
+            float scale = (float)m.Scale, ahead = -west * scale, right = south * scale;
+            Cell side = heading.Turned();
+            yield return new(light, post.X + heading.X * ahead + side.X * right, post.Y + heading.Y * ahead + side.Y * right, up * scale);
+        }
+    }
+    static readonly int TrafficLight = Art.Of("traffic-light");
 
     // Over the road into a namespace, with a post on each side. The free model runs the other way in its file.
     public static Piece Gate(CityMap map, Cell c) => new(Over, (map.Runs(c) == 1 ? 1 : 0) + (Art.Models[Over].Size[0] > Art.Models[Over].Size[2] ? 0 : 1) & 1, c.X, c.Y);

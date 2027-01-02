@@ -20,7 +20,7 @@ readonly record struct Tally(int? Count, Unreadable? Problem)
 sealed class Census(Reader reader, IReadOnlyList<(string ns, Building building)> all)
 {
     internal static TimeSpan Limit = TimeSpan.FromSeconds(5);   // the tests change it
-    const double Share = .02;
+    internal const double Share = .02;
 
     // Slow to read, or with side effects: today's app leaves out the same ones (Skip in desktop/CimCity.Desktop/Program.cs).
     static readonly Regex Skipped = new(@"^(Win32_Product|CIM_DataFile|CIM_Directory|Win32_Directory|CIM_LogicalFile|Win32_ShortcutFile|Win32_CodecFile|"
@@ -40,6 +40,8 @@ sealed class Census(Reader reader, IReadOnlyList<(string ns, Building building)>
     // Set by the window: where the user looks, and whether it's minimised or in the background, when nobody sees a building change.
     public (float x, float y) Middle { get => _middle; set { lock (_lock) _middle = value; } }
     public volatile bool Paused;
+    public void Forget(Building b) => _gone[b] = true;   // its class was deleted
+    readonly System.Collections.Concurrent.ConcurrentDictionary<Building, bool> _gone = [];
     public volatile Building? Watched;   // the user is in its building, so it goes before all others
     readonly object _lock = new();
     (float x, float y) _middle;
@@ -70,6 +72,7 @@ sealed class Census(Reader reader, IReadOnlyList<(string ns, Building building)>
             if (n % Between == 0 || left.Count == 0) { await Errand(stop); if (left.Count == 0) continue; }
             if (Due() is var due and >= 0) { await Recount(due, found, stop); continue; }
             var (ns, building) = Take(left);
+            if (_gone.ContainsKey(building)) continue;
             var tally = await Count(ns, building, found, stop);
             if (tally.Count != null || tally.Problem is { Mark: not Mark.Fence }) _again.Add((ns, building, Stopwatch.GetTimestamp(), tally.Count != null));
         }
@@ -105,7 +108,7 @@ sealed class Census(Reader reader, IReadOnlyList<(string ns, Building building)>
         for (var n = 0; n < _again.Count; n++)
         {
             var at = _again[n].building.At;
-            if (_again[n].counted && _again[n].last <= oldest && (!near || Math.Abs(at.X - x) <= Near && Math.Abs(at.Y - y) <= Near)) (oldest, best) = (_again[n].last, n);
+            if (!_gone.ContainsKey(_again[n].building) && _again[n].counted && _again[n].last <= oldest && (!near || Math.Abs(at.X - x) <= Near && Math.Abs(at.Y - y) <= Near)) (oldest, best) = (_again[n].last, n);
         }
         return best;
     }

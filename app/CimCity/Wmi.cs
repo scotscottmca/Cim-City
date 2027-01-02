@@ -84,6 +84,18 @@ static class Wmi
         return all;
     }
 
+    // What a query finds, each instance as the values of its properties.
+    public static IReadOnlyList<IReadOnlyDictionary<string, object?>> Ask(string ns, string query, CancellationToken stop)
+    {
+        using var session = CimSession.Create(null);
+        using var options = new CimOperationOptions { CancellationToken = stop };
+        var all = new List<IReadOnlyDictionary<string, object?>>();
+        foreach (var i in session.QueryInstances(ns, "WQL", query, options))
+            using (i) all.Add(i.CimInstanceProperties.ToDictionary(p => p.Name, p => Kept(p.Value), StringComparer.OrdinalIgnoreCase));
+        stop.ThrowIfCancellationRequested();
+        return all;
+    }
+
     // A class's properties, in its own order. This reads the class and none of its instances.
     public static IReadOnlyList<(string Name, string Kind)> ReadShape(string ns, string name, CancellationToken stop)
     {
