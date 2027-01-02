@@ -8,7 +8,7 @@ using Microsoft.Management.Infrastructure.Options;
 // Reads WMI on this device, in this process. It only ever reads.
 static class Wmi
 {
-    public static readonly Reader Reader = new(NamespaceNames, ClassNames, ReadClass, CountInstances) { Residents = ReadInstances, Links = LinkedClasses, Shape = ReadShape, Providers = Schema.Providers, Facts = Schema.Facts, Hosts = Schema.Hosts };
+    public static readonly Reader Reader = new(NamespaceNames, ClassNames, ReadClass, CountInstances) { Residents = ReadInstances, Links = LinkedClasses, Shape = ReadShape, Providers = Schema.Providers, Facts = Schema.Facts, Hosts = Schema.Hosts, Watch = WatchClasses };
 
     // The names of the namespaces directly inside one. WMI lists a namespace here even when this user can't open it.
     public static IReadOnlyList<string> NamespaceNames(string ns, CancellationToken stop)
@@ -104,6 +104,22 @@ static class Wmi
         using var c = session.GetClass(ns, name, options);
         stop.ThrowIfCancellationRequested();
         return [.. c.CimClassProperties.Select(p => (p.Name, Kind(p.CimType)))];
+    }
+
+    // WMI itself says when its list of classes changes, so this polls nothing and costs nothing until then. A standard user may ask for it wherever they may
+    // list the classes. One that's refused says so later, and is then left out without a word: the lists are read again now and then as well (Changes).
+    public static IDisposable WatchClasses(string ns, Action changed)
+    {
+        var session = CimSession.Create(null);
+        try { return new Both(session.SubscribeAsync(ns, "WQL", "SELECT * FROM __ClassOperationEvent").Subscribe(new Watcher(changed)), session); }
+        catch { session.Dispose(); throw; }
+    }
+    sealed class Both(IDisposable first, IDisposable second) : IDisposable { public void Dispose() { first.Dispose(); second.Dispose(); } }
+    sealed class Watcher(Action changed) : IObserver<CimSubscriptionResult>
+    {
+        public void OnNext(CimSubscriptionResult r) { r?.Dispose(); changed(); }
+        public void OnError(Exception e) { }
+        public void OnCompleted() { }
     }
 
     static string Kind(CimType type) => type.ToString() is var t && t.EndsWith("Array", StringComparison.Ordinal) ? "List of " + One(t[..^5], true) : One(t, false);

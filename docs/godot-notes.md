@@ -74,6 +74,7 @@ Older examples get these wrong. (Docs: upgrading to [4.7](https://docs.godotengi
 - **If the first `--import` of a fresh checkout crashes as it closes, run it again.** The files it wrote were complete. (Reported on 4.7)
 - **Don't print thousands of lines with `GD.Print`** while the editor is open. It can hang the editor. (Reported)
 - **Repeat start-up settings in `app/CimCity.Tests/project.godot`.** The tests run as a project of their own, so what Godot reads at start doesn't come from the app's `project.godot`. Without `run/max_fps` and `run/low_processor_mode`, the 3D scene tests drew non-stop and ran out of time on a machine with no graphics card. (Seen here, #81)
+- **Redirect the output of a program that a test starts.** It writes to Godot's own output otherwise, where the test adapter fails on an empty line and then kills Godot. That looks like a crash: "exited with exit code -1". (Seen here, #89)
 - **Look at the picture.** Passing tests don't show clipped text, an overlap or a wrong colour. After a change that can be seen, open the PNG that `SceneTest` saves in `app/CimCity.Tests/out`, and add one for the new state if there isn't one.
 
 ## Models

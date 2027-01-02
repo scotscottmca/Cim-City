@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 
-public partial class CityView : TextureRect   // and CityView.Inside.cs, CityView.Shop.cs, CityView.Tour.cs, CityView.Light.cs and CityView.Water.cs and CityView.Traffic.cs and CityView.Emergency.cs and CityView.Transit.cs
+public partial class CityView : TextureRect   // and CityView.Inside.cs, CityView.Shop.cs, CityView.Sites.cs, CityView.Tour.cs, CityView.Light.cs and CityView.Water.cs and CityView.Traffic.cs and CityView.Emergency.cs and CityView.Transit.cs
 {
     const int Tile = 96, Shade = 48, Reach = 3, Row = 16;   // as tools/art/bake-app.html lays out top.png and shadows.png
     const int Side = 16;                                    // tiles along a block, which is drawn or skipped as a whole
@@ -185,6 +185,8 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
         if (!_riding && seen == _shown && !LampsChanged() && pieces.SequenceEqual(_placed)) return;   // they all stand where they stood
         if (Same(pieces, seen)) return;
         if (_shown && seen && pieces.SequenceEqual(_drawn)) return;   // nothing has moved, as where there are no animations
+        // What stands still is on the picture already, such as a building site without a crew.
+        if (seen && _shown && !_riding && pieces.SequenceEqual(_drawn)) return;
         (_beat, _shown, _drawn) = (0, seen, pieces);
         _placed.Clear();
         _placed.AddRange(pieces);
@@ -207,6 +209,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
         PutLamps();
         if (_threeD || _riding) Redraw();   // in 2D they're over the picture of the city, which stays as it is
     }
+    IReadOnlyList<Piece> _drawn = [];
     const int Room = 32;   // at first, in the MultiMesh for what moves
 
     // Not for every building that changes: counting goes on for minutes.
@@ -459,6 +462,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
         PutUpLabel();
         PutUpSight();
         PutUpUnderground();
+        PutUpSites();
         _port.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
         Draws++;
         QueueRedraw();

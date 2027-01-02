@@ -9,6 +9,9 @@ sealed class Search(CityMap map)
 {
     readonly List<Found> _all = [.. from s in map.Settlements from d in s.Districts from b in d.Buildings select new Found(b, Names.Friendly(b.Class), s, d)];
 
+    // A class that came while the app was running.
+    public void Add(Building b, Settlement place, District district) => _all.Add(new Found(b, Names.Friendly(b.Class), place, district));
+
     // Every word has to be in one of the class's names. The nearest name comes first, then Windows' own classes before the ones
     // they're made from, and the same class in the biggest namespace before the others.
     public IReadOnlyList<Found> For(string text)

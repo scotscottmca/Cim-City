@@ -21,6 +21,8 @@ sealed record Reader(
     public Func<string, CancellationToken, IReadOnlyList<Provider>> Providers { get; init; } = (_, _) => [];
     public Func<string, CancellationToken, IReadOnlyList<Fact>> Facts { get; init; } = (_, _) => [];
     public Func<CancellationToken, IReadOnlyList<Host>> Hosts { get; init; } = _ => [];
+    // Calls back each time a class of a namespace is made, changed or deleted, until it's disposed.
+    public Func<string, Action, IDisposable> Watch { get; init; } = (_, _) => throw new NotSupportedException();
 }
 
 // One namespace. Either read can fail alone: Problem is the class list's, InsideProblem that of the namespaces inside it.

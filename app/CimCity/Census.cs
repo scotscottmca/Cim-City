@@ -61,6 +61,15 @@ sealed class Census(Reader reader, IReadOnlyList<(string ns, Building building)>
         await Task.Delay(Rest(time.Elapsed, Environment.ProcessorCount), stop);
     }
 
+    // A class that came while the app was running: it's the next to be counted. From any thread.
+    public void Add(string ns, Building building) => _new.Enqueue((ns, building));
+    readonly System.Collections.Concurrent.ConcurrentQueue<(string ns, Building building)> _new = [];
+
+    async Task Newcomers(Action<Building, Tally> found, CancellationToken stop)
+    {
+        while (_new.TryDequeue(out var c)) if (Skips(c.building.Class)) found(c.building, default); else await First(c.ns, c.building, found, stop);
+    }
+
     // Calls found for every class, on the thread it's started from.
     public async Task Run(Action<Building, Tally> found, CancellationToken stop)
     {
@@ -70,12 +79,18 @@ sealed class Census(Reader reader, IReadOnlyList<(string ns, Building building)>
         {
             while (Paused) await Task.Delay(500, stop);
             if (n % Between == 0 || left.Count == 0) { await Errand(stop); if (left.Count == 0) continue; }
+            await Newcomers(found, stop);
             if (Due() is var due and >= 0) { await Recount(due, found, stop); continue; }
             var (ns, building) = Take(left);
             if (_gone.ContainsKey(building)) continue;
-            var tally = await Count(ns, building, found, stop);
-            if (tally.Count != null || tally.Problem is { Mark: not Mark.Fence }) _again.Add((ns, building, Stopwatch.GetTimestamp(), tally.Count != null));
+            await First(ns, building, found, stop);
         }
+    }
+
+    async Task First(string ns, Building building, Action<Building, Tally> found, CancellationToken stop)
+    {
+        var tally = await Count(ns, building, found, stop);
+        if (tally.Count != null || tally.Problem is { Mark: not Mark.Fence }) _again.Add((ns, building, Stopwatch.GetTimestamp(), tally.Count != null));
     }
 
     // After that, goes on counting until it's stopped. Every other time it's the turn of a class that the user is looking at.
@@ -84,6 +99,7 @@ sealed class Census(Reader reader, IReadOnlyList<(string ns, Building building)>
         for (var near = true; ; near = !near)
         {
             while (Paused) await Task.Delay(500, stop);
+            await Newcomers(found, stop);
             var n = Due() is var due and >= 0 ? due : near && Oldest(true) is var seen and >= 0 ? seen : Oldest(false);
             if (n < 0) { await Task.Delay(100, stop); continue; }
             await Recount(n, found, stop);
