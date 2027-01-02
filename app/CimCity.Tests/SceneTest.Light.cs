@@ -47,10 +47,11 @@ public partial class SceneTest
         var night = Lightness(Shot(city, $"night-{choice}"));
         AssertThat(night).IsBetween(day * .2f, day * .75f);
 
-        // Nothing is drawn any more once it's dark.
-        var drawn = city.Draws;
+        // Nothing is drawn any more once it's dark, apart from what moves: the traffic lights change, and in 3D they're part of the picture (#88).
+        var (drawn, moved) = (city.Draws, city.Moves);
         await _runner!.AwaitMillis(2500);
-        AssertThat(city.Draws).IsEqual(drawn);
+        AssertThat(city.Draws - drawn).IsEqual(choice == "ThreeD" ? city.Moves - moved : 0);
+        AssertThat(city.Moves - moved).IsLess(15);   // a light changes now and then, not in every frame
 
         // The clock jumps, such as after a night's sleep.
         Main.Clock = () => Hour(11).AddDays(3);
