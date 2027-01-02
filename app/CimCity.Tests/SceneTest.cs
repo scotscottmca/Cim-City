@@ -38,6 +38,7 @@ public partial class SceneTest
         Census.Limit = TimeSpan.FromSeconds(5);
         Main.Hurry = 1;
         Main.Processes = () => [];
+        (Main.Looks, Main.Pace) = (new Looks(), 1);   // nothing is wrong
         Main.Away = _ => false;   // a runner's test window may never have the focus
         Main.Restart = (_, args) => { _restarts.Add(string.Join(" ", args)); return true; };
     }
@@ -49,6 +50,7 @@ public partial class SceneTest
         Main.MachineId = Main.ReadMachineId;
         Main.Away = Main.InBackground;
         Main.Processes = Pulse.Windows;
+        Main.Looks = Looks.Windows;
         Engine.MaxFps = 30;
         Directory.Delete(_dir, true);
     }

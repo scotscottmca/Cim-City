@@ -12,7 +12,7 @@ using Godot;
 using Microsoft.Win32;
 using Env = System.Environment;
 
-public partial class Main : Control   // and Main.Tour.cs
+public partial class Main : Control   // and Main.Tour.cs and Main.Emergency.cs
 {
     static readonly TimeSpan NamespaceLimit = TimeSpan.FromSeconds(60), ClassLimit = TimeSpan.FromSeconds(30);
     internal static TimeSpan CrowdLimit = TimeSpan.FromSeconds(45);   // to read all of a big class: the tests change it
@@ -85,7 +85,7 @@ public partial class Main : Control   // and Main.Tour.cs
         _region.ItemActivated += Open;
         _region.ItemSelected += GoTo;
         _city = GetNode<CityView>("%City");
-        _city.Pointed += (b, closed) => { if (Tour == null) PutUpSign(b, closed); };
+        _city.Pointed += (b, closed) => { if (Tour == null && !PutUpOwnSign(b)) PutUpSign(b, closed); };
         _city.Moved += () => { _awaited = null; EndTour(); Follow(); };
         _city.Clicked += b => GoIn(b);
         _inside = GetNode<Inside>("%Inside");
@@ -94,7 +94,7 @@ public partial class Main : Control   // and Main.Tour.cs
         _inside.Refreshed += Refresh;
         _finder = GetNode<Finder>("%Finder");
         _finder.Chosen += Go;
-        _finder.Asked += () => { _awaited = null; EndTour(); };
+        _finder.Asked += () => { _awaited = null; EndTour(); _alarms?.Close(); };
         Inside.Edged(GetNode<Button>("%EndTour")).Pressed += EndTour;
         GetNode<Control>("%Trip").AddThemeStyleboxOverride("panel", Inside.Box("#191919e8", 10));
         _heading.Text = "Reading this device's namespaces...";
@@ -169,6 +169,7 @@ public partial class Main : Control   // and Main.Tour.cs
         _crews = new Crews(City!);
         Follow();
         _ = Task.Run(() => _pulse.Run(_snapshots.Enqueue, _stop.Token));
+        LookForTrouble();
         try
         {
             // On a thread of its own: on this one, every class would wait for the next frames.
@@ -186,12 +187,14 @@ public partial class Main : Control   // and Main.Tour.cs
     {
         if (_census != null) _census.Middle = (_city.Middle.X, _city.Middle.Y);
         if (_crews != null) _crews.Middle = (_city.Middle.X, _city.Middle.Y);
+        if (_emergency != null) _emergency.Middle = _garbage.Middle = (_city.Middle.X, _city.Middle.Y);
     }
 
     void TakeCounts()
     {
         while (_counted.TryDequeue(out var c))
         {
+            if (City!.Removed.Contains(c.building)) continue;
             _tallies[c.building] = c.tally;
             if (c.building == _visited) Compare(c.tally);
             _city.Close(c.building, c.tally.Problem?.Mark);
@@ -229,6 +232,7 @@ public partial class Main : Control   // and Main.Tour.cs
     {
         if (away == _census!.Paused) return away;
         (_census.Paused, _pulse.Paused, _city.Paused, Engine.MaxFps) = (away, away, away, away ? 4 : _pace);
+        _patrol?.Paused = away;
         _log.Write(away ? "paused: minimised or in the background" : "goes on");
         return away;
     }
@@ -239,7 +243,7 @@ public partial class Main : Control   // and Main.Tour.cs
     {
         var sign = GetNode<Control>("%Sign");
         sign.Visible = b != null || closed != null;
-        if (b != null) sign.GetNode<Label>("Text").Text = $"{Named(b.Class)}\n{_homes[b].place.Town.Path}, {_homes[b].district.Name}\n{Residents(b)}{(!CanGoIn(b) ? "" : !Opens(b) ? "\nClick to see its properties" : "\nClick to go inside")}";
+        if (b != null) sign.GetNode<Label>("Text").Text = $"{Named(b.Class)}\n{_homes[b].place.Town.Path}, {_homes[b].district.Name}\n{Residents(b)}{(!CanGoIn(b) ? "" : !Opens(b) ? "\nClick to see its properties" : "\nClick to go inside")}{Wrong(b)}";
         else if (closed?.Town.Problem is { } p) sign.GetNode<Label>("Text").Text = $"{closed.Town.Path}\n{Whole(p)}";
     }
 
@@ -445,7 +449,7 @@ public partial class Main : Control   // and Main.Tour.cs
         var (links, unlinked) = await Region.Get(t => _reader.Links(ns, b.Class, t), ClassLimit, _stop.Token);
         if (_stop.IsCancellationRequested || visit != _visits) return;
         if (unlinked != null) { _log.Write($"{ns}:{b.Class}, its links: {Text(unlinked)} ({unlinked.Reason})"); return; }
-        var near = _homes[b].place.Districts.SelectMany(d => d.Buildings).ToDictionary(h => h.Class, StringComparer.OrdinalIgnoreCase);
+        var near = _homes[b].place.Districts.SelectMany(d => d.Buildings).Where(h => !City!.Removed.Contains(h)).ToDictionary(h => h.Class, StringComparer.OrdinalIgnoreCase);
         _inside.Link([.. links!.Where(near.ContainsKey).Select(l => (Named(near[l].Class), near[l]))]);
     }
 
@@ -617,10 +621,11 @@ public partial class Main : Control   // and Main.Tour.cs
     static string Named(string name) => $"{Names.Friendly(name)}\n{name}";
 
     // The sign and the full reason, in lines short enough for the sign over the city.
-    static string Whole(Unreadable u)
+    static string Whole(Unreadable u) => Whole(Text(u), u.Reason);
+    static string Whole(string sign, string reason)
     {
-        var (text, line) = ($"{Text(u)}\n", 0);
-        foreach (var word in u.Reason.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        var (text, line) = ($"{sign}\n", 0);
+        foreach (var word in reason.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
         {
             if (line > 0 && line + word.Length > 60) (text, line) = (text + "\n", 0);
             text += (line > 0 ? " " : "") + word;

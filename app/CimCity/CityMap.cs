@@ -24,6 +24,10 @@ sealed class CityMap
     public required IReadOnlyList<Settlement> Settlements { get; init; }
     public required IReadOnlySet<Cell> Roads { get; init; }
 
+    // The classes that were deleted since the map was laid out (statement 63). Their buildings are still in their district, and this is the one place that says they're
+    // gone: each of these plots is a park now, or will be once the garbage truck has been.
+    public HashSet<Building> Removed { get; } = [];
+
     // The taxi ranks and the districts' boards.
     public Sights Sights => _sights ??= new Sights(this);
     Sights? _sights;
