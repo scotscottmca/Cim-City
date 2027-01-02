@@ -36,6 +36,7 @@ When a note turns out wrong, or a new trap costs time, change this file in the s
 
 ## C#
 
+- **Every redraw draws the whole window, and without a graphics card that's the processor's work.** A picture of the city takes about 80 ms of processor time on a CI runner. Something that moves by itself goes through `CityView.Move`, which spaces its pictures out (`Pace.cs`). An animated shader, particles or a blinking light keep low processor mode awake, and redraw at the full rate.
 - **Touch the scene tree only from Godot's thread.** The compiler doesn't catch it. A background thread can build nodes that aren't in the tree yet, then hand them over with `CallDeferred`. (Docs: [thread-safe APIs](https://docs.godotengine.org/en/stable/tutorials/performance/thread_safe_apis.html))
 - **After every `await`, check that the window or node still exists.** `Main.cs` does it with `_stop.IsCancellationRequested`.
 - **Disconnect two kinds of signal handler yourself,** in `_ExitTree`, when the sender outlives the receiver: a lambda that captures a variable, and any handler added with `+=` to a signal we declared. Keep the lambda in a field so that `-=` can find it. Godot disconnects the rest. (Docs: [C# signals](https://docs.godotengine.org/en/stable/tutorials/scripting/c_sharp/c_sharp_signals.html))
