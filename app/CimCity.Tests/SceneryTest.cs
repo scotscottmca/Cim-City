@@ -87,6 +87,28 @@ public class SceneryTest
         foreach (var m in Art.Models) AssertThat(Art.File((m.SameAs ?? m.Name) + ".glb").Length).IsGreater(0);
     }
 
+    // What moves, runs and is built in the city. Both sets have all of it, and each piece fits a tile, because in 2D it's one picture of that size.
+    [TestCase]
+    public void TheCitysOwnThingsAreInTheSetAndFitATile()
+    {
+        foreach (var name in ("car-a car-b car-c car-d car-e car-f bus police ambulance fire-engine garbage tram train-engine train-coach metro-train traffic-light tram-rail-straight tram-rail-bend tram-stop "
+            + "metro-entrance rail-straight rail-bend rail-crossing rail-station hospital police-station fire-station garbage-depot yard water-tower water scaffold crane boards").Split(' '))
+        {
+            var m = Art.Models[Art.Of(name)];
+            AssertThat(Math.Max(m.Size[0], m.Size[2]) * m.Scale).IsLess(1.001);
+            AssertThat(m.Band == null && !m.Room).IsTrue();
+        }
+        Model Of(string name) => Art.Models[Art.Of(name)];
+        // Rails cross their tile from edge to edge.
+        foreach (var name in new[] { "tram-rail-straight", "rail-straight", "rail-crossing" }) AssertThat(Math.Abs(Of(name).Size[2] * Of(name).Scale - 1)).IsLess(.001);
+        // The water fits its tower: the same scale, off the ground, narrower, and no higher than the tank.
+        Model tower = Of("water-tower"), water = Of("water");
+        AssertThat(Math.Abs(water.Scale - tower.Scale)).IsLess(.001);
+        AssertThat(water.Low * water.Scale).IsGreater(.3);
+        AssertThat(water.Size[0]).IsLess(tower.Size[0]);
+        AssertThat((water.Low + water.Size[1]) * water.Scale).IsLess(tower.Height * 1.05);
+    }
+
     // Blocks of flats are compared with each other in FlatsTest, and shops in ShopTest. A block with one entrance is narrower than a house, but taller,
     // and a shop is lower than either: there it's the width of the building that says how much is inside.
     [TestCase]
