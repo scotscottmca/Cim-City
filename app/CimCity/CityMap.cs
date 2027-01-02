@@ -28,6 +28,9 @@ sealed class CityMap
     public Sights Sights => _sights ??= new Sights(this);
     Sights? _sights;
 
+    // The railway between the settlements (#87).
+    public Rails Rails { get; private init; } = Rails.None;
+
     // The way a straight piece of road runs, north to south (0) or west to east (1), or null for a bend, a crossing or an end.
     public int? Runs(Cell c) => Runs(Roads, c);
     static int? Runs(IReadOnlySet<Cell> roads, Cell c) => Enumerable.Range(0, 4).Where(w => roads.Contains(c + Cell.Ways[w])).Sum(w => 1 << w) switch { 0b0101 => 0, 0b1010 => 1, _ => null };
@@ -48,6 +51,7 @@ sealed class CityMap
                 foreach (var b in d.Buildings) text.Append(b.Class).Append(b.At).Append(b.Front).Append('\n');
             }
         foreach (var r in Roads.Order()) text.Append(r);
+        foreach (var (c, joins) in Rails.Track.OrderBy(t => t.Key)) text.Append(c).Append(joins);
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())))[..12];
     }
 
@@ -68,11 +72,18 @@ sealed class CityMap
         var at = Place(plans, device);
         var roads = new HashSet<Cell>();
         for (var n = 0; n < plans.Length; n++) foreach (var c in plans[n].Roads) roads.Add(c + at[n]);
-        Join(plans, at, roads, stop);
+        // Nothing but a road out crosses a settlement's own ground.
+        var ground = new HashSet<Cell>();
+        for (var n = 0; n < plans.Length; n++)
+            for (var x = plans[n].West + 1; x < plans[n].East; x++)
+                for (var y = plans[n].North + 1; y < plans[n].South; y++) ground.Add(at[n] + new Cell(x, y));
+        var stations = Rails.Sites([.. towns.Select(t => t.Path)], at, [.. plans.Select((p, n) => p.Gates.Select(g => g + at[n]).ToList())], device);
+        Join(plans, at, roads, ground, stations, stop);
 
         return new CityMap
         {
             Roads = roads,
+            Rails = Rails.Lay(towns, stations, roads, ground, stop),
             Settlements = plans.Select((p, n) => new Settlement(p.Town, KindOf(p.Town.Classes.Count), at[n], p.Districts.Select(d => new District(d.Name,
                 d.Buildings.Select(b => b with { At = b.At + at[n], Front = b.Front + at[n] }).ToList(), d.Parks.Select(c => c + at[n]).ToList())).ToList(), Entries(p, at[n], roads))).ToList()
         };
@@ -208,7 +219,7 @@ sealed class CityMap
     }
 
     // Joins every settlement: the shortest set of roads that reaches them all, and one more for every eight so there are ways round.
-    static void Join(Plan[] plans, Cell[] at, HashSet<Cell> roads, CancellationToken stop)
+    static void Join(Plan[] plans, Cell[] at, HashSet<Cell> roads, HashSet<Cell> ground, Station[] stations, CancellationToken stop)
     {
         int Gap(int a, int b)
         {
@@ -229,16 +240,13 @@ sealed class CityMap
         links.AddRange(Enumerable.Range(0, plans.Length).SelectMany(a => Enumerable.Range(a + 1, plans.Length - a - 1).Select(b => (a, b)))
             .Where(l => !links.Contains(l) && !links.Contains((l.b, l.a))).OrderBy(l => Gap(l.a, l.b)).ThenBy(l => l).Take(plans.Length / 8).ToList());
 
-        // Nothing but a road out crosses a settlement's own ground.
-        var ground = new HashSet<Cell>();
-        for (var n = 0; n < plans.Length; n++)
-            for (var x = plans[n].West + 1; x < plans[n].East; x++)
-                for (var y = plans[n].North + 1; y < plans[n].South; y++) ground.Add(at[n] + new Cell(x, y));
-        var open = new HashSet<Cell>();
+        var (kept, across) = Rails.Kept(stations);
+        kept.UnionWith(ground);
+        var open = stations.Select(s => s.Front).ToHashSet();   // a station always has its road
         foreach (var (a, b) in links)
         {
             stop.ThrowIfCancellationRequested();
-            var way = Way(plans[a], at[a], plans[b], at[b], roads, ground, 16) ?? Way(plans[a], at[a], plans[b], at[b], roads, ground, 400)
+            var way = Way(plans[a], at[a], plans[b], at[b], roads, kept, across, 16) ?? Way(plans[a], at[a], plans[b], at[b], roads, kept, across, 400)
                 ?? throw new InvalidOperationException($"no way from {plans[a].Town.Path} to {plans[b].Town.Path}");
             foreach (var c in way) roads.Add(c);
             open.Add(way[0]);
@@ -260,8 +268,8 @@ sealed class CityMap
         }
     }
 
-    // The cheapest way between two settlements' gates: straight rather than winding, and along a road that's there already.
-    static List<Cell>? Way(Plan a, Cell atA, Plan b, Cell atB, HashSet<Cell> roads, HashSet<Cell> ground, int margin)
+    // The cheapest way between two settlements' gates: straight rather than winding, and along a road that's there already. across has the places where it may only go straight on, and which way.
+    static List<Cell>? Way(Plan a, Cell atA, Plan b, Cell atB, HashSet<Cell> roads, HashSet<Cell> closed, Dictionary<Cell, int> across, int margin)
     {
         int west = Math.Min(a.West + atA.X, b.West + atB.X) - margin, east = Math.Max(a.East + atA.X, b.East + atB.X) + margin;
         int north = Math.Min(a.North + atA.Y, b.North + atB.Y) - margin, south = Math.Max(a.South + atA.Y, b.South + atB.Y) + margin;
@@ -284,7 +292,8 @@ sealed class CityMap
             {
                 if ((w + 2) % 4 == s.way) continue;
                 Cell d = Cell.Ways[w], c = s.c + d, side = d.Turned();
-                if (c.X < west || c.X > east || c.Y < north || c.Y > south || ground.Contains(c)) continue;
+                if (c.X < west || c.X > east || c.Y < north || c.Y > south || closed.Contains(c)) continue;
+                if (across.ContainsKey(s.c) && w != s.way || across.TryGetValue(c, out var over) && w % 2 != over) continue;   // straight over the railway
                 var there = roads.Contains(c);
                 // Never two roads side by side: a road is one tile wide.
                 if (!there || !roads.Contains(s.c))
