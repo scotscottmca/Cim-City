@@ -84,7 +84,9 @@ public partial class SceneTest
         city.Look(Tile(line.Place.Centre), 45);
         await _runner.AwaitMillis(300);
         Shot(city, $"trams-far-{choice}");
-        var on = trams.Track.Keys.First(c => trams.LinesAt(c).Count == 1 && !main.Metro!.Lines.Any(l => l.Street == c));
+        var built = main.City!.Settlements.SelectMany(s => s.Districts).SelectMany(d => d.Buildings).Select(b => b.At).ToHashSet();
+        // Not behind a building: in 3D a tall one is in front of the street.
+        var on = trams.Track.Keys.First(c => trams.LinesAt(c).Count == 1 && !main.Metro!.Lines.Any(l => l.Street == c) && Enumerable.Range(1, 3).All(n => !built.Contains(new Cell(c.X, c.Y + n))));
         city.Look(Tile(on), 20);
         AssertThat(await SignAt(city, Tile(on))).StartsWith($"Tram line {trams.LinesAt(on)[0].Ancestor}: 30 classes inherit from it");
         // A class's own sign has it too.
@@ -149,11 +151,11 @@ public partial class SceneTest
     {
         var (main, city) = await OpenTransit(choice);
         var line = main.Metro!.Lines.Single(l => l.Provider.Name == "CIMWin32");
-        var (x, y) = line.Point(0);
-        Vector2 door = new((float)x, (float)y);
-        city.Look(door, 12);
+        var (x, y) = line.Point(1);   // a stop under a building. At the first one the entrance stands, which does get dark
+        Vector2 stop = new((float)x, (float)y);
+        city.Look(stop, 12);
         main.ShowMetro(line);
-        async Task<Color> Seen(string name) { await _runner!.AwaitMillis(500); return Shot(city, name).GetPixelv((Vector2I)(city.On(door) * city.Texture.GetSize() / city.Size)); }
+        async Task<Color> Seen(string name) { await _runner!.AwaitMillis(500); return Shot(city, name).GetPixelv((Vector2I)(city.On(stop) * city.Texture.GetSize() / city.Size)); }
         var day = await Seen($"metro-day-{choice}");
         Main.Clock = () => new DateTime(2027, 1, 1, 23, 0, 0);
         for (var i = 0; i < 100 && (city.Day > 0 || city.Fading); i++) await _runner!.AwaitMillis(100);
