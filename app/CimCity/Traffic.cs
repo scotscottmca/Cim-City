@@ -429,7 +429,8 @@ sealed class Traffic(CityMap map, ulong seed = 3)
         if (side == 0) return (x, y);
         side *= side * (3 - 2 * side);   // in a curve, and straight again at the kerb
         var right = way.Heading(Math.Min((int)Math.Round(Math.Max(s, 0)), way.Cells.Count - 1)).Turned();
-        return (x + right.X * Kerb * (float)side, y + right.Y * Kerb * (float)side);
+        var far = (float)side * MathF.Max(Kerb, (float)(Art.Models[c.Model].Size[0] * Art.Models[c.Model].Scale));   // at least its own width, or another like it can't pass
+        return (x + right.X * far, y + right.Y * far);
     }
 
     public IEnumerable<Piece> Pieces => _cars.Select(c =>
