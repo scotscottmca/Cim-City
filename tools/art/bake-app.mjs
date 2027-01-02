@@ -9,6 +9,10 @@
 //   app/CimCity/art/shadows.png      their shadows, on their own because they fall under the buildings next door
 //   app/CimCity/art/models.json      each model's measurements, colours and place in those two sheets
 //   docs/kenney-models.md and docs/kenney-models/<name>.webp      the record of each model (#103)
+//
+// A model with "parts" is put together from files of its one kit, in the units of its "tile", which is how many of them a tile is wide, if its width isn't given. Of each part: its "file", unless it's the
+// model's own; its "size", a factor or three; quarter "turn"s clockwise; where the middle of its foot is, "at"; "round", which takes what runs from north to south round to the west;
+// "between" two heights, which leaves out the rest; "staves", only the sides that face the four quarters, seen from inside too; "colour", one spot of the kit's texture for all of it.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -26,12 +30,13 @@ if (!PACK || !existsSync(PACK)) throw new Error('Set KENNEY_PACK to the path of 
 { const h = createHash('sha256'); for await (const part of createReadStream(PACK)) h.update(part); const got = h.digest('hex'); if (got !== SHA) throw new Error(`${PACK}: SHA-256 ${got}, expected ${SHA} (3.9.0)`); }
 
 const models = JSON.parse(readFileSync(join(ART, 'models.json'), 'utf8'));
-const kits = [...new Set(models.map(m => m.kit))], short = k => k.replace(/^City Kit - | Kit$/g, '').toLowerCase();
+const kits = [...new Set(models.map(m => m.kit))], short = k => k.replace(/^City Kit - | Kit$/g, '').toLowerCase().replaceAll(' ', '-');
 const tmp = mkdtempSync(join(tmpdir(), 'cimcity-kits-'));
 process.on('exit', () => rmSync(tmp, { recursive: true, force: true }));
-const at = m => `3D assets/${m.kit}/Models/${m.kit === 'Nature Kit' ? 'GLTF' : 'GLB'} format/${m.file}.glb`;
+const at = (m, file = m.file) => `3D assets/${m.kit}/Models/${m.kit === 'Nature Kit' ? 'GLTF' : 'GLB'} format/${file}.glb`;
+const files = m => m.parts ? [...new Set(m.parts.map(p => p.file ?? m.file))] : [m.file];
 const textured = kits.filter(k => k !== 'Nature Kit');   // the Nature Kit's models carry plain colours
-execFileSync(TAR, ['-xf', PACK, '-C', tmp, ...new Set(models.map(at)), ...kits.map(k => `3D assets/${k}/License.txt`), ...textured.map(k => `3D assets/${k}/Models/GLB format/Textures/colormap.png`)]);
+execFileSync(TAR, ['-xf', PACK, '-C', tmp, ...new Set(models.flatMap(m => files(m).map(f => at(m, f)))), ...kits.map(k => `3D assets/${k}/License.txt`), ...textured.map(k => `3D assets/${k}/Models/GLB format/Textures/colormap.png`)]);
 
 const version = {};
 for (const k of kits) {
@@ -73,8 +78,58 @@ function bare(b, m) {
   const head = Buffer.alloc(20); head.write('glTF', 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(20 + text.length + bin.length, 8); head.writeUInt32LE(text.length, 12); head.write('JSON', 16);
   return Buffer.concat([head, text, bin]);
 }
+
+// One mesh of several files, or of a file that has to be turned, stretched or cut.
+function built(m) {
+  const KIND = { 5121: ['readUInt8', 1], 5123: ['readUInt16LE', 2], 5125: ['readUInt32LE', 4], 5126: ['readFloatLE', 4] }, WIDE = { SCALAR: 1, VEC2: 2, VEC3: 3 }, all = [];   // three corners a triangle: [place, normal, uv]
+  for (const p of m.parts) {
+    const b = readFileSync(join(tmp, at(m, p.file))), len = b.readUInt32LE(12), j = JSON.parse(b.subarray(20, 20 + len)), bin = b.subarray(28 + len), own = [];
+    const read = n => { const a = j.accessors[n], v = j.bufferViews[a.bufferView], [get, size] = KIND[a.componentType], w = WIDE[a.type], from = (v.byteOffset ?? 0) + (a.byteOffset ?? 0), step = v.byteStride ?? w * size; return Array.from({ length: a.count }, (_, i) => Array.from({ length: w }, (_, k) => bin[get](from + i * step + k * size))); };
+    const walk = (n, by, to) => {
+      const q = j.nodes[n]; if (q.matrix || (q.rotation ?? [0, 0, 0, 1]).some((v, i) => v !== (i === 3 ? 1 : 0))) throw new Error(`${m.name}: a part is turned in its file`);
+      to = to.map((v, k) => v + by[k] * (q.translation?.[k] ?? 0)); by = by.map((v, k) => v * (q.scale?.[k] ?? 1));
+      if (q.mesh !== undefined) for (const s of j.meshes[q.mesh].primitives) { const [pos, nor, uv] = ['POSITION', 'NORMAL', 'TEXCOORD_0'].map(k => read(s.attributes[k])); for (const [i] of read(s.indices)) own.push([pos[i].map((v, k) => v * by[k] + to[k]), nor[i], uv[i]]); }
+      for (const c of q.children ?? []) walk(c, by, to);
+    };
+    for (const n of j.scenes[j.scene ?? 0].nodes) walk(n, [1, 1, 1], [0, 0, 0]);
+    const end = k => [Math.min, Math.max].map(f => own.reduce((a, c) => f(a, c[0][k]), own[0][0][k])), mid = [0, 1, 2].map(k => k === 1 ? end(k)[0] : (end(k)[0] + end(k)[1]) / 2), size = [p.size ?? 1].flat();
+    let made = [];
+    for (let t = 0; t < own.length; t += 3) {
+      const tri = own.slice(t, t + 3), y = tri.reduce((a, c) => a + c[0][1] - mid[1], 0) / 3, [n] = [tri[0][1]];
+      if (p.between && (y < p.between[0] || y > p.between[1]) || p.staves && Math.max(Math.abs(n[0]), Math.abs(n[2])) < .93) continue;
+      made.push(...tri); if (p.staves) made.push(...[...tri].reverse().map(([v, d, u]) => [v, d.map(c => -c), u]));
+    }
+    made = made.map(([v, d, u]) => {
+      const s = k => size[k] ?? size[0]; v = v.map((c, k) => (c - mid[k]) * s(k)); d = d.map((c, k) => c / s(k));
+      for (let q = 0; q < (p.turn ?? 0); q++) { v = [-v[2], v[1], v[0]]; d = [-d[2], d[1], d[0]]; }
+      return [v.map((c, k) => c + (p.at?.[k] ?? 0)), d, p.colour ?? u];
+    });
+    all.push(...p.round ? bent(made, m.tile) : made);
+  }
+  const o = [0, 1, 2].map(k => Buffer.from(new Float32Array(all.flatMap(c => { const l = k === 1 ? Math.hypot(...c[1]) || 1 : 1; return c[k].map(v => v / l); })).buffer)), ends = f => [0, 1, 2].map(k => Math.fround(all.reduce((a, c) => f(a, c[0][k]), all[0][0][k]))), low = ends(Math.min), high = ends(Math.max);
+  if (m.tile) m.width = +(Math.max(high[0] - low[0], high[2] - low[2]) / m.tile).toFixed(4);
+  let from = 0; const views = o.map(b => { const v = { buffer: 0, byteOffset: from, byteLength: b.length, target: 34962 }; from += b.length; return v; }), bin = Buffer.concat(o);
+  const j = { asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ name: m.name, mesh: 0 }], meshes: [{ name: m.name, primitives: [{ attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2 }, material: 0 }] }], materials: [{ name: 'colormap', pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 1 } }],
+    accessors: ['VEC3', 'VEC3', 'VEC2'].map((type, n) => ({ bufferView: n, componentType: 5126, count: all.length, type, ...(!n && { min: low, max: high }) })), bufferViews: views, buffers: [{ byteLength: bin.length }] };
+  let text = Buffer.from(JSON.stringify(j)); text = Buffer.concat([text, Buffer.alloc((4 - text.length % 4) % 4, 32)]);
+  const head = Buffer.alloc(20), more = Buffer.alloc(8); head.write('glTF', 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(28 + text.length + bin.length, 8); head.writeUInt32LE(text.length, 12); head.write('JSON', 16); more.writeUInt32LE(bin.length, 0); more.write('BIN\0', 4);
+  return Buffer.concat([head, text, more, bin]);
+}
+// What crosses a tile from north to south, taken round its north-west corner to the west instead. It's cut into short lengths first.
+function bent(all, tile) {
+  const half = tile / 2, N = 15, o = [], mix = (a, b, t) => a.map((q, n) => q.map((c, k) => c + (b[n][k] - c) * t));
+  const clip = (shape, z, side) => shape.flatMap((a, k) => { const b = shape[(k + 1) % shape.length], p = (a[0][2] - z) * side, q = (b[0][2] - z) * side; return [...(p >= 0 ? [a] : []), ...(p >= 0 !== q >= 0 ? [mix(a, b, p / (p - q))] : [])]; });
+  for (let t = 0; t < all.length; t += 3) for (let n = 0; n < N; n++) {
+    const shape = clip(clip(all.slice(t, t + 3), (n / N - .5) * tile, 1), ((n + 1) / N - .5) * tile, -1);
+    for (let k = 2; k < shape.length; k++) for (const [p, d, u] of [shape[0], shape[k - 1], shape[k]]) {
+      const a = (p[2] / tile + .5) * Math.PI / 2, [c, s] = [Math.cos(a), Math.sin(a)], r = half + p[0];
+      o.push([[r * c - half, p[1], r * s - half], [d[0] * c - d[2] * s, d[1], d[0] * s + d[2] * c], u]);
+    }
+  }
+  return o;
+}
 for (const m of models) {
-  const b = readFileSync(join(tmp, at(m))), out = bare(b, m);
+  const b = Buffer.concat(files(m).map(f => readFileSync(join(tmp, at(m, f))))), out = m.parts ? built(m) : bare(b, m);
   Object.assign(m, { kitVersion: version[m.kit], texture: m.kit === 'Nature Kit' ? null : short(m.kit) + '.png', fileSha256: sha256(b), glbSha256: sha256(out) });
   writeFileSync(join(ART, m.name + '.glb'), out);
 }
@@ -113,8 +168,8 @@ Don't edit this page: \`tools/art/bake-app.mjs\` writes it from \`app/CimCity/ar
 
 - **Scale:** one unit is one tile of the map, which is a road tile or one building's plot. "As drawn" is the size after the app has scaled the model evenly to its width on the plot.
 - **Origin:** on the ground, in the middle of the plot. Up is Y, and south on the map is Z.
-- **Front:** buildings face north (-Z) in the file. The app turns them to face their street.
-- **Parts:** each is one still mesh, with no moving parts, no animation and no bones, so a whole district of one model can be drawn at once.
+- **Front:** a class's building faces north (-Z) in the file, and everything else that has a front, such as a vehicle, a station or the hospital, faces south (Z). The app turns them to face their street.
+- **Parts:** each is one still mesh, some of them put together from several of a kit's files, with no moving parts, no animation and no bones, so a whole district of one model can be drawn at once.
 - **Size bands:** a class's number of instances chooses the band, and its name chooses between the two models. Each band is taller and wider than the one before.
 - **2D:** the same models drawn from straight above, so the roof has to say what the building is.
 - **Colours:** the share of the model's surface. City kit models take them from one texture for the whole kit, and Nature Kit models from their materials.
@@ -127,7 +182,7 @@ ${models.map(m => `## ${m.name}
 
 | | |
 |---|---|
-| Kit and file | ${m.kit} ${m.kitVersion}, \`${m.file}.glb\` |
+| Kit and file | ${m.kit} ${m.kitVersion}, ${files(m).map(f => `\`${f}.glb\``).join(', ')} |
 | Used for | ${m.use} |
 | Look | ${m.look} |
 | Fit | ${m.fit} |
