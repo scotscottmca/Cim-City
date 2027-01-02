@@ -1,10 +1,10 @@
 # CIM City, the rewrite
 
-The rewrite on Godot 4 with C# (`docs/intent/INTENT.md`, `docs/intent/engine-choice.md`). Read `docs/godot-notes.md` before changing the code. Today's app is in `desktop/`. For now it's one window with the device as a city, a building for every class (#83, #84), beside a list of every WMI namespace and its classes (#80, #82). It chooses 3D or 2D (#81). The user can go inside every building whose class has instances: a house for one to four, a block of flats for 5 to 99, and a shop, a supermarket or a warehouse for 100 or more (#85). The computer itself has a tower in the centre of its city, which has a panel but no inside. The user can search for a class and go there at once or in a taxi (#86). There's no traffic yet, only that taxi and the crews that change a building's size.
+The rewrite on Godot 4 with C# (`docs/intent/INTENT.md`, `docs/intent/engine-choice.md`). Read `docs/godot-notes.md` before changing the code. Today's app is in `desktop/`. For now it's one window with the device as a city, a building for every class (#83, #84), beside a list of every WMI namespace and its classes (#80, #82). It chooses 3D or 2D (#81). The user can go inside every building whose class has instances: a house for one to four, a block of flats for 5 to 99, and a shop, a supermarket or a warehouse for 100 or more (#85). The computer itself has a tower in the centre of its city, which has a panel but no inside. The user can search for a class and go there at once or in a taxi (#86). What the device does is traffic on its roads (#88).
 
 | Path | What it is |
 |---|---|
-| `CimCity/` | The Godot project. `Main.cs` is the window, `Wmi.cs` reads WMI, `Region.cs` walks every namespace, `Unreadable.cs` says why something can't be read, `Drawing.cs` chooses 3D or 2D, `Settings.cs` keeps the user's choices, `Search.cs` finds classes by name, `Finder.cs` is the box and its results, `Tour.cs` works out the taxi tour, `Main.Tour.cs` and `CityView.Tour.cs` show it, `Sights.cs` says where the taxi ranks, the districts' boards and the city's own services are, `CityMap.cs` lays the city out with `Streets.cs`, `Subjects.cs` and `Dice.cs`, `CityView.cs` draws it, `Scenery.cs` says which model stands where, `Art.cs` knows the models, `CityView.Inside.cs` flies into a building and opens it, `House.cs`, `Flats.cs` and `Shop.cs` say what stands in it, `CityView.Shop.cs` draws what's on the shelves, `Crowd.cs` sorts, counts and filters the instances of a big class, `Inside.cs` is the panel and the signs, with `Inside.Crowd.cs` for the shops, `Story.cs` says what's in them, `Resident.cs` is one instance, `Census.cs` counts the instances, `Pulse.cs` lists what runs every 2 seconds, `Crews.cs` drives the crews that change a building's size, `Lanes.cs` is how anything drives on the roads, `Names.cs` gives each class its friendly name, `AppLog.cs` writes the log, `Caches.cs` removes the renderer caches that Godot leaves in `%APPDATA%\CimCity` (#109) |
+| `CimCity/` | The Godot project. `Main.cs` is the window, `Wmi.cs` reads WMI, `Region.cs` walks every namespace, `Unreadable.cs` says why something can't be read, `Drawing.cs` chooses 3D or 2D, `Settings.cs` keeps the user's choices, `Search.cs` finds classes by name, `Finder.cs` is the box and its results, `Tour.cs` works out the taxi tour, `Main.Tour.cs` and `CityView.Tour.cs` show it, `Activity.cs` turns what the device does into traffic, from `Pulse.cs` (the processes) and `Wires.cs` (connections, pipes, network, services and WMI's log), `Traffic.cs` drives the cars, `Main.Traffic.cs` and `CityView.Traffic.cs` show them, `Sights.cs` says where the taxi ranks, the districts' boards and the city's own services are, `CityMap.cs` lays the city out with `Streets.cs`, `Subjects.cs` and `Dice.cs`, `CityView.cs` draws it, `Scenery.cs` says which model stands where, `Art.cs` knows the models, `CityView.Inside.cs` flies into a building and opens it, `House.cs`, `Flats.cs` and `Shop.cs` say what stands in it, `CityView.Shop.cs` draws what's on the shelves, `Crowd.cs` sorts, counts and filters the instances of a big class, `Inside.cs` is the panel and the signs, with `Inside.Crowd.cs` for the shops, `Story.cs` says what's in them, `Resident.cs` is one instance, `Census.cs` counts the instances, `Pulse.cs` lists what runs every 2 seconds, `Crews.cs` drives the crews that change a building's size, `Lanes.cs` is how anything drives on the roads, `Names.cs` gives each class its friendly name, `AppLog.cs` writes the log, `Caches.cs` removes the renderer caches that Godot leaves in `%APPDATA%\CimCity` (#109) |
 | `CimCity/art/` | Kenney's models, the free set, and what's recorded about each in `models.json` (#103). `docs/kenney-models.md` is the same record with pictures |
 | `CimCity.Tests/` | The tests, run by GdUnit4Net |
 | `check-app.ps1` | Checks the exported app from outside |
@@ -161,6 +161,37 @@ What a class's building isn't faces **south** in its file: vehicles, stations an
 - **Rails and tram tracks** are centred on their tile, so a tile's piece goes where the tile is. `tram-rail-*` and `rail-crossing` go on top of a road tile, at the same height as the road, and reach just over it. Trams keep to the lanes, .17 from the middle, and a bend is an arc round the north-west corner of its tile: .33 and .67 from it for trams, .5 for the railway.
 - **`water`** is what's in `water-tower`. For a level from 0 to 1 in 3D, scale its height by the level, and put its origin `Low × Scale × (1 - level)` over the tower's foot, so that it stays on the tank's floor. In 2D, draw its picture over the tower's, as wide as the level, round the same middle.
 - **`scaffold`** goes round a building of up to .84 of a plot, and the next lift stands on the one below, its own height further up.
+
+## Traffic
+
+There are always cars, as many as there is going on. There's no switch for it, and no building is tinted. A busy one has busy roads, and its sign says why, such as "Busy: chrome.exe 35% of a core, 12 MB/s".
+
+| What | Where it's read, and how often | The cars go between |
+|---|---|---|
+| Processor time of each process | Windows' list of processes, every 2 seconds | `Win32_Process` and `Win32_Processor`, and round `Win32_Process` |
+| Bytes each process reads and writes | The same list. Windows counts files, the network and devices together | `Win32_Process` and `Win32_LogicalDisk` or `Win32_DiskDrive`, in trucks |
+| The same for services | The same, with the services' process IDs from the service manager, every 4 seconds | `Win32_Service` and those |
+| Bytes over the network | The adapters' counters, every 4 seconds | `Win32_Process` or `Win32_Service` and `Win32_NetworkAdapter` |
+| TCP connections | Windows' table of connections, with the process of each, every 4 seconds | `Win32_Process` and `MSFT_NetTCPConnection`, and for those within this device `Win32_Service` |
+| Pipes | How many there are, every 4 seconds. None is opened | `Win32_Process` and `Win32_Service` |
+| WMI queries | WMI's log in Windows, as soon as something is added to it | `Win32_Process` and the class that was asked for |
+| Work of WMI's providers | The processor time of `WmiPrvSE.exe` above the 2% that our own counting may use | `Win32_Process` and `Msft_Providers` |
+| Processes that start and end, and classes whose count changes | The same list, and our counting | Round the building |
+
+**What Windows doesn't tell a standard user,** and so isn't shown as if it were known:
+
+- who is at the two ends of a pipe. Only the number of pipes counts, and how it changes.
+- RPC calls. None of them is counted.
+- WMI queries that succeed. Windows logs only the ones that fail and the programs that wait for events, and that's what the cars to a class mean.
+- how many bytes each process sends over the network. They're divided between programs and services by their number of connections.
+
+CIM City's own processor time, connections and queries are left out. A source that can't be read is absent, with one line in `app.log`, and that log never says what was read. While the app is in the background nothing is read, and the cars stand still.
+
+**The cars** drive on the right at 2 tiles a second, keep their distance, give way, wait where a crew has closed the lane, and stand at the kerb for a moment where they leave and arrive. A crossroads has traffic lights: 6 seconds green, a second of amber, and a second of red on all sides. There are at most 150 cars, all near the view. With more going on than that, every road has proportionally fewer. Crews and taxis don't stop for the lights yet.
+
+**Where Windows is set to show no animations,** the cars stand still in the streets, as many as there would be, and are put there anew every 30 seconds.
+
+**In 2D** the cars, crews and taxis are drawn over the finished picture of the city, so that the city isn't drawn again when they move. Without a graphics card they move 10 times a second. In 3D the city is drawn again each time, at most 30 times a second. In 3D without a graphics card that's once every 2 seconds, except on a taxi tour.
 
 ## Build and test
 

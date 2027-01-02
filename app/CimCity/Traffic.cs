@@ -7,7 +7,7 @@ readonly record struct Flow(Building From, Building To, double Rate, bool Goods 
 
 enum Signal { Red, Amber, Green }
 
-// One lamp that's lit, at the head of a traffic light, in tiles.
+// The lamp that's lit at the head of a traffic light: where it is, in tiles.
 readonly record struct Lamp(Signal Signal, float X, float Y, float Up);
 
 // The cars on the roads (statements 21 and 22): they keep their distance, give way, stop at red lights and go at a pace a person can watch. Only what's near the
@@ -18,7 +18,7 @@ sealed class Traffic(CityMap map, ulong seed = 3)
     public const double Speed = 2, Step = .05;                    // tiles a second, and seconds
     public const double Go = 6, Amber = 1, Clear = 1, Cycle = 2 * (Go + Amber + Clear);   // how long a light is green, and then amber, and then red on all sides
     const double Turning = 1.4, Gains = 3, Brakes = 6, Gap = .07, Ahead = .35, Patience = 60, Out = .4;
-    const float Kerb = .17f, Ease = .16f;                         // from the lane to the kerb, and how much of a corner is cut
+    const float Kerb = .2f, Ease = .16f;                         // from the lane to the kerb, and how much of a corner is cut
 
     // A way from one building to another, and where on it a car can stand at the kerb.
     sealed class Route(CityMap map, List<Cell> cells)
@@ -54,7 +54,7 @@ sealed class Traffic(CityMap map, ulong seed = 3)
     readonly List<(Route way, double rate, bool goods, List<(int a, int b)> parts)> _streams = [];
     (float x, float y, float half) _view, _filled;
     IReadOnlyList<Flow> _flows = [];
-    bool _stale;
+    bool _stale, _unknown;   // the flows or the view are new, and there can be ways that haven't been worked out
     double _left, _stood;
 
     public double Now { get; private set; }
@@ -65,7 +65,7 @@ sealed class Traffic(CityMap map, ulong seed = 3)
     // The halves of the road that are closed while a crew works there: the tile, and the plot on that side.
     public Func<IEnumerable<(Cell front, Cell plot)>> Shut { get; init; } = () => [];
 
-    public IReadOnlyList<Flow> Flows { set { _flows = value; _stale = true; } }
+    public IReadOnlyList<Flow> Flows { set { _flows = value; _stale = _unknown = true; } }
 
     internal IReadOnlyList<Car> Cars => _cars;
     internal (float x, float y) Where(Car c) => Place(c, c.S);
@@ -101,9 +101,6 @@ sealed class Traffic(CityMap map, ulong seed = 3)
         return t < Go ? Signal.Green : t < Go + Amber ? Signal.Amber : Signal.Red;
     }
 
-    // Before the crossroads, on the right-hand side of each street.
-    public static (float x, float y) Post(Cell c, Cell heading) => (c.X - heading.X * .43f + heading.Turned().X * .43f, c.Y - heading.Y * .43f + heading.Turned().Y * .43f);
-
     public IEnumerable<(Cell at, Cell heading, Signal light)> Lights
     {
         get
@@ -135,13 +132,14 @@ sealed class Traffic(CityMap map, ulong seed = 3)
     bool Prepare()
     {
         var looked = false;
-        foreach (var f in _flows)
+        if (_unknown) foreach (var f in _flows)
             foreach (var pair in new[] { (f.From, f.To), (f.To, f.From) })
             {
                 if (_ways.ContainsKey(pair) || looked) continue;
                 _ways[pair] = Way(pair.Item1, pair.Item2);
                 looked = _stale = true;
             }
+        _unknown = looked;
         if (!_stale) return false;
         _stale = false;
         _streams.Clear();

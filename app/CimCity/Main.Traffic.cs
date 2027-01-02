@@ -16,12 +16,14 @@ public partial class Main
         _activity = new Activity(City!, System.Environment.ProcessId, System.Environment.ProcessorCount);
         Traffic = new Traffic(City!) { Still = _city.Still, Shut = () => _crews!.Closed };
         _watching.Add(s => { _activity.Take(s); Traffic.Flows = _activity.Flows; });
+        var lit = 0.0;
         _moving.Add(delta =>
         {
             while (_heard.TryDequeue(out var hear)) hear(_activity);
             Traffic.Look(_city.Middle.X, _city.Middle.Y, _city.Wide);
             Traffic.Advance(delta);
-            _city.Show([.. Scenery.Lamps(Traffic.Lights)]);
+            // A few times a second is often enough for a light that changes.
+            if ((lit -= delta) <= 0) { lit = .2; _city.Show([.. Scenery.Lamps(Traffic.Lights)]); }
             return Traffic.Pieces;
         });
         var from = Wires;
