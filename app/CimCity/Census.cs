@@ -20,7 +20,7 @@ readonly record struct Tally(int? Count, Unreadable? Problem)
 sealed class Census(Reader reader, IReadOnlyList<(string ns, Building building)> all)
 {
     internal static TimeSpan Limit = TimeSpan.FromSeconds(5);   // the tests change it
-    const double Share = .02;
+    internal const double Share = .02;
 
     // Slow to read, or with side effects: today's app leaves out the same ones (Skip in desktop/CimCity.Desktop/Program.cs).
     static readonly Regex Skipped = new(@"^(Win32_Product|CIM_DataFile|CIM_Directory|Win32_Directory|CIM_LogicalFile|Win32_ShortcutFile|Win32_CodecFile|"
@@ -40,6 +40,8 @@ sealed class Census(Reader reader, IReadOnlyList<(string ns, Building building)>
     // Set by the window: where the user looks, and whether it's minimised or in the background, when nobody sees a building change.
     public (float x, float y) Middle { get => _middle; set { lock (_lock) _middle = value; } }
     public volatile bool Paused;
+    public void Forget(Building b) => _gone[b] = true;   // its class was deleted
+    readonly System.Collections.Concurrent.ConcurrentDictionary<Building, bool> _gone = [];
     public volatile Building? Watched;   // the user is in its building, so it goes before all others
     readonly object _lock = new();
     (float x, float y) _middle;
@@ -48,13 +50,29 @@ sealed class Census(Reader reader, IReadOnlyList<(string ns, Building building)>
     // Windows denies it is here too, and it's tried again only while the user is at its building.
     readonly List<(string ns, Building building, long last, bool counted)> _again = [];
 
+    // What else has to be read of the device goes here, so that it's paid for out of the same share of the processor: one after every few counts.
+    public readonly System.Collections.Concurrent.ConcurrentQueue<Func<CancellationToken, Task>> Errands = [];
+    const int Between = 10;
+    async Task Errand(CancellationToken stop)
+    {
+        if (!Errands.TryDequeue(out var errand)) return;
+        var time = Stopwatch.StartNew();
+        await errand(stop);
+        await Task.Delay(Rest(time.Elapsed, Environment.ProcessorCount), stop);
+    }
+
     // A class that came while the app was running: it's the next to be counted. From any thread.
-    public void Add(string ns, Building building) => _new.Enqueue((ns, building));
+    // Also for one that was deleted and is back.
+    public void Add(string ns, Building building) { _gone.TryRemove(building, out _); _new.Enqueue((ns, building)); }
     readonly System.Collections.Concurrent.ConcurrentQueue<(string ns, Building building)> _new = [];
 
     async Task Newcomers(Action<Building, Tally> found, CancellationToken stop)
     {
-        while (_new.TryDequeue(out var c)) if (Skips(c.building.Class)) found(c.building, default); else await First(c.ns, c.building, found, stop);
+        while (_new.TryDequeue(out var c))
+        {
+            _again.RemoveAll(a => a.building == c.building);
+            if (Skips(c.building.Class)) found(c.building, default); else await First(c.ns, c.building, found, stop);
+        }
     }
 
     // Calls found for every class, on the thread it's started from.
@@ -62,12 +80,14 @@ sealed class Census(Reader reader, IReadOnlyList<(string ns, Building building)>
     {
         var left = new List<(string ns, Building building)>();
         foreach (var c in all) if (Skips(c.building.Class)) found(c.building, default); else left.Add(c);
-        while (left.Count > 0)
+        for (var n = 0; left.Count > 0 || !Errands.IsEmpty; n++)
         {
             while (Paused) await Task.Delay(500, stop);
+            if (n % Between == 0 || left.Count == 0) { await Errand(stop); if (left.Count == 0) continue; }
             await Newcomers(found, stop);
             if (Due() is var due and >= 0) { await Recount(due, found, stop); continue; }
             var (ns, building) = Take(left);
+            if (_gone.ContainsKey(building)) continue;
             await First(ns, building, found, stop);
         }
     }
@@ -109,7 +129,7 @@ sealed class Census(Reader reader, IReadOnlyList<(string ns, Building building)>
         for (var n = 0; n < _again.Count; n++)
         {
             var at = _again[n].building.At;
-            if (_again[n].counted && _again[n].last <= oldest && (!near || Math.Abs(at.X - x) <= Near && Math.Abs(at.Y - y) <= Near)) (oldest, best) = (_again[n].last, n);
+            if (!_gone.ContainsKey(_again[n].building) && _again[n].counted && _again[n].last <= oldest && (!near || Math.Abs(at.X - x) <= Near && Math.Abs(at.Y - y) <= Near)) (oldest, best) = (_again[n].last, n);
         }
         return best;
     }

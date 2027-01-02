@@ -11,7 +11,7 @@ public partial class CityView
     internal IEnumerable<Label> SiteSigns => _boards.Where(l => l.Visible);
 
     // The park makes way. Until the building stands there, it can be pointed at but isn't drawn.
-    internal void Clear(Building b)
+    internal void Free(Building b)
     {
         (_plots[b.At], _sizes[b]) = (b, 0);
         var at = BlockAt(b.At.X, b.At.Y);
@@ -60,5 +60,5 @@ public partial class CityView
         }
     }
 
-    Vector2 Over(Building b) => _threeD ? On(new(b.At.X, b.At.Y), System.Math.Max(Art.Models[Scenery.House(b, _sizes[b]).Model].Height, Art.Models[Art.Of("crane")].Height)) : On(new Vector2(b.At.X, b.At.Y - .55f));
+    Vector2 Over(Building b) => _threeD ? On(new(b.At.X, b.At.Y), System.Math.Max(Art.Models[Scenery.House(b, SizeOf(b)).Model].Height, Art.Models[Art.Of("crane")].Height)) : On(new Vector2(b.At.X, b.At.Y - .55f));
 }

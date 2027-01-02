@@ -411,8 +411,11 @@ ${seen || 'no CimCity or WebView2 process'}`);
   result.timings.closeS = (Date.now() - tClose) / 1000;
   check('closing the window ends the app', alive && app.exitCode === 0, `exit code ${app.exitCode} after ${result.timings.closeS} s`);
   let left = family;
-  for (let i = 0; i < 20 && left.length; i++) { await sleep(500); const now = await win('names'); left = family.filter(p => now.some(n => n === `${p}|msedgewebview2` || n.startsWith(`${p}|CimCity`))); }
-  check('closing leaves no process of the app behind', family.length > 1 && !left.length, `${family.length} before, ${left.length} after`);
+  const still = now => now.filter(n => family.some(p => n === `${p}|msedgewebview2` || n.startsWith(`${p}|CimCity`)));
+  // On a slow machine WebView2's last helpers can take more than 10 s to end. They do have to end.
+  const tGone = Date.now();
+  while (left.length && Date.now() - tGone < 45000) { await sleep(500); left = still(await win('names')); }
+  check('closing leaves no process of the app behind', family.length > 1 && !left.length, `${family.length} before, ${left.length} after ${((Date.now() - tGone) / 1000).toFixed(1)} s${left.length ? `: ${left.join(', ')}` : ''}`);
   result.timings.totalS = (Date.now() - t0) / 1000;
 } catch (e) {
   check('the run finished', false, e.message);

@@ -99,6 +99,9 @@ sealed class Crews(CityMap map, bool still = false)
         return crew;
     }
 
+    // The halves of the road that are closed, and the plot on that side.
+    public IEnumerable<(Cell front, Cell plot)> Closed => _out.Where(c => c.AtWork).Select(c => (c.Building.Front, c.Building.At));
+
     Building? Nearest(IEnumerable<Building> all) => all.Where(b => !_out.Exists(c => c.Building == b))
         .MinBy(b => (b.At.X - Middle.x) * (b.At.X - Middle.x) + (b.At.Y - Middle.y) * (b.At.Y - Middle.y));
 

@@ -5,11 +5,11 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 
-public partial class CityView : TextureRect   // and CityView.Inside.cs, CityView.Shop.cs, CityView.Sites.cs and CityView.Tour.cs
+public partial class CityView : TextureRect   // and the CityView.*.cs files
 {
     const int Tile = 96, Shade = 48, Reach = 3, Row = 16;   // as tools/art/bake-app.html lays out top.png and shadows.png
     const int Side = 16;                                    // tiles along a block, which is drawn or skipped as a whole
-    const float Closest = 8, Tilt = 52, Lens = 30, Ambient = .38f;
+    const float Closest = 8, Tilt = 52, Lens = 30;
     static readonly Vector3 Sun = new(-.5f, 1.25f, .42f);   // as in the sheets
 
     sealed class Block { public readonly List<Building> Buildings = []; public readonly List<Piece> Others = [], Roads = [], Paving = []; public List<Node> Standing = []; }
@@ -21,9 +21,8 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
     readonly HashSet<(int, int)> _changed = [];
     readonly Dictionary<Building, Mark> _marks = [];
     readonly Dictionary<Cell, Settlement> _closed = [];   // the ground of the namespaces that can't be read
-    // What moves: a MultiMesh for each model in 3D, or one for the sprites (true: for their shadows) in 2D
+    // What moves in 3D: a MultiMesh for each model. In 2D it's in CityView.Traffic.cs
     readonly Dictionary<int, MultiMesh> _movers = [];
-    readonly Dictionary<bool, MultiMesh> _sprites = [];
     bool _shown, _half, _threeD;
     double _beat, _told;
     readonly Pace _pace = new();
@@ -48,8 +47,8 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
     public Vector2 Middle { get; private set; }
     public float Wide { get; private set; } = 60;
     internal int Pieces { get; private set; }
-    internal int Moving { get; private set; }
-    internal int Draws { get; private set; }   // how often the city has been drawn
+    internal int Moving { get; private set; }   // apart from trains and trams, which always run
+    internal int Draws { get; private set; }   // how often the city has been drawn, without what moves over it in 2D
     internal bool Paused;                      // the app is in the background
     internal int Drawn => _movers.Values.Sum(m => m.VisibleInstanceCount);   // of those, in 3D
     internal Building? Landmark { get; private set; }   // the computer's tower, with its label. Null where there's none
@@ -62,11 +61,12 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
     {
         AddChild(_port);
         foreach (var sign in new[] { Sight, Label }) { AddChild(sign); MoveChild(sign, 0); }   // the sign over the city goes in front of them
+        SetUpWeather();
         ExpandMode = ExpandModeEnum.IgnoreSize;
         StretchMode = StretchModeEnum.Scale;
         FocusMode = FocusModeEnum.Click;
         Resized += Fit;
-        MouseExited += () => Pointed?.Invoke(null, null);
+        MouseExited += () => { Pointer = null; Pointed?.Invoke(null, null); };
     }
 
     static Label BlueSign()
@@ -85,6 +85,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
         Flies = threeD && !half && !Still;
         _sharp = GetWindow().ContentScaleFactor / (half ? 2 : 1);
         if (threeD) SetUp3D(); else SetUp2D();
+        SetUpTraffic(map);
 
         Block Of(float x, float y) { var at = BlockAt(x, y); if (!_blocks.TryGetValue(at, out var b)) _blocks[at] = b = new(); return b; }
         void Put(Piece p) => Of(p.X, p.Y).Others.Add(p);
@@ -97,6 +98,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
             foreach (var p in Scenery.Around(ground, problem.Mark)) Put(p);
         }
         foreach (var c in map.Settlements.SelectMany(s => s.Gates)) Put(Scenery.Gate(map, c));
+        foreach (var c in map.Roads) foreach (var p in Scenery.Lights(map, c)) Put(p);
         foreach (var s in map.Sights.Services)
             if (Scenery.Of(s) is { } service) { Of(s.Plot.X, s.Plot.Y).Paving.Add(Scenery.Paved(s.Plot)); Put(service); }
             else foreach (var p in Scenery.Park(s.Plot)) Put(p);
@@ -117,9 +119,13 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
                 if (b.Tower && Art.Computer != null) (Landmark, Label.Text) = (b, $"The computer\n{System.Environment.MachineName}");
             }
         }
-        Vector2 low = new(map.Roads.Min(c => c.X), map.Roads.Min(c => c.Y)), high = new(map.Roads.Max(c => c.X), map.Roads.Max(c => c.Y));
+        PutDownRails(map);
+        var ways = map.Roads.Concat(map.Rails.Track.Keys).ToList();
+        Vector2 low = new(ways.Min(c => c.X), ways.Min(c => c.Y)), high = new(ways.Max(c => c.X), ways.Max(c => c.Y));
         _all = new Rect2(low, high - low);
         _widest = Math.Max(Math.Max(_all.Size.X, _all.Size.Y) * 1.3f, 40);
+
+        FindTower(map);
 
         // One tile of grass, stretched under everything that can come into view.
         _grass = new Piece(Art.Of("grass"), 0, _all.GetCenter().X, _all.GetCenter().Y);
@@ -145,7 +151,8 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
 
     IEnumerable<Piece> Paved(Block block) => block.Buildings.Select(b => Scenery.Ground(b, _sizes[b])).OfType<Piece>().Concat(block.Paving);
     IEnumerable<Piece> Upright(Block block) => block.Others.Where(p => p != _left).Concat(block.Buildings.Where(b => b != _taken).Select(b => Scenery.House(b, _sizes[b])))
-        .Concat(block.Buildings.Where(_marks.ContainsKey).SelectMany(b => Scenery.Around([b.At], _marks[b])));
+        .Concat(block.Buildings.Where(_marks.ContainsKey).SelectMany(b => Scenery.Around([b.At], _marks[b])))
+        .Concat(block.Buildings.Where(_boarded.Contains).SelectMany(b => Scenery.Boards(b)));
 
     // The building grows or shrinks to its size, at once. While the user is inside one, nothing on the map is drawn again until they leave or read it again.
     internal void Resize(Building b, int size)
@@ -155,7 +162,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
         _changed.Add(BlockAt(b.At.X, b.At.Y));
     }
 
-    internal int SizeOf(Building b) => _sizes[b];
+    internal int SizeOf(Building b) => _sizes.GetValueOrDefault(b);   // 0 when it has just been taken away
     internal Mark? MarkOf(Building b) => _marks.TryGetValue(b, out var m) ? m : null;
 
     // A fence or roadworks round the building, or nothing any more.
@@ -169,19 +176,24 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
     // Where everything that moves is now. It's drawn only when there's one in view, and less often when the processor has to draw.
     internal void Move(IReadOnlyList<Piece> pieces, double delta)
     {
-        Moving = pieces.Count;
+        pieces = Visibly(pieces);
+        Moving = pieces.Count(p => !Transit.Runs(p.Model));
+        Riding = pieces.Count - Moving;
         if (Indoors) return;
         var seen = Wide < 150 && pieces.Any(p => Math.Abs(p.X - Middle.X) < Wide && Math.Abs(p.Y - Middle.Y) < Wide * 1.5f);
-        if (!seen && !_shown || (_beat += delta) < (_half ? _pace.Gap(_riding ? .04 : .1) : 0)) return;
-        // What stands still is on the picture already, such as a building site without a crew.
-        if (seen && _shown && !_riding && pieces.SequenceEqual(_drawn)) return;
-        (_beat, _shown, _drawn) = (0, seen, pieces);
+        if (!seen && !_shown && !LampsChanged() || (_beat += delta) < (_half ? _pace.Gap(_riding ? .04 : .1) : 0)) return;
+        if (!_riding && seen == _shown && !LampsChanged() && !Blinked && pieces.SequenceEqual(_placed)) return;   // they all stand where they stood, and no light changed
+        (_beat, _shown) = (0, seen);
+        _placed.Clear();
+        _placed.AddRange(pieces);
+        Moves++;
+        Light();
         if (_threeD)
         {
             foreach (var many in _movers.Values) many.VisibleInstanceCount = 0;
             foreach (var g in pieces.GroupBy(p => p.Model))
             {
-                if (!_movers.TryGetValue(g.Key, out var many)) _port.AddChild(In3D(g.Key, _movers[g.Key] = many = Many3D(g.Key, Room)));
+                if (!_movers.TryGetValue(g.Key, out var many)) MoversOf(g.Key).AddChild(In3D(g.Key, _movers[g.Key] = many = Many3D(g.Key, Room)));
                 var n = g.Count();
                 if (many.InstanceCount < n) many.InstanceCount = n * 2;
                 many.VisibleInstanceCount = n;
@@ -189,17 +201,10 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
                 foreach (var p in g) Put3D(many, n++, p, 1);
             }
         }
-        else
-            foreach (var shadow in new[] { false, true })
-            {
-                if (!_sprites.TryGetValue(shadow, out var many)) _layers[shadow ? 2 : 4].AddChild(In2D(shadow, _sprites[shadow] = many = Many2D(Room)));
-                if (many.InstanceCount < pieces.Count) many.InstanceCount = pieces.Count * 2;
-                many.VisibleInstanceCount = pieces.Count;
-                for (var n = 0; n < many.VisibleInstanceCount; n++) Put2D(many, n, pieces[n], shadow, 1);
-            }
-        Redraw();
+        else MoveOver(seen ? pieces : []);
+        PutLamps();
+        if (_threeD || _riding) Redraw();   // in 2D they're over the picture of the city, which stays as it is
     }
-    IReadOnlyList<Piece> _drawn = [];
     const int Room = 32;   // at first, in the MultiMesh for what moves
 
     // Not for every building that changes: counting goes on for minutes.
@@ -212,6 +217,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
             _pace.Told(Time.GetTicksMsec() / 1e3, System.Environment.CpuUsage.TotalTime.TotalSeconds / System.Environment.ProcessorCount);
         }
         if (Indoors) Walk((float)delta);
+        Fade(delta);
         if ((_since += delta) < 1 || _changed.Count == 0 || Indoors || !IsVisibleInTree()) return;
         _since = 0;
         foreach (var at in _changed) DrawBlock(_blocks[at]);
@@ -278,20 +284,15 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
 
     void SetUp3D()
     {
-        // The Compatibility renderer adds the sun to the finished picture, where the same light counts for far more.
-        var adds = RenderingServer.GetCurrentRenderingMethod() == "gl_compatibility";
         _port.Msaa3D = Viewport.Msaa.Msaa4X;
         _camera = new Camera3D { Fov = Lens, KeepAspect = Camera3D.KeepAspectEnum.Width };
-        _light = new DirectionalLight3D { ShadowEnabled = true, LightEnergy = adds ? .14f : .75f, LightColor = new Color("#fff6e8") };
-        _air = new Godot.Environment
-        {
-            BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = new Color("#66A349"),
-            AmbientLightSource = Godot.Environment.AmbientSource.Color, AmbientLightColor = new Color("#e4ecf4"), AmbientLightEnergy = Ambient
-        };
+        _light = new DirectionalLight3D { ShadowEnabled = true };
+        _air = new Godot.Environment { BackgroundMode = Godot.Environment.BGMode.Color, AmbientLightSource = Godot.Environment.AmbientSource.Color };
         _port.AddChild(new WorldEnvironment { Environment = _air });
         _port.AddChild(_camera);
         _port.AddChild(_light);
         _light.LookAtFromPosition(Sun, Vector3.Zero);
+        Shine();
     }
 
     void SetUp2D()
@@ -321,8 +322,10 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
         parts[(int)Mesh.ArrayType.Index] = new[] { 0, 1, 2, 0, 2, 3 };
         _quad = new ArrayMesh();
         _quad.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, parts);
+        _port.AddChild(_tint = new CanvasModulate());
+        Shine();
         _above = true;
-        _layers = Enumerable.Range(0, 5).Select(_ => new Node2D()).ToArray();
+        _layers = Enumerable.Range(0, 4).Select(_ => new Node2D()).ToArray();
         foreach (var l in _layers) _port.AddChild(l);
     }
 
@@ -435,6 +438,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
 
     void Redraw()
     {
+        PutOver();
         if (Indoors || _threeD)
         {
             var v = Indoors ? Between(OnMap, _inside, Ease(_time / Flight)) : OnMap;
@@ -449,9 +453,11 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
             _port.CanvasTransform = new Transform2D(0, Vector2.One * zoom, 0, (Vector2)_port.Size / 2 - Middle * Tile * zoom);
             _layers[2].Visible = Wide < 200;   // from further away a shadow is less than a pixel, and still takes time to draw
         }
+        AimWeather();
         PutUpLabel();
         PutUpSight();
         PutUpSites();
+        PutUpUnderground();
         _port.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
         Draws++;
         QueueRedraw();
@@ -515,7 +521,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
         {
             case InputEventMouseButton { ButtonIndex: MouseButton.Left } m:
                 _held = m.Pressed ? Ground(m.Position) : null;
-                if (!m.Pressed && _pressed != null && At(m.Position) is { } clicked) Clicked?.Invoke(clicked);
+                if (!m.Pressed && _pressed != null && !WentBelow(m.Position) && At(m.Position) is { } clicked) Clicked?.Invoke(clicked);
                 _pressed = m.Pressed ? m.Position : null;
                 break;
             case InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown } m:
@@ -526,7 +532,9 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
             case InputEventMouseMotion m:
                 if (_pressed is { } from && from.DistanceTo(m.Position) > 5) _pressed = null;   // it's a drag
                 if (_held is { } held) Look(Middle + held - Ground(m.Position), Wide);
-                Pointed?.Invoke(At(m.Position), ClosedAt(m.Position));
+                Pointer = m.Position;
+                _pointer = m.Position;
+                Pointed?.Invoke(Underground ? null : At(m.Position), Underground ? null : ClosedAt(m.Position));
                 return;
             case InputEventKey { Pressed: true } k:
                 Vector2? step = k.Keycode switch { Key.Left => Vector2.Left, Key.Right => Vector2.Right, Key.Up => Vector2.Up, Key.Down => Vector2.Down, _ => null };

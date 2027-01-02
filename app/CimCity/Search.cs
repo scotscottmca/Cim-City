@@ -19,7 +19,7 @@ sealed class Search(CityMap map)
         var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         if (words.Length == 0) return [];
         var whole = string.Join(' ', words);
-        return [.. _all.Where(f => words.All(w => Has(f.Building.Class, w) || Has(f.Friendly, w)))
+        return [.. _all.Where(f => !map.Removed.Contains(f.Building) && words.All(w => Has(f.Building.Class, w) || Has(f.Friendly, w)))
             .OrderBy(f => Far(f, whole)).ThenBy(f => Starts(f.Building.Class, "Win32_") ? 0 : 1).ThenBy(f => f.Building.Class.Length)
             .ThenByDescending(f => f.Place.Town.Classes.Count).ThenBy(f => f.Building.Class, StringComparer.OrdinalIgnoreCase).ThenBy(f => f.Place.Town.Path, StringComparer.OrdinalIgnoreCase)];
     }

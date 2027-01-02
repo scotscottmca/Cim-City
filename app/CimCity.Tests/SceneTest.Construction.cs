@@ -118,6 +118,31 @@ public partial class SceneTest
         AssertThat(next.Of(@"root\cimv2", "Contoso_Newcomer") == b).IsTrue();
     }
 
+    // It was deleted, its building is gone, and then it's back: on the same plot, in the list and in the search.
+    [TestCase("TwoD")]
+    [TestCase("ThreeD")]
+    public async Task ADeletedClassThatIsBackGetsItsBuildingBack(string choice)
+    {
+        var (main, city) = await OpenGrowing(choice);
+        await _runner!.AwaitMillis(1500);
+        var b = main.City!.Of(@"root\cimv2", "Win32_Thing5")!;
+        var town = List.GetRoot().GetChildren().Single(t => t.GetText(0) == @"root\cimv2");
+        foreach (var gone in new[] { false, true })   // while it's boarded up, and after the garbage truck
+        {
+            lock (_classes) _classes.Remove("Win32_Thing5");
+            await Wait(() => main.City.Removed.Contains(b), 20);
+            if (gone) await Wait(() => city.At(city.On(new Vector2(b.At.X, b.At.Y), .05f)) == null, 90);
+            city.Look(new Vector2(b.At.X, b.At.Y), 9);
+            AssertThat(town.GetText(1)).IsEqual("150 classes");
+            lock (_classes) _classes.Add("Win32_Thing5");
+            await Wait(() => !main.City.Removed.Contains(b), 20);
+            AssertThat(main.City.Of(@"root\cimv2", "Win32_Thing5") == b && town.GetText(1) == "151 classes").IsTrue();
+            await Wait(() => main.Residents(b) == "2 instances" && main.Sites!.On(b) == null && main.Garbage.Out.Count == 0, 90);
+            await _runner.AwaitMillis(300);
+            AssertThat(SignAt(city, b)).Contains("Win32_Thing5").Contains("2 instances\nClick");
+        }
+    }
+
     [TestCase]
     public async Task ACountThatGrowsGetsASiteAndOneThatShrinksDoesNot()
     {

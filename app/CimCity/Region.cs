@@ -17,12 +17,21 @@ sealed record Reader(
     public Func<string, string, CancellationToken, IReadOnlyList<string>> Links { get; init; } = (_, _, _) => [];
     // The properties an instance of a class has, and what kind of value each of them holds. It reads no instance.
     public Func<string, string, CancellationToken, IReadOnlyList<(string Name, string Kind)>> Shape { get; init; } = (_, _, _) => [];
+    // For the railway, the trams and the metro: the providers registered in a namespace, what each of its classes inherits from and who answers for it, and the providers that run now.
+    public Func<string, CancellationToken, IReadOnlyList<Provider>> Providers { get; init; } = (_, _) => [];
+    public Func<string, CancellationToken, IReadOnlyList<Fact>> Facts { get; init; } = (_, _) => [];
+    public Func<CancellationToken, IReadOnlyList<Host>> Hosts { get; init; } = _ => [];
     // Calls back each time a class of a namespace is made, changed or deleted, until it's disposed.
     public Func<string, Action, IDisposable> Watch { get; init; } = (_, _) => throw new NotSupportedException();
 }
 
 // One namespace. Either read can fail alone: Problem is the class list's, InsideProblem that of the namespaces inside it.
-sealed record Town(string Path, IReadOnlyList<string> Classes, Unreadable? Problem, Unreadable? InsideProblem);
+sealed record Town(string Path, IReadOnlyList<string> Classes, Unreadable? Problem, Unreadable? InsideProblem)
+{
+    // The WMI providers registered in it, and why there are none to see. The railway's extra lines are laid by them, so they're read before the city is laid out.
+    public IReadOnlyList<Provider> Providers { get; init; } = [];
+    public Unreadable? ProvidersProblem { get; init; }
+}
 
 // The whole device: root and every namespace under it.
 static class Region
@@ -50,6 +59,8 @@ static class Region
                 var (classes, problem) = b.Result;
                 // WMI lists some classes twice the first time a namespace is read, CIM_Indication for one.
                 var town = new Town(path, (classes ?? []).Distinct(StringComparer.OrdinalIgnoreCase).ToList(), problem, insideProblem);
+                // Not where WMI has just refused this user: it would take 5 seconds to do so again.
+                if (problem == null && await Get(t => reader.Providers(path, t), limit, stop) is var (providers, unread)) town = town with { Providers = providers ?? [], ProvidersProblem = unread };
                 lock (towns) { towns.Add(town); found(town); }
             }
             finally { turn.Release(); }

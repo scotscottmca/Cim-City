@@ -5,7 +5,7 @@ using System.Linq;
 // How anything drives on the roads: the way along them, in the right-hand lane, and where it is after a while. No Godot here.
 static class Lanes
 {
-    const float Lane = .17f;   // right of the middle of the road
+    public const float Lane = .17f;   // right of the middle of the road
 
     // The shortest way along the roads, with both ends in it, or null when there's none.
     public static List<Cell>? Way(CityMap map, Cell start, Cell end)

@@ -8,7 +8,7 @@ using Microsoft.Management.Infrastructure.Options;
 // Reads WMI on this device, in this process. It only ever reads.
 static class Wmi
 {
-    public static readonly Reader Reader = new(NamespaceNames, ClassNames, ReadClass, CountInstances) { Residents = ReadInstances, Links = LinkedClasses, Shape = ReadShape, Watch = WatchClasses };
+    public static readonly Reader Reader = new(NamespaceNames, ClassNames, ReadClass, CountInstances) { Residents = ReadInstances, Links = LinkedClasses, Shape = ReadShape, Providers = Schema.Providers, Facts = Schema.Facts, Hosts = Schema.Hosts, Watch = WatchClasses };
 
     // The names of the namespaces directly inside one. WMI lists a namespace here even when this user can't open it.
     public static IReadOnlyList<string> NamespaceNames(string ns, CancellationToken stop)
@@ -80,6 +80,18 @@ static class Wmi
                 all.Add(new Resident([.. i.CimInstanceProperties.Select(p => (p.Name, Kept(p.Value)))], [.. i.CimInstanceProperties.Where(p => p.Flags.HasFlag(CimFlags.Key)).Select(p => p.Name)]));
                 if (all.Count >= most) break;
             }
+        stop.ThrowIfCancellationRequested();
+        return all;
+    }
+
+    // What a query finds, each instance as the values of its properties.
+    public static IReadOnlyList<IReadOnlyDictionary<string, object?>> Ask(string ns, string query, CancellationToken stop)
+    {
+        using var session = CimSession.Create(null);
+        using var options = new CimOperationOptions { CancellationToken = stop };
+        var all = new List<IReadOnlyDictionary<string, object?>>();
+        foreach (var i in session.QueryInstances(ns, "WQL", query, options))
+            using (i) all.Add(i.CimInstanceProperties.ToDictionary(p => p.Name, p => Kept(p.Value), StringComparer.OrdinalIgnoreCase));
         stop.ThrowIfCancellationRequested();
         return all;
     }
