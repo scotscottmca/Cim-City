@@ -78,6 +78,7 @@ public partial class CityView
     void Shine()
     {
         if (_tint != null) _tint.Color = Tint;
+        _dimmed?.Modulate = Tint;
         Cover();
         if (_light == null) return;
         var now = Daylight.Of(Daylight.Between(_day, 1, Within), _sky * (1 - Within), AsItLooks);

@@ -334,7 +334,7 @@ public partial class CityView : TextureRect   // and the CityView.*.cs files: on
         _port.AddChild(_tint = new CanvasModulate());
         Shine();
         _above = true;
-        _layers = Enumerable.Range(0, 5).Select(_ => new Node2D()).ToArray();
+        _layers = Enumerable.Range(0, 4).Select(_ => new Node2D()).ToArray();
         foreach (var l in _layers) _port.AddChild(l);
     }
 

@@ -99,10 +99,11 @@ public partial class SceneTest
         LookAt(city, At(main, "Win32_PnPEntity"));
         await _runner!.AwaitMillis(1500);
         city.Still = false;
-        var before = city.Draws;
+        var (before, moved) = (city.Draws, city.Moves);
         await _runner.AwaitMillis(3000);
         if (Drawing.IsSoftware(RenderingServer.GetVideoAdapterName())) AssertThat(city.Draws - before).IsEqual(0);
-        else AssertThat(city.Draws - before).IsBetween(3, 8);
+        else if (city.Sprites == null) AssertThat(city.Draws - before).IsBetween(3, 8);
+        else AssertThat(city.Moves - moved).IsBetween(3, 8);   // in 2D the lights are over the picture of the city
     }
 
     [TestCase]

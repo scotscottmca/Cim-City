@@ -50,7 +50,7 @@ public partial class CityView
         _lamps.Clear();
         _stations.Clear();
         _laid.Clear();
-        (Sprites, _signals, _under, _below, _night, _tubes, _knots) = (null, null, null, null, null, null, null);
+        (Sprites, _dimmed, _signals, _under, _below, _night, _tubes, _knots) = (null, null, null, null, null, null, null, null);
         (_deep, _wide, _tower, _level, _stale) = (null, null, null, null, false);
         (_shining, _put, _lights, _colours, _sites, _shownLines) = ([], [], [], [], [], []);
         (_shown, _beat, _since, _held, _pressed, Moving, Riding, Pieces) = (false, 0, 0, null, null, 0, 0, 0);
