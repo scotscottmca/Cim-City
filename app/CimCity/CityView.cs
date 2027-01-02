@@ -47,7 +47,7 @@ public partial class CityView : TextureRect   // and the CityView.*.cs files
     public Vector2 Middle { get; private set; }
     public float Wide { get; private set; } = 60;
     internal int Pieces { get; private set; }
-    internal int Moving { get; private set; }
+    internal int Moving { get; private set; }   // apart from trains and trams, which always run
     internal int Draws { get; private set; }   // how often the city has been drawn, without what moves over it in 2D
     internal bool Paused;                      // the app is in the background
     internal int Drawn => _movers.Values.Sum(m => m.VisibleInstanceCount);   // of those, in 3D
@@ -119,7 +119,9 @@ public partial class CityView : TextureRect   // and the CityView.*.cs files
                 if (b.Tower && Art.Computer != null) (Landmark, Label.Text) = (b, $"The computer\n{System.Environment.MachineName}");
             }
         }
-        Vector2 low = new(map.Roads.Min(c => c.X), map.Roads.Min(c => c.Y)), high = new(map.Roads.Max(c => c.X), map.Roads.Max(c => c.Y));
+        PutDownRails(map);
+        var ways = map.Roads.Concat(map.Rails.Track.Keys).ToList();
+        Vector2 low = new(ways.Min(c => c.X), ways.Min(c => c.Y)), high = new(ways.Max(c => c.X), ways.Max(c => c.Y));
         _all = new Rect2(low, high - low);
         _widest = Math.Max(Math.Max(_all.Size.X, _all.Size.Y) * 1.3f, 40);
 
@@ -174,10 +176,12 @@ public partial class CityView : TextureRect   // and the CityView.*.cs files
     // Where everything that moves is now. It's drawn only when there's one in view, and less often when the processor has to draw.
     internal void Move(IReadOnlyList<Piece> pieces, double delta)
     {
-        Moving = pieces.Count;
+        pieces = Visibly(pieces);
+        Moving = pieces.Count(p => !Transit.Runs(p.Model));
+        Riding = pieces.Count - Moving;
         if (Indoors) return;
         var seen = Wide < 150 && pieces.Any(p => Math.Abs(p.X - Middle.X) < Wide && Math.Abs(p.Y - Middle.Y) < Wide * 1.5f);
-        if (!seen && !_shown && !LampsChanged() || (_beat += delta) < (_half ? _pace.Gap(_riding ? .04 : .1) : 0)) return;
+        if (!seen && !_shown && !LampsChanged() || (_beat += delta) < (_half ? _pace.Gap(.1, _riding) : 0)) return;
         if (!_riding && seen == _shown && !LampsChanged() && !Blinked && pieces.SequenceEqual(_placed)) return;   // they all stand where they stood, and no light changed
         (_beat, _shown) = (0, seen);
         _placed.Clear();
@@ -189,7 +193,7 @@ public partial class CityView : TextureRect   // and the CityView.*.cs files
             foreach (var many in _movers.Values) many.VisibleInstanceCount = 0;
             foreach (var g in pieces.GroupBy(p => p.Model))
             {
-                if (!_movers.TryGetValue(g.Key, out var many)) _port.AddChild(In3D(g.Key, _movers[g.Key] = many = Many3D(g.Key, Room)));
+                if (!_movers.TryGetValue(g.Key, out var many)) MoversOf(g.Key).AddChild(In3D(g.Key, _movers[g.Key] = many = Many3D(g.Key, Room)));
                 var n = g.Count();
                 if (many.InstanceCount < n) many.InstanceCount = n * 2;
                 many.VisibleInstanceCount = n;
@@ -452,6 +456,7 @@ public partial class CityView : TextureRect   // and the CityView.*.cs files
         AimWeather();
         PutUpLabel();
         PutUpSight();
+        PutUpUnderground();
         _port.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
         Draws++;
         QueueRedraw();
@@ -515,7 +520,7 @@ public partial class CityView : TextureRect   // and the CityView.*.cs files
         {
             case InputEventMouseButton { ButtonIndex: MouseButton.Left } m:
                 _held = m.Pressed ? Ground(m.Position) : null;
-                if (!m.Pressed && _pressed != null && At(m.Position) is { } clicked) Clicked?.Invoke(clicked);
+                if (!m.Pressed && _pressed != null && !WentBelow(m.Position) && At(m.Position) is { } clicked) Clicked?.Invoke(clicked);
                 _pressed = m.Pressed ? m.Position : null;
                 break;
             case InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown } m:
@@ -526,9 +531,9 @@ public partial class CityView : TextureRect   // and the CityView.*.cs files
             case InputEventMouseMotion m:
                 if (_pressed is { } from && from.DistanceTo(m.Position) > 5) _pressed = null;   // it's a drag
                 if (_held is { } held) Look(Middle + held - Ground(m.Position), Wide);
-                _pointer = m.Position;
                 Pointer = m.Position;
-                Pointed?.Invoke(At(m.Position), ClosedAt(m.Position));
+                _pointer = m.Position;
+                Pointed?.Invoke(Underground ? null : At(m.Position), Underground ? null : ClosedAt(m.Position));
                 return;
             case InputEventKey { Pressed: true } k:
                 Vector2? step = k.Keycode switch { Key.Left => Vector2.Left, Key.Right => Vector2.Right, Key.Up => Vector2.Up, Key.Down => Vector2.Down, _ => null };

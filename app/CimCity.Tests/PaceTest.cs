@@ -65,4 +65,14 @@ public class PaceTest
         pace.Told(1, 1);
         AssertThat(pace.Gap(.1)).IsEqual(.1);
     }
+
+    // The view follows the taxi, so a taxi that waited for the pace would be drawn where it no longer is.
+    [TestCase]
+    public void ARideDoesNotWaitHoweverBusyTheAppIs()
+    {
+        var pace = new Pace();
+        for (var n = 0; n < 20; n++) pace.Told(n, n);   // all of the processor
+        AssertThat(pace.Gap(.1)).IsEqual(Pace.Longest);
+        AssertThat(pace.Gap(.1, true)).IsEqual(Pace.Ride);
+    }
 }

@@ -8,7 +8,10 @@ sealed class Pace
     double _gap;
     (double now, double used)? _last;
 
-    public double Gap(double least) => Math.Clamp(_gap, least, Longest);
+    public const double Ride = .04;
+
+    // The user asked for a ride with the taxi, and the view goes with it: that doesn't wait either.
+    public double Gap(double least, bool riding = false) => riding ? Ride : Math.Clamp(_gap, least, Longest);
 
     // Told about once a second: the time, and the processor time the app has used so far over the number of cores, both in seconds.
     public void Told(double now, double used)

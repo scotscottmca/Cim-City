@@ -28,6 +28,7 @@ public partial class Main
         if (City is not { } city || Tour.Plan(city, (_city.Middle.X, _city.Middle.Y, _city.Wide), b, _city.Still) is not { } tour) return false;
         _finder.Close();
         if (_inside.Visible) ComeOut();
+        LeaveMetro();
         GetNode<Control>("%Sign").Hide();
         (Tour, Riding, _fare, _shown) = (tour, 0, b, -1);
         _signs = [.. tour.Stops.Select(s => SignOf(city, s))];
@@ -114,8 +115,8 @@ public partial class Main
 
     public override void _UnhandledKeyInput(InputEvent e)
     {
-        if (Tour == null || !e.IsActionPressed("ui_cancel")) return;
+        if (Tour == null && !_city.Underground || !e.IsActionPressed("ui_cancel")) return;
         GetViewport().SetInputAsHandled();
-        EndTour();
+        if (Tour != null) EndTour(); else LeaveMetro();
     }
 }

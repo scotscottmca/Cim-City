@@ -79,6 +79,7 @@ public partial class CityView
     {
         if (_tint != null) _tint.Color = Tint;
         _dimmed?.Modulate = Tint;
+        _below?.Modulate = new Color(1 / Tint.R, 1 / Tint.G, 1 / Tint.B);   // under the ground there's no night: the lines keep their colours
         Cover();
         if (_light == null) return;
         var now = Daylight.Of(Daylight.Between(_day, 1, Within), _sky * (1 - Within), AsItLooks);
