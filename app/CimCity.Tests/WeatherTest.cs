@@ -26,8 +26,19 @@ public class WeatherTest
     {
         AssertThat(Skies(10, 30, 60, 95, 95)).IsEqual("Clear Cloudy Smog Smog Storm");
         AssertThat(Skies(0, 19, 20, 49, 50, 89)).IsEqual("Clear Clear Cloudy Cloudy Smog Smog");
-        AssertThat(Skies(95, 60, 95, 90, 89, 100)).IsEqual("Smog Smog Smog Storm Smog Smog");   // two running, and not any two
+        AssertThat(Skies(95, 60, 95, 90, 84, 100)).IsEqual("Smog Smog Smog Storm Smog Smog");   // two running, and not any two
         AssertThat(Skies(49.4, 49.6)).IsEqual("Cloudy Smog");   // the words say 49% and 50%
+    }
+
+    // A processor that's busy around a limit mustn't change the sky with every reading.
+    [TestCase]
+    public void TheSkyDoesNotFlicker()
+    {
+        AssertThat(Skies(48, 51, 48, 52, 46, 50, 45)).IsEqual("Cloudy Smog Smog Smog Smog Smog Smog");
+        AssertThat(Skies(51, 44, 48, 50)).IsEqual("Smog Cloudy Cloudy Smog");
+        AssertThat(Skies(21, 18, 15, 14, 19)).IsEqual("Cloudy Cloudy Cloudy Clear Clear");
+        AssertThat(Skies(95, 95, 88, 91, 85, 84)).IsEqual("Smog Storm Storm Storm Storm Smog");
+        AssertThat(Skies(95, 95, 3)).IsEqual("Smog Storm Clear");   // and it doesn't get stuck
     }
 
     [TestCase(0, 1f)]
