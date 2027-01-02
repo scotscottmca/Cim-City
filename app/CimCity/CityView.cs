@@ -190,7 +190,7 @@ public partial class CityView : TextureRect   // and the CityView.*.cs files
         Riding = pieces.Count - Moving;
         if (Indoors) return;
         var seen = Wide < 150 && pieces.Any(p => Math.Abs(p.X - Middle.X) < Wide && Math.Abs(p.Y - Middle.Y) < Wide * 1.5f);
-        if (!seen && !_shown && !LampsChanged() || (_beat += delta) < (_half ? _pace.Gap(_riding ? .04 : .1) : 0)) return;
+        if (!seen && !_shown && !LampsChanged() || (_beat += delta) < (_half ? _pace.Gap(.1, _riding) : 0)) return;
         if (!_riding && seen == _shown && !LampsChanged() && !Blinked && pieces.SequenceEqual(_placed)) return;   // they all stand where they stood, and no light changed
         (_beat, _shown) = (0, seen);
         _placed.Clear();
