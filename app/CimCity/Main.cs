@@ -12,7 +12,7 @@ using Godot;
 using Microsoft.Win32;
 using Env = System.Environment;
 
-public partial class Main : Control   // and Main.Tour.cs
+public partial class Main : Control   // and Main.Tour.cs and Main.Light.cs
 {
     static readonly TimeSpan NamespaceLimit = TimeSpan.FromSeconds(60), ClassLimit = TimeSpan.FromSeconds(30);
     internal static TimeSpan CrowdLimit = TimeSpan.FromSeconds(45);   // to read all of a big class: the tests change it
@@ -146,6 +146,7 @@ public partial class Main : Control   // and Main.Tour.cs
         {
             time.Restart();
             var slow = Drawing.IsSoftware(RenderingServer.GetVideoAdapterName());
+            LookAtClock();   // so that it's there in the right light
             _city.Build(city, _threeD, slow);
             var biggest = city.Settlements.MaxBy(s => s.Town.Classes.Count)!;
             _city.Look(new Vector2(biggest.Centre.X, biggest.Centre.Y), 50);
@@ -207,6 +208,7 @@ public partial class Main : Control   // and Main.Tour.cs
     {
         if (_census == null || _crews == null) { TakeCounts(); return; }
         if (Pause(Away(this))) return;
+        WatchClock(delta);
         TakeCounts();
         while (_snapshots.TryDequeue(out var s)) foreach (var watch in _watching) watch(s);
         _crews.Advance(delta, _city.Resize);
@@ -538,6 +540,7 @@ public partial class Main : Control   // and Main.Tour.cs
         foreach (var name in new[] { "Automatic", "3D", "2D" }) _view.AddItem(name);   // in the order of Choice
         _view.ItemSelected += _ => Explain(adapter);
         _dialog.Confirmed += SaveAndRestart;
+        SetUpLight();
         GetNode<Button>("%Settings").Pressed += () =>
         {
             _view.Select((int)Settings.Choice);
