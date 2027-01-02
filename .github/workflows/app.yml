@@ -190,8 +190,8 @@ jobs:
             app/CimCity.Tests/**/*.trx
             app/CimCity.Tests/out/*
 
-  # The tests run side by side, because one after another they take longer than the time limit in their .runsettings files. The scene tests are in two
-  # halves, by the first letter of their names, so a new one is always in one of them.
+  # The tests run side by side, because one after another they take longer than the time limit in their .runsettings files. The scene tests are in three
+  # parts, by how their names begin, so a new one is always in one of them.
   tests:
     name: app-tests-${{ matrix.leg }}
     runs-on: windows-latest
@@ -202,9 +202,11 @@ jobs:
         include:
           - { leg: logic, settings: tests, filter: 'FullyQualifiedName!~SceneTest' }
           - { leg: 2d-a, settings: tests, filter: 'FullyQualifiedName~SceneTest.A' }
-          - { leg: 2d-rest, settings: tests, filter: 'FullyQualifiedName~SceneTest&FullyQualifiedName!~SceneTest.A' }
+          - { leg: 2d-the, settings: tests, filter: 'FullyQualifiedName~SceneTest.The' }
+          - { leg: 2d-rest, settings: tests, filter: 'FullyQualifiedName~SceneTest&FullyQualifiedName!~SceneTest.A&FullyQualifiedName!~SceneTest.The' }
           - { leg: 3d-a, settings: tests-3d, filter: 'FullyQualifiedName~SceneTest.A' }
-          - { leg: 3d-rest, settings: tests-3d, filter: 'FullyQualifiedName~SceneTest&FullyQualifiedName!~SceneTest.A' }
+          - { leg: 3d-the, settings: tests-3d, filter: 'FullyQualifiedName~SceneTest.The' }
+          - { leg: 3d-rest, settings: tests-3d, filter: 'FullyQualifiedName~SceneTest&FullyQualifiedName!~SceneTest.A&FullyQualifiedName!~SceneTest.The' }
     env:
       GODOT: '4.8-stable'
       LICENSED: ${{ secrets.ART_KEY != '' }}
