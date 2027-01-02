@@ -47,10 +47,13 @@ public partial class SceneTest
         var night = Lightness(Shot(city, $"night-{choice}"));
         AssertThat(night).IsBetween(day * .2f, day * .75f);
 
-        // Nothing is drawn any more once it's dark.
+        // Nothing is drawn any more once it's dark. In 3D the trains would draw it, so they stand still for a moment.
+        city.Still = true;
+        await _runner!.AwaitMillis(300);
         var drawn = city.Draws;
-        await _runner!.AwaitMillis(2500);
+        await _runner.AwaitMillis(2500);
         AssertThat(city.Draws).IsEqual(drawn);
+        city.Still = false;
 
         // The clock jumps, such as after a night's sleep.
         Main.Clock = () => Hour(11).AddDays(3);

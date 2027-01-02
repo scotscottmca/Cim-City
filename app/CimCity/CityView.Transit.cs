@@ -199,9 +199,9 @@ public partial class CityView
                 var name = _names[used];
                 name.Text = l.Provider.Name;
                 var size = name.GetCombinedMinimumSize();
-                // Beside it, or above or below when something is there.
+                // Beside it, or above or below when something is there, or else a little further away.
                 var off = Math.Max(10, _thick * 2.6f * Size.X / Wide);
-                Vector2[] sides = [new(off, -size.Y / 2), new(-off - size.X, -size.Y / 2), new(-size.X / 2, -off - size.Y), new(-size.X / 2, off)];
+                var sides = new[] { off, off * 2.2f }.SelectMany(o => new Vector2[] { new(o, -size.Y / 2), new(-o - size.X, -size.Y / 2), new(-size.X / 2, -o - size.Y), new(-size.X / 2, o) });
                 var free = sides.Select(s => new Rect2(at + s, size)).Where(b => !placed.Any(p => p.Grow(2).Intersects(b))).ToList();
                 if (free.Count == 0) continue;
                 var box = free[0];

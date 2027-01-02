@@ -16,7 +16,7 @@ public partial class Main
 
     // What the live city comes back from: nothing of it is read again.
     sealed record Live(CityMap? City, Dictionary<Building, Tally> Tallies, Dictionary<Building, (Settlement place, District district)> Homes, Search? Search, Stood Stood, Vector2 Middle, float Wide, string Heading,
-        Trams? Trams, Metro? Metro, Dictionary<(string, string), Fact> Facts, Weather Weather);
+        Trams? Trams, Metro? Metro, Dictionary<(string, string), Fact> Facts, Weather Weather, string? Emergencies);
 
     Saved? _saved;     // the one that's open
     Live? _live;       // for as long as it is
@@ -98,7 +98,7 @@ public partial class Main
         LeaveTheCity();
         if (_live == null)
         {
-            _live = new(City, _tallies, _homes, _finder.Search, _city.Stood, _city.Middle, _city.Wide, _heading.Text, _trams, _metro, _facts, _weather);
+            _live = new(City, _tallies, _homes, _finder.Search, _city.Stood, _city.Middle, _city.Wide, _heading.Text, _trams, _metro, _facts, _weather, _summary?.Text);
             if (_census != null) Rest(true);
             foreach (var row in _region.GetRoot().GetChildren()) row.Visible = false;
         }
@@ -108,7 +108,7 @@ public partial class Main
         foreach (var m in saved.Metro) _metro.Put(m);
         Put(saved.Map, new(saved.Tallies), [], search, saved.Stood with { Laid = [Transit.Lay(saved.Map, _trams.Track, saved.Trams, saved.Metro)] });
         SetUpMetro();
-        _summary?.Hide();   // it's about the device as it is now
+        if (_summary != null) (_summary.Disabled, _summary.Text) = (true, "Emergencies");   // they're about the device as it is now
         foreach (var s in saved.Map.Settlements)
         {
             foreach (var d in s.Districts) foreach (var b in d.Buildings) if (!saved.Map.Removed.Contains(b)) _homes[b] = (s, d);
@@ -146,7 +146,7 @@ public partial class Main
         }
         LookAtClock();   // it may have got dark meanwhile
         OfferMetro();
-        _summary?.Show();
+        if (_summary != null) (_summary.Disabled, _summary.Text) = (false, live.Emergencies);
         (_city.Paused, Engine.MaxFps) = (false, _pace);   // the next frame looks whether the app is in the background
         _city.GrabFocus();
         _log.Write("back to the live city");

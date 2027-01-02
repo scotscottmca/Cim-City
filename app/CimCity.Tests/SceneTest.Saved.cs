@@ -85,6 +85,7 @@ public partial class SceneTest
         var (plan, sizes, marks) = (main.City!.Fingerprint(), Homes(main).Select(city.SizeOf).ToList(), Homes(main).Select(city.MarkOf).ToList());
         var was = new[] { await Seen($"saved-before-near-{choice}", near, 12), await Seen($"saved-before-far-{choice}", far, 60) };
         await SaveAs("After it grew");
+        await _runner.AwaitMillis(200);
         ShotOfAll($"saved-dialog-{choice}");
         AssertThat(Directory.GetFiles(folder).Length).IsEqual(1);
 
@@ -220,9 +221,11 @@ public partial class SceneTest
         AssertThat(was[2]).StartsWith("Metro station\n");
         city.Look(Tile(line.Place.Centre), 45);
         await _runner!.AwaitMillis(300);
+        Control banner = Banner, sign = main.GetNode<Control>("%Sign");
+        sign.Hide();
+        await _runner.AwaitMillis(200);
         var before = Seen(city, $"saved-lines-live-{choice}");
         await SaveAs("At night");
-        var dialogs = Dialog;
 
         // It's noon by now, and the device has nothing to do.
         Main.Clock = () => new DateTime(2027, 1, 2, 12, 0, 0);
@@ -230,7 +233,7 @@ public partial class SceneTest
         await OpenSaved();
         AssertThat(city.Day == 0 && !city.Fading && city.Sky == (float)Sky.Smog && city.Level == .6f).IsTrue();
         AssertThat(main.GetNode<Label>("%Weather").Text).StartsWith("Smog: CPU 60%, memory 40% used").EndsWith(", when the city was saved");
-        AssertThat(main.FindChild("Summary", true, false) is Button { Visible: false }).IsTrue();
+        AssertThat(main.FindChild("Summary", true, false) is Button { Disabled: true }).IsTrue();
         main.GetNode<OptionButton>("%Hours").EmitSignal(OptionButton.SignalName.ItemSelected, (int)Hours.Day);
         var now = await All();
         AssertThat(string.Join("\n---\n", now[..3])).IsEqual(string.Join("\n---\n", was[..3]));
@@ -240,7 +243,12 @@ public partial class SceneTest
         await _runner.AwaitMillis(2000);
         AssertThat(city.Day).IsEqual(0f);
         AssertThat(city.Moving + city.Riding).IsEqual(0);
+        sign.Hide();
+        banner.Hide();   // it takes some height
+        await _runner.AwaitMillis(300);
         AssertThat(Differs(before, Seen(city, $"saved-lines-{choice}"))).IsLess(.12f);   // the trains and trams are gone, and the haze may have moved
+        banner.Show();
+        await _runner.AwaitMillis(300);
         ShotOfAll($"saved-night-{choice}");
 
         // Underground too, without the process that serves it.
@@ -259,7 +267,7 @@ public partial class SceneTest
         await Until(() => city.Day == 1);
         await Until(() => city.Level == .2f);
         AssertThat(main.GetNode<Label>("%Weather").Text).NotContains("saved");
-        AssertThat(main.FindChild("Summary", true, false) is Button { Visible: true }).IsTrue();
+        AssertThat(main.FindChild("Summary", true, false) is Button { Disabled: false, Text: "No emergencies" }).IsTrue();
         var again = await All();
         AssertThat(string.Join("\n---\n", again)).IsEqual(string.Join("\n---\n", was));
         city.Look(Tile(line.Place.Centre), 45);
@@ -275,8 +283,10 @@ public partial class SceneTest
         _ = SavedIn;
         var (main, city) = await OpenGrowing(choice);
         await _runner!.AwaitMillis(1500);   // every list has been read again
-        lock (_classes) { _classes.Add("Contoso_Newcomer"); _classes.Remove("Win32_Thing5"); }
-        await Wait(() => main.City!.Added.Count == 1 && main.City.Removed.Count == 1, 20);
+        lock (_classes) _classes.Remove("Win32_Thing5");   // that takes 5 seconds to be sure of
+        await Wait(() => main.City!.Removed.Count == 1, 20);
+        lock (_classes) _classes.Add("Contoso_Newcomer");
+        await Wait(() => main.City!.Added.Count == 1, 20);
         var (live, came, went) = (main.City!, main.City!.Added.Single().Building, main.City.Removed.Single());
         AssertThat(main.Sites!.On(came) is { Bare: true }).IsTrue();
         await SaveAs("In between");
