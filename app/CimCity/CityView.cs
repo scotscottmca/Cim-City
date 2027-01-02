@@ -32,7 +32,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
     DirectionalLight3D? _light;
     readonly Dictionary<int, Mesh> _meshes = [];
     // 2D: what lies lower is drawn first
-    Camera2D? _above;
+    bool _above;   // no Camera2D: it sets its place again in every frame, and then the whole window is drawn again
     Node2D[] _layers = [];
     ArrayMesh? _quad;
     ShaderMaterial? _top, _shadows;
@@ -321,8 +321,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
         parts[(int)Mesh.ArrayType.Index] = new[] { 0, 1, 2, 0, 2, 3 };
         _quad = new ArrayMesh();
         _quad.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, parts);
-        _above = new Camera2D();
-        _port.AddChild(_above);
+        _above = true;
         _layers = Enumerable.Range(0, 5).Select(_ => new Node2D()).ToArray();
         foreach (var l in _layers) _port.AddChild(l);
     }
@@ -418,7 +417,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
 
     void Fit()
     {
-        if (_camera == null && _above == null) return;
+        if (_camera == null && !_above) return;
         if (Indoors) FitHouse();
         _port.Size = new Vector2I(Math.Max(2, (int)(Size.X * _sharp)), Math.Max(2, (int)(Size.Y * _sharp)));
         Redraw();
@@ -444,9 +443,10 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
             _camera.LookAtFromPosition(v.Middle + v.Back * v.Far, v.Middle);
             _light!.DirectionalShadowMaxDistance = v.Far * 1.6f;
         }
-        else if (_above != null)
+        else if (_above)
         {
-            (_above.Position, _above.Zoom) = (Middle * Tile, Vector2.One * _port.Size.X / (Wide * Tile));
+            var zoom = _port.Size.X / (Wide * Tile);
+            _port.CanvasTransform = new Transform2D(0, Vector2.One * zoom, 0, (Vector2)_port.Size / 2 - Middle * Tile * zoom);
             _layers[2].Visible = Wide < 200;   // from further away a shadow is less than a pixel, and still takes time to draw
         }
         PutUpLabel();
@@ -503,7 +503,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
 
     public override void _GuiInput(InputEvent e)
     {
-        if (_camera == null && _above == null) return;
+        if (_camera == null && !_above) return;
         if (Indoors)   // only the rooms can be clicked
         {
             if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } c && RoomAt(c.Position) is { } room) RoomClicked?.Invoke(room);
