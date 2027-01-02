@@ -128,7 +128,7 @@ sealed class Rails
                 if ((on & Near) != 0)
                 {
                     var n = near[c];
-                    if (n.place == a || n.place == b ? n.far == 0 || n.far == 1 && !straight : n.far < 2 || !straight || came % 2 == Stations[n.place].Along % 2) return null;
+                    if (n.place == a || n.place == b ? n.far == 0 || n.far == 1 && (!straight || came % 2 != Stations[n.place].Along % 2) : n.far < 2 || !straight || came % 2 == Stations[n.place].Along % 2) return null;
                 }
                 var road = (on & Road) != 0;
                 if (road && !(straight && (on & (came % 2 == 0 ? OverNorthSouth : OverEastWest)) != 0)) return null;

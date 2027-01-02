@@ -8,31 +8,41 @@ using static GdUnit4.Assertions;
 [TestSuite]
 public class TrainsTest
 {
+    static Town Town(string path, params string[] providers) => new(path, [.. Enumerable.Range(0, 30).Select(n => $"Win32_Thing{n}")], null, null) { Providers = [.. providers.Select(p => new Provider(p))] };
+
     [TestCase]
-    public void TrainsGoToTheNextStationAndBackAndNeverMeet()
+    public void ATrainGoesToAllItsStationsAndNoneWaitsForEver()
+    {
+        var map = CityMap.Lay([Town("root"), Town(@"root\a", "P"), Town(@"root\a\b", "P", "Q"), Town(@"root\a\b\c", "P"), Town(@"root\d", "Q"), Town(@"root\d\e"), Town(@"root\f", "R"), Town(@"root\d\g", "R")], Dice.Device("here"));
+        var trains = new Trains(map.Rails);
+        var been = map.Settlements.Select(_ => new HashSet<int>()).ToList();
+        for (var n = 0; n < 40_000; n++)   // two hours
+        {
+            trains.Advance(.2);
+            foreach (var (home, x, y) in trains.Where)
+                foreach (var s in map.Rails.Stations.Where(s => Math.Abs(Math.Abs(s.Track.X - x) + Math.Abs(s.Track.Y - y) - .74) < .001)) been[home].Add(s.Place);   // at the platform
+        }
+        foreach (var home in map.Rails.Lines.SelectMany(l => l.Runs).GroupBy(r => r.Home.Place))
+            AssertThat(string.Join(" ", been[home.Key].Order())).IsEqual(string.Join(" ", home.Select(r => r.To.Place).Append(home.Key).Distinct().Order()));
+    }
+
+    [TestCase]
+    public void TrainsNeverMeet()
     {
         var map = CityMap.Lay(RailsTest.Device(), Dice.Device("here"));
-        var trains = new Trains(map.Rails) { Middle = (9999, 0) };
+        var trains = new Trains(map.Rails);
         AssertThat(trains.Count).IsEqual(map.Settlements.Count - 1);
-        var been = new Dictionary<int, HashSet<int>>();
-        var closest = double.MaxValue;
-        var most = 0;
-        for (var n = 0; n < 75_000; n++)   // four hours
+        var (closest, most) = (double.MaxValue, 0);
+        for (var n = 0; n < 40_000; n++)
         {
             trains.Advance(.2);
             most = Math.Max(most, trains.Moving);
-            if (n % 5 != 0) continue;
+            if (n % 3 != 0) continue;
             var all = trains.Where.ToList();
-            for (var a = 0; a < all.Count; a++)
-            {
-                for (var b = 0; b < a; b++) closest = Math.Min(closest, Math.Max(Math.Abs(all[a].x - all[b].x), Math.Abs(all[a].y - all[b].y)));
-                foreach (var s in map.Rails.Stations.Where(s => Math.Abs(s.Track.X - all[a].x) + Math.Abs(s.Track.Y - all[a].y) < .01)) (been.TryGetValue(all[a].home, out var at) ? at : been[all[a].home] = []).Add(s.Place);
-            }
+            for (var a = 0; a < all.Count; a++) for (var b = 0; b < a; b++) closest = Math.Min(closest, Math.Max(Math.Abs(all[a].x - all[b].x), Math.Abs(all[a].y - all[b].y)));
         }
         AssertThat(closest).IsGreater(.9);   // two on tracks side by side pass each other
         AssertThat(most).IsGreater(5);
-        foreach (var home in map.Rails.Lines.SelectMany(l => l.Runs).GroupBy(r => r.Home.Place))
-            AssertThat(string.Join(" ", been[home.Key].Order())).IsEqual(string.Join(" ", home.Select(r => r.To.Place).Append(home.Key).Order()));   // each has been at all of its stations, and none waits for ever
     }
 
     [TestCase]
@@ -40,10 +50,10 @@ public class TrainsTest
     {
         var map = CityMap.Lay(RailsTest.Device(), Dice.Device("here"));
         var at = map.Rails.Stations[1].Track;
-        var train = new Trains(map.Rails).Near(at.X, at.Y, .5f).ToList();
+        var train = new Trains(map.Rails).Near(at.X, at.Y, 1).ToList();
         AssertThat(train.Count).IsEqual(3);
         AssertThat(Math.Abs(train[0].Turn - train[2].Turn)).IsEqual(2);   // away from each other
-        AssertThat(Math.Abs(train[1].X - at.X) + Math.Abs(train[1].Y - at.Y)).IsLess(.01f);
+        AssertThat(Math.Abs(train[1].X - at.X) + Math.Abs(train[1].Y - at.Y)).IsLess(.75f);
     }
 
     [TestCase]

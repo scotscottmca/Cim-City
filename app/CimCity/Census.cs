@@ -48,14 +48,26 @@ sealed class Census(Reader reader, IReadOnlyList<(string ns, Building building)>
     // Windows denies it is here too, and it's tried again only while the user is at its building.
     readonly List<(string ns, Building building, long last, bool counted)> _again = [];
 
+    // What else has to be read of the device goes here, so that it's paid for out of the same share of the processor: one after every few counts.
+    public readonly System.Collections.Concurrent.ConcurrentQueue<Func<CancellationToken, Task>> Errands = [];
+    const int Between = 10;
+    async Task Errand(CancellationToken stop)
+    {
+        if (!Errands.TryDequeue(out var errand)) return;
+        var time = Stopwatch.StartNew();
+        await errand(stop);
+        await Task.Delay(Rest(time.Elapsed, Environment.ProcessorCount), stop);
+    }
+
     // Calls found for every class, on the thread it's started from.
     public async Task Run(Action<Building, Tally> found, CancellationToken stop)
     {
         var left = new List<(string ns, Building building)>();
         foreach (var c in all) if (Skips(c.building.Class)) found(c.building, default); else left.Add(c);
-        while (left.Count > 0)
+        for (var n = 0; left.Count > 0 || !Errands.IsEmpty; n++)
         {
             while (Paused) await Task.Delay(500, stop);
+            if (n % Between == 0 || left.Count == 0) { await Errand(stop); if (left.Count == 0) continue; }
             if (Due() is var due and >= 0) { await Recount(due, found, stop); continue; }
             var (ns, building) = Take(left);
             var tally = await Count(ns, building, found, stop);
