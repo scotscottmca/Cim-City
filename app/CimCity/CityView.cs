@@ -145,7 +145,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
     IEnumerable<Piece> Paved(Block block) => block.Buildings.Select(b => Scenery.Ground(b, _sizes[b])).OfType<Piece>().Concat(block.Paving);
     IEnumerable<Piece> Upright(Block block) => block.Others.Where(p => p != _left).Concat(block.Buildings.Where(b => b != _taken).Select(b => Scenery.House(b, _sizes[b])))
         .Concat(block.Buildings.Where(_marks.ContainsKey).SelectMany(b => Scenery.Around([b.At], _marks[b])))
-        .Concat(block.Buildings.Where(_boarded.Contains).SelectMany(b => Scenery.Boards(b, _sizes[b])));
+        .Concat(block.Buildings.Where(_boarded.Contains).SelectMany(b => Scenery.Boards(b)));
 
     // The building grows or shrinks to its size, at once. While the user is inside one, nothing on the map is drawn again until they leave or read it again.
     internal void Resize(Building b, int size)

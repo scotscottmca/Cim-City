@@ -74,6 +74,7 @@ public partial class SceneTest
             AssertThat(SignText).Contains(duty == Duty.Police ? "notes.exe" : "Ethernet Controller: It has no driver (code 28).");
             city._GuiInput(new InputEventMouseMotion { Position = city.On(new Vector2(b.At.X, b.At.Y), .1f) });
             AssertThat(SignText).Contains(name).Contains(duty == Duty.Police ? "Police: Not responding" : "Fire: Device problem");
+            await _runner.AwaitMillis(300);
             ShotOfAll($"emergency-sign-{duty}-{choice}");
         }
         // The ambulance has been, and both patients are in hospital.

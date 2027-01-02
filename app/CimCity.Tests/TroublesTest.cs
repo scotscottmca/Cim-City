@@ -358,6 +358,19 @@ public class TroublesTest
         AssertThat(Looks.Read("<Event/>") == null && Looks.Read("no") == null).IsTrue();
     }
 
+    [TestCase]
+    public void HowAProcessEndedCanBeAskedLater()
+    {
+        using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c pause & exit 5") { RedirectStandardInput = true, RedirectStandardOutput = true, CreateNoWindow = true })!;
+        var exit = Looks.Windows.Hold(new Proc(p.Id, "cmd.exe", DateTime.UtcNow, 0, 0))!;
+        AssertThat(exit.Code() == null).IsTrue();   // it still runs
+        p.StandardInput.WriteLine();
+        AssertThat(p.WaitForExit(20000)).IsTrue();
+        AssertThat(exit.Code() == 5).IsTrue();
+        exit.Close();
+        AssertThat(Looks.Windows.Hold(new Proc(4, "System", DateTime.UtcNow, 0, 0))?.Code() == null).IsTrue();
+    }
+
     // Every watch works for whoever runs this, or says why it can't. What it finds depends on the device, and nothing is fine too.
     [TestCase]
     public async Task ItLooksAtThisDevice()

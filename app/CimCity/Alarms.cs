@@ -49,7 +49,7 @@ public partial class Alarms : VBoxContainer
         _count.Text = all.Count == 0 ? "Nothing is wrong, as far as this app can see." : all.Count > Most ? $"{all.Count:N0} problems. These are the first {Most}." : all.Count == 1 ? "1 problem" : $"{all.Count} problems";
         foreach (var t in all.Take(Most)) AddRow(t, where(t));
         var not = string.Join("\n", unseen.Select(u => $"{char.ToUpperInvariant(u.Key[0])}{u.Key[1..]}: {u.Value}"));
-        _unseen.Text = not == "" ? "" : $"What it couldn't look at, which says nothing about whether it's fine:\n{not}";
+        _unseen.Text = not == "" ? "" : $"The app couldn't check these, so it can't tell whether they're fine:\n{not}";
         if (had < 0) return;
         if (_rows.Count == 0) _close.GrabFocus();
         else ButtonOf(_rows.Find(r => r.GetMeta("key").AsString() == key) ?? _rows[Math.Min(had, _rows.Count - 1)]).GrabFocus();

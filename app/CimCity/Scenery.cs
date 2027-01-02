@@ -52,7 +52,7 @@ static class Scenery
     }
 
     // Over the front of the building of a class that was deleted, until the garbage truck takes it away.
-    public static IEnumerable<Piece> Boards(Building b, int size) => Art.Find("boards") is { } boards ? [new(boards, House(b, size).Turn, b.At.X, b.At.Y)] : Around([b.At], Mark.Roadworks);
+    public static IEnumerable<Piece> Boards(Building b) => Art.Find("boards") is { } boards ? [new(boards, (System.Array.IndexOf(Cell.Ways, b.Front - b.At) + 2) % 4, b.At.X, b.At.Y)] : Around([b.At], Mark.Roadworks);
 
     // The half of the road in front of a building, closed while a crew works there. The crew's truck stands in the middle.
     public static IEnumerable<Piece> Site(Building b)
