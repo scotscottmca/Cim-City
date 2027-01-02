@@ -45,7 +45,7 @@ Three services come to the building of the class that something is wrong with. T
 | | A program or service that failed three times in an hour, or a program that ended with an error three times in ten minutes and was started again | Those events, and what runs every 2 seconds |
 | **Fire crew** | A device with a problem code | `Win32_PnPEntity`, every 5 minutes |
 | | A disk that isn't healthy, or says that it will fail soon | `MSFT_PhysicalDisk` and, for an administrator, `MSStorageDriver_FailurePredictStatus`, every 10 minutes |
-| | Heat, on two looks 2 minutes apart: within 5 degrees of the PC's own limit, over 95 °C, or when Windows slows the PC down for it | `Win32_PerfFormattedData_Counters_ThermalZoneInformation` and, for an administrator, `MSAcpi_ThermalZoneTemperature` |
+| | Heat, on two looks 2 minutes apart: within 5 degrees of the PC's own limit, over 95 °C, or when Windows slows the PC down for it | Windows' performance counters for thermal zones and, for an administrator, `MSAcpi_ThermalZoneTemperature` |
 | | A battery that Windows calls bad, that's almost empty, or that holds less than half of what it did when it was new | `Win32_Battery`, `BatteryStaticData` and `BatteryFullChargedCapacity`, every 5 minutes |
 
 - **The list:** the button at the bottom of the window counts them, such as "Police 1 · Ambulance 2 · Fire 3". It opens a list that says what each one is, since when, and what you could do about it. **Go there** moves the map to its building. Pointing at the building, at a vehicle or at the hospital tells it too.

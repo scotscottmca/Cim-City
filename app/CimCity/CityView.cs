@@ -65,7 +65,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
         StretchMode = StretchModeEnum.Scale;
         FocusMode = FocusModeEnum.Click;
         Resized += Fit;
-        MouseExited += () => Pointed?.Invoke(null, null);
+        MouseExited += () => { Pointer = null; Pointed?.Invoke(null, null); };
     }
 
     static Label BlueSign()

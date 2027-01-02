@@ -264,6 +264,7 @@ public partial class Main : Control   // and Main.Tour.cs and Main.Emergency.cs
         if (!CanGoIn(b)) return;
         _awaited = null;
         EndTour();
+        _alarms?.Close();   // its panel goes there
         // A crew may change the building's size while it's read: the user is in the one that they chose.
         var (visit, ns, size) = (++_visits, _homes[b].place.Town.Path, _city.SizeOf(b));
         var most = Art.Holds(size);

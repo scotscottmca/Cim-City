@@ -65,7 +65,7 @@ public partial class Alarms : VBoxContainer
         kind.AddThemeColorOverride("font_color", new Color(Services[t.Duty].colour));
         lines.AddChild(kind);
         lines.AddChild(Words(t.Who, 15));
-        lines.AddChild(Words($"{t.Says} {(t.Past ? "At" : "Since")} {When(t.Since)}.", 13));
+        lines.AddChild(Words($"{t.Says} {(t.Past ? "At" : "Seen since")} {When(t.Since)}.", 13));
         lines.AddChild(Words($"What you can do: {t.Try}", 13, true));
         lines.AddChild(Words(at.where, 13, true));
         var go = Inside.Edged(new Button { Name = "Go", Text = "Go there", TooltipText = "Move the map to its building", Disabled = !at.there, SizeFlagsHorizontal = SizeFlags.ShrinkEnd });

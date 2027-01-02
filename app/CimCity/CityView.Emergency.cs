@@ -41,12 +41,12 @@ public partial class CityView
     bool _on, _wasOn;
     internal Vector2? Pointer { get; private set; }   // where the user last pointed
 
-    // These drive or stand with their lights on.
+    // These drive or stand with their lights on. Where the processor draws, the lights don't blink: each time would draw the whole city again.
     internal void Flash(IReadOnlyList<(Piece at, Color colour)> vehicles, double delta)
     {
         _lights = [.. vehicles.Select(v => v.at)];
         _blinking = (_blinking + delta) % (Blink * 2);
-        _on = Still || _blinking < Blink;
+        _on = Still || _half || _blinking < Blink;
         while (_lamps.Count < vehicles.Count)
         {
             Node lamp = _threeD ? new OmniLight3D { OmniRange = .9f, LightEnergy = 1.6f, LightSpecular = 0 } : new PointLight2D { Texture = Glow(), Energy = .9f };

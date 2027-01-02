@@ -88,7 +88,8 @@ public partial class SceneTest
         AssertThat(Summary.Text).IsEqual("Police 0 · Ambulance 1 · Fire 0");   // what happened stays for an hour
     }
 
-    // A fire engine can stand there for days. While nothing moves, the city is drawn only when its lights change.
+    // A fire engine can stand there for days. While nothing moves, the city is drawn only when its lights change, and not
+    // at all where the processor draws.
     [TestCase]
     public async Task AVehicleThatStandsCostsLittle()
     {
@@ -99,7 +100,8 @@ public partial class SceneTest
         city.Still = false;
         var before = city.Draws;
         await _runner.AwaitMillis(3000);
-        AssertThat(city.Draws - before).IsBetween(3, 8);
+        if (Drawing.IsSoftware(RenderingServer.GetVideoAdapterName())) AssertThat(city.Draws - before).IsEqual(0);
+        else AssertThat(city.Draws - before).IsBetween(3, 8);
     }
 
     [TestCase]
@@ -112,7 +114,7 @@ public partial class SceneTest
         await Press(Key.Enter);
         AssertThat(Alarms.Visible && !List.IsVisibleInTree()).IsTrue();
         AssertThat(Alarms.Rows.Count).IsEqual(3);
-        AssertThat(Says(Alarms.Rows[0])).StartsWith("Police: Not responding|notes.exe|Its window \"My notes\" doesn't respond. Since ").Contains("What you can do: ").Contains("(Win32_Process)");
+        AssertThat(Says(Alarms.Rows[0])).StartsWith("Police: Not responding|notes.exe|Its window \"My notes\" doesn't respond. Seen since ").Contains("What you can do: ").Contains("(Win32_Process)");
         AssertThat(Says(Alarms.Rows[1])).StartsWith("Ambulance: Service isn't running|Print Spooler|");
         AssertThat(Says(Alarms.Rows[2])).StartsWith("Fire: Device problem|Ethernet Controller|It has no driver (code 28).");
         AssertThat(Alarms.ButtonOf(Alarms.Rows[0]).HasFocus()).IsTrue();
@@ -149,7 +151,7 @@ public partial class SceneTest
     public async Task ReadsThatFailCallNobody()
     {
         static Exception No() => new UnauthorizedAccessException("not for you");
-        (Main.Looks, Main.Pace) = (new Looks { Hung = () => throw No(), Services = () => throw No(), Events = _ => throw No(), Ask = (_, _, _) => throw No() }, .1);
+        (Main.Looks, Main.Pace) = (new Looks { Hung = () => throw No(), Services = () => throw No(), Events = _ => throw No(), Ask = (_, _, _) => throw No(), Zones = () => throw No() }, .1);
         var (main, city) = await OpenCity();   // with a class and a namespace that can't be read either
         await Until(() => Summary.Text == "No emergencies");
         await _runner!.AwaitMillis(1000);

@@ -21,13 +21,14 @@ sealed record Looks
     public Func<string, ServiceStart?> Start { get; init; } = _ => null;
     public Func<string, Feed> Events { get; init; } = _ => new(() => [], () => { });   // of the log with this name
     public Func<string, string, CancellationToken, IReadOnlyList<IReadOnlyDictionary<string, object?>>> Ask { get; init; } = (_, _, _) => [];   // a namespace and a WMI query
+    public Func<IReadOnlyList<IReadOnlyDictionary<string, object?>>> Zones { get; init; } = () => [];   // how warm each thermal zone is
     public Func<Proc, Exit?> Hold { get; init; } = _ => null;
     public Func<TimeSpan> Up { get; init; } = () => TimeSpan.FromDays(1);
     public Func<DateTime> Clock { get; init; } = () => DateTime.UtcNow;
 
     public static readonly Looks Windows = new()
     {
-        Hung = HungWindows, Services = ListServices, Start = StartOf, Events = Subscribe, Ask = Wmi.Ask, Hold = HoldProcess, Up = () => TimeSpan.FromMilliseconds(Environment.TickCount64)
+        Hung = HungWindows, Services = ListServices, Start = StartOf, Events = Subscribe, Ask = Wmi.Ask, Zones = ThermalZones, Hold = HoldProcess, Up = () => TimeSpan.FromMilliseconds(Environment.TickCount64)
     };
 
     // ---------- windows that don't answer, of this user's own session ----------
@@ -133,6 +134,59 @@ sealed record Looks
             return new(start, key.GetValue("DelayedAutostart") is 1, triggers?.SubKeyCount > 0);
         }
         catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException) { return null; }
+    }
+
+    // ---------- heat ----------
+
+    [DllImport("pdh.dll", CharSet = CharSet.Unicode)] static extern uint PdhOpenQuery(string? from, IntPtr user, out IntPtr query);
+    [DllImport("pdh.dll", CharSet = CharSet.Unicode)] static extern uint PdhAddEnglishCounter(IntPtr query, string path, IntPtr user, out IntPtr counter);
+    [DllImport("pdh.dll")] static extern uint PdhCollectQueryData(IntPtr query);
+    [DllImport("pdh.dll", CharSet = CharSet.Unicode)] static extern uint PdhGetFormattedCounterArray(IntPtr counter, uint format, ref int size, out int count, IntPtr into);
+    [DllImport("pdh.dll")] static extern uint PdhCloseQuery(IntPtr query);
+
+    // What Win32_PerfFormattedData_Counters_ThermalZoneInformation says, from Windows' own counters: reading that class would start a service, the WMI
+    // Performance Adapter, for two minutes each time.
+    static unsafe IReadOnlyList<IReadOnlyDictionary<string, object?>> ThermalZones()
+    {
+        static void Check(uint status) { if (status != 0) throw new InvalidOperationException($"Windows didn't give its counters: 0x{status:X8}"); }
+        Check(PdhOpenQuery(null, 0, out var query));
+        try
+        {
+            var counters = new List<(string name, IntPtr counter)>();
+            foreach (var (name, path) in new[] { ("HighPrecisionTemperature", "High Precision Temperature"), ("ThrottleReasons", "Throttle Reasons"), ("PercentPassiveLimit", "% Passive Limit") })
+            {
+                var status = PdhAddEnglishCounter(query, $@"\Thermal Zone Information(*)\{path}", 0, out var counter);
+                if (status is 0xC0000BB8 or 0xC0000BB9) return [];   // this PC, such as a virtual one, has no such counters
+                Check(status);
+                counters.Add((name, counter));
+            }
+            var collected = PdhCollectQueryData(query);
+            if (collected is 0x800007D5) return [];   // it has no zones
+            Check(collected);
+            var zones = new Dictionary<string, Dictionary<string, object?>>();
+            foreach (var (name, counter) in counters)
+            {
+                var size = 0;
+                if (PdhGetFormattedCounterArray(counter, 0x400, ref size, out _, 0) != 0x800007D2) continue;   // it always asks for more room first
+                var at = Marshal.AllocHGlobal(size);
+                try
+                {
+                    if (PdhGetFormattedCounterArray(counter, 0x400, ref size, out var count, at) != 0) continue;
+                    for (var n = 0; n < count; n++)
+                    {
+                        // PDH_FMT_COUNTERVALUE_ITEM: a name, whether the value is good, and the value
+                        var one = (byte*)at + n * 24;
+                        var zone = Marshal.PtrToStringUni(*(IntPtr*)one)!;
+                        if (*(uint*)(one + 8) > 1) continue;
+                        if (!zones.TryGetValue(zone, out var row)) zones[zone] = row = new() { ["Name"] = zone };
+                        row[name] = *(long*)(one + 16);
+                    }
+                }
+                finally { Marshal.FreeHGlobal(at); }
+            }
+            return [.. zones.Values];
+        }
+        finally { _ = PdhCloseQuery(query); }
     }
 
     // ---------- the event logs: Windows is asked once, and keeps what's new for us ----------

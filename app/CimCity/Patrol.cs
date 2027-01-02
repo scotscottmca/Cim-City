@@ -27,7 +27,7 @@ sealed class Patrol(Looks looks, Action<string> log)
     // Calls found with what there is to change in what's known, on the thread it's on.
     public Task Run(Action<Action<Troubles>> found, CancellationToken stop)
     {
-        var (hung, services, heat, repeats) = (new HungWatch(), new ServiceWatch(), new HeatWatch(), new Repeats());
+        var (hung, services, heat, acpi, repeats) = (new HungWatch(), new ServiceWatch(), new HeatWatch(), new HeatWatch(), new Repeats());
         var feeds = new Dictionary<string, Feed>();
         var unsaid = false;
         DateTime Now() => looks.Clock();
@@ -52,9 +52,6 @@ sealed class Patrol(Looks looks, Action<string> log)
         Task Rows(Watch w, string ns, string query, Action<IReadOnlyList<IReadOnlyDictionary<string, object?>>> use) => Get(w, t => looks.Ask(ns, query, t), use);
         Task Each(Watch w, string ns, string query, Func<IReadOnlyDictionary<string, object?>, DateTime, Trouble?> rule) =>
             Rows(w, ns, query, rows => Report(w.What, [.. rows.Select(r => rule(r, Now())).OfType<Trouble>()]));
-        // ACPI's zones and the counters' are the same ones, so heat seen by either is enough.
-        Watch Zones(string what, string ns, string query, HeatWatch twice, Func<IReadOnlyDictionary<string, object?>, DateTime, Trouble?> rule) =>
-            new(what, 120, w => Rows(w, ns, query, rows => Report(w.What, twice.Look(rows.Select(r => rule(r, Now()))))));
         Watch Log(string name) => new($"the {name} event log", 2, async w =>
         {
             IReadOnlyList<LogEvent> news = [];
@@ -87,8 +84,8 @@ sealed class Patrol(Looks looks, Action<string> log)
             new("devices", 300, w => Each(w, cimv2, "SELECT Name, DeviceID, ConfigManagerErrorCode FROM Win32_PnPEntity WHERE ConfigManagerErrorCode <> 0", Rules.Device)),
             new("the health of disks", 600, w => Each(w, storage, "SELECT FriendlyName, HealthStatus, OperationalStatus FROM MSFT_PhysicalDisk", Rules.Disk)),
             new("the disks' own check (SMART)", 600, w => Each(w, wmi, "SELECT InstanceName, PredictFailure FROM MSStorageDriver_FailurePredictStatus", Rules.Smart)),
-            Zones("temperatures (ACPI)", wmi, "SELECT InstanceName, CurrentTemperature, CriticalTripPoint FROM MSAcpi_ThermalZoneTemperature", heat, Rules.Heat),
-            Zones("temperatures", cimv2, "SELECT Name, HighPrecisionTemperature, ThrottleReasons, PercentPassiveLimit FROM Win32_PerfFormattedData_Counters_ThermalZoneInformation", new(), Rules.Zone),
+            new("temperatures (ACPI)", 120, w => Rows(w, wmi, "SELECT InstanceName, CurrentTemperature, CriticalTripPoint FROM MSAcpi_ThermalZoneTemperature", rows => Report(w.What, acpi.Look(rows.Select(r => Rules.Heat(r, Now())))))),
+            new("temperatures", 120, w => Get(w, _ => looks.Zones(), rows => Report(w.What, heat.Look(rows.Select(r => Rules.Zone(r, Now())))))),
             new("the battery", 300, async w =>
             {
                 IReadOnlyList<IReadOnlyDictionary<string, object?>> there = [];

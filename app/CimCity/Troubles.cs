@@ -80,7 +80,7 @@ static class Rules
                     7011 => Service(1, "It didn't answer in time when Windows asked it something."),
                     7022 => Service(0, "It hung while it was starting."),
                     7023 => Service(0, $"It ended with an error{Why(At(1))}"),
-                    7024 => Service(0, $"It ended with an error of its own{Why(At(1))}"),
+                    7024 => Service(0, $"It ended with an error of its own{(At(1) == "" ? "" : $" ({At(1).TrimStart('%')})")}."),
                     7031 or 7034 => Service(0, "It stopped unexpectedly."),
                     7038 => Service(0, $"It couldn't sign in as {(At(1) == "" ? "its account" : At(1))}{Why(At(2))}") is { } t ? t with { Try = "Check the account and its password in Services, on the service's Log On tab." } : null,
                     _ => null
@@ -100,7 +100,7 @@ static class Rules
     static readonly string[] Crashes = ["APPCRASH", "MoAppCrash", "BEX", "MoBEX", "CLR", "InPageError"];
 
     // "%%1053" is the number of one of Windows' own messages.
-    static string Why(string code) => code == "" ? "." : int.TryParse(code.TrimStart('%'), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? $": {Message(n)}" : $": {code}";
+    static string Why(string code) => code == "" ? "." : int.TryParse(code.TrimStart('%'), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? $": {Message(n)}" : $": {code.TrimStart('%')}.";
     static string Message(int code) => $"{new Win32Exception(code).Message.TrimEnd('.')} ({code}).";
 
     // ---------- hardware. Each row is one instance, and a value that isn't there says nothing ----------
@@ -167,7 +167,7 @@ static class Rules
         return t < limit ? null : new(Ill.Heat, Named(Text(row, "InstanceName"), "A thermal zone"), $"It's {t:0} °C.", Cool, now);
     }
 
-    // The same zones as performance counters, which a standard user may read. Bit 1 of the reasons is that heat is what slows it down.
+    // The same zones as Windows' performance counters, which a standard user may read. Bit 1 of the reasons is that heat is what slows it down.
     public static Trouble? Zone(IReadOnlyDictionary<string, object?> row, DateTime now)
     {
         var t = Celsius(Number(row, "HighPrecisionTemperature"));

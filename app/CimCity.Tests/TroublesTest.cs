@@ -317,7 +317,7 @@ public class TroublesTest
     public async Task AReadThatFailsIsNoTrouble(string how)
     {
         Exception No() => how switch { "denied" => new UnauthorizedAccessException("not for you"), "slow" => new TimeoutException("no answer"), _ => new InvalidOperationException("broken") };
-        var looks = new Looks { Hung = () => throw No(), Services = () => throw No(), Events = _ => throw No(), Ask = (_, _, _) => throw No() };
+        var looks = new Looks { Hung = () => throw No(), Services = () => throw No(), Events = _ => throw No(), Ask = (_, _, _) => throw No(), Zones = () => throw No() };
         var (all, log) = await Patrolling(looks, .0005, 1500);
         AssertThat(Say(all.Now(DateTime.UtcNow))).IsEqual("");
         AssertThat(all.Unseen.Count).IsEqual(10);
@@ -333,7 +333,6 @@ public class TroublesTest
         {
             "Win32_PnPEntity" => [Row(("Name", "Device"), ("ConfigManagerErrorCode", 28u))],
             "MSFT_PhysicalDisk" => [Row(("FriendlyName", "Disk"), ("HealthStatus", (ushort)2))],
-            "Win32_PerfFormattedData_Counters_ThermalZoneInformation" => [Zone(99)],
             "Win32_Battery" => [Row(("Name", "Battery"), ("Status", "Pred Fail"))],
             "BatteryStaticData" => [Row(("DesignedCapacity", 50000u))],
             "BatteryFullChargedCapacity" => [Row(("FullChargedCapacity", 10000u))],
@@ -341,11 +340,11 @@ public class TroublesTest
         };
         var looks = new Looks
         {
-            Hung = () => [hung], Services = () => [new("A", "A", 1), new("B", "B", 2)], Start = _ => new(2), Ask = Ask,
-            Clock = Faster(200),   // the patrol's 10 seconds pass in 50 ms
+            Hung = () => [hung], Services = () => [new("A", "A", 1), new("B", "B", 2)], Start = _ => new(2), Ask = Ask, Zones = () => [Zone(99)],
+            Clock = Faster(20),
             Events = log => { var first = true; return new(() => { if (!first) return []; first = false; return log == "System" ? [Scm(7034, "C", "1") with { At = DateTime.UtcNow }] : [Crash("d.exe") with { At = DateTime.UtcNow }]; }, () => { }); }
         };
-        var (all, _) = await Patrolling(looks, 1, 3000);
+        var (all, _) = await Patrolling(looks, .05, 2000);
         AssertThat(string.Join(" ", all.Now(DateTime.UtcNow).Select(t => t.Kind).Distinct().Order())).IsEqual("Hung StuckService NotRunning ServiceFailed Crashed Device Disk Heat Battery");
     }
     static Func<DateTime> Faster(double times) { var start = DateTime.UtcNow; return () => start + (DateTime.UtcNow - start) * times; }
@@ -372,6 +371,7 @@ public class TroublesTest
         foreach (var what in new[] { "services", "windows that don't respond", "the System event log", "the Application event log", "devices", "the health of disks" })
             AssertThat(all.Unseen.GetValueOrDefault(what, "seen")).IsEqual("seen");
         AssertThat(all.Unseen.Values.All(v => v.Length > 5)).IsTrue();
+        foreach (var z in Looks.Windows.Zones()) Console.WriteLine(string.Join(", ", z.Select(v => $"{v.Key} {v.Value}")));
         AssertThat(Looks.Windows.Services().Count).IsGreater(50);
         AssertThat(Looks.Windows.Start("EventLog")!.Start).IsEqual(2);
     }
