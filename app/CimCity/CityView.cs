@@ -313,7 +313,7 @@ public partial class CityView : TextureRect   // and the CityView.*.cs files
             uniform float strength;
             varying flat float cell;
             void vertex() { cell = INSTANCE_CUSTOM.x; }
-            void fragment() { COLOR = texture(sheet, vec3(UV, cell)) * vec4(1.0, 1.0, 1.0, strength); }
+            void fragment() { COLOR *= texture(sheet, vec3(UV, cell)) * vec4(1.0, 1.0, 1.0, strength); }   // what it was is the node's Modulate
             """ };
         ShaderMaterial From(string sheet, int cell, float strength)
         {
