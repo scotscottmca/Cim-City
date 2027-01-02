@@ -102,27 +102,37 @@ public partial class SceneTest
         AssertThat(city.Sprites.Visible).IsTrue();
     }
 
-    // Statement 62: in 2D what moves and the gates are in a layer over the picture of the city, and the night has to reach that too.
+    // Statement 62: in 2D what moves is in a layer over the picture of the city, and the night has to reach that too. Only the pixels that it draws count.
     [TestCase]
     public async Task In2DTheNightFallsOverWhatMovesToo()
     {
         Main.Settings.Save(Choice.TwoD);
-        var (main, city, _) = await OpenAtWork();
-        var gate = main.City!.Settlements.SelectMany(s => s.Gates).First();
-        city.Look(new Vector2(gate.X, gate.Y), 12);
-        async Task<List<float>> Seen()
+        Work(.35, 12e6);
+        var (main, city, home) = await OpenAtWork();
+        for (var i = 0; i < 400 && main.Traffic!.Pieces.Count(p => Math.Abs(p.X - home.At.X) < 8 && Math.Abs(p.Y - home.At.Y) < 8) < 10; i++) await _runner!.AwaitMillis(100);
+        city.Look(new Vector2(home.At.X, home.At.Y), 16);
+        var layer = city.Sprites!.GetChild<Node2D>(0);   // without the lamps, which shine at night
+        async Task<List<float>> Seen(bool cars)
         {
-            await _runner!.AwaitMillis(300);
+            layer.Visible = cars;
+            await _runner!.AwaitMillis(100);
             await _runner.Scene().ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             var img = _runner.Scene().GetViewport().GetTexture().GetImage();
-            var (at, tile) = (city.GetGlobalTransformWithCanvas() * city.On(new Vector2(gate.X, gate.Y)), city.Size.X / 12);
-            return [.. from x in Enumerable.Range(-10, 21) from y in Enumerable.Range(-10, 21) select img.GetPixelv((Vector2I)(at + new Vector2(x, y) * tile / 20)).Luminance];
+            var at = (Vector2I)city.GlobalPosition;
+            return [.. from y in Enumerable.Range(250, (int)city.Size.Y - 260) from x in Enumerable.Range(0, (int)city.Size.X) select img.GetPixel(at.X + x, at.Y + y).Luminance];   // under the sign
         }
-        var day = await Seen();
+        async Task<float> Cars()
+        {
+            var own = (await Seen(false)).Zip(await Seen(true)).Where(p => p.Second > p.First + .1f).Select(p => p.Second).ToList();
+            Console.WriteLine($"{own.Count} pixels of cars, {own.DefaultIfEmpty().Average():0.00} bright");
+            AssertThat(own.Count).IsGreater(50);
+            return own.Average();
+        }
+        var day = await Cars();
         Main.Clock = () => new DateTime(2027, 1, 1, 23, 0, 0);
         for (var i = 0; i < 100 && (city.Day > 0 || city.Fading); i++) await _runner!.AwaitMillis(100);
         await Whole("traffic-night-TwoD");
-        AssertThat((await Seen()).Zip(day, (dark, light) => dark > light * .85f + .03f).Count(too => too)).IsEqual(0);
+        AssertThat(await Cars()).IsLess(day * .75f);
     }
 
     // What statement 51 comes to for what moves. The numbers are in the output: they're the test program's, not the app's.

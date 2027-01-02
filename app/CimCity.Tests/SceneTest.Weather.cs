@@ -207,9 +207,10 @@ public partial class SceneTest
         await Weather(city, 30, 40, Sky.Cloudy);
         CityView.Hold = 3;
         await _runner!.AwaitMillis(500);
-        var drawn = city.Draws;
+        var (drawn, moved) = (city.Draws, city.Moves);
         for (var i = 0; i < 20; i++) { (_cpu, _used) = (i % 2 == 0 ? 60 : 30, 30 + i * 2); await _runner.AwaitMillis(250); }
-        AssertThat(city.Draws - drawn).IsBetween(1, 3);
+        // In 3D the traffic lights that change are part of the picture (#88).
+        AssertThat(city.Draws - drawn - (city.Sprites == null ? city.Moves - moved : 0)).IsBetween(1, 3);
     }
 
     [TestCase]
