@@ -228,6 +228,7 @@ public partial class SceneTest
     {
         var (main, city) = await OpenTown(new Wrong());
         var b = At(main, "Win32_Process");
+        var orphans = (int)Performance.GetMonitor(Performance.Monitor.ObjectOrphanNodeCount);
         if (how == "inside")
         {
             LookAt(city, b);
@@ -244,7 +245,10 @@ public partial class SceneTest
         if (how == "search") AssertThat(Finder.Rows.Count).IsEqual(0);
         else await WaitOutside();
         AssertThat(main.Tour == null).IsTrue();
+        await Until(() => main.Garbage.Out.Count == 1);   // the truck is sent a moment later
         await Until(() => main.Garbage.Out.Count == 0, 90);
+        // What was taken down is gone, not only out of the window.
+        AssertThat((int)Performance.GetMonitor(Performance.Monitor.ObjectOrphanNodeCount)).IsLessEqual(orphans);
     }
 
     // What's wrong with this very device, if anything is. Nobody has to come, and nothing may break.
