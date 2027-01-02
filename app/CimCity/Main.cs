@@ -12,7 +12,7 @@ using Godot;
 using Microsoft.Win32;
 using Env = System.Environment;
 
-public partial class Main : Control   // and Main.Tour.cs, Main.Light.cs and Main.Weather.cs and Main.Traffic.cs and Main.Emergency.cs
+public partial class Main : Control   // and Main.Tour.cs, Main.Light.cs and Main.Weather.cs and Main.Traffic.cs and Main.Emergency.cs and Main.Transit.cs
 {
     static readonly TimeSpan NamespaceLimit = TimeSpan.FromSeconds(60), ClassLimit = TimeSpan.FromSeconds(30);
     internal static TimeSpan CrowdLimit = TimeSpan.FromSeconds(45);   // to read all of a big class: the tests change it
@@ -169,6 +169,7 @@ public partial class Main : Control   // and Main.Tour.cs, Main.Light.cs and Mai
         _census = new Census(_reader, _homes.Select(h => (h.Value.place.Town.Path, h.Key)).ToList()) { Fresh = Fresh, Often = Often };
         _crews = new Crews(City!);
         StartTraffic();
+        StartTransit();
         Follow();
         _ = Task.Run(() => _pulse.Run(_snapshots.Enqueue, _stop.Token));
         StartWeather();
@@ -258,8 +259,10 @@ public partial class Main : Control   // and Main.Tour.cs, Main.Light.cs and Mai
     void PutUpSign(Building? b, Settlement? closed)
     {
         var sign = GetNode<Control>("%Sign");
-        sign.Visible = b != null || closed != null;
-        if (b != null) sign.GetNode<Label>("Text").Text = $"{Named(b.Class)}\n{_homes[b].place.Town.Path}, {_homes[b].district.Name}\n{Residents(b)}{Busy(b)}{(!CanGoIn(b) ? "" : !Opens(b) ? "\nClick to see its properties" : "\nClick to go inside")}{Wrong(b)}";
+        var transit = TransitSign(b, closed);
+        sign.Visible = b != null || closed != null || transit != null;
+        if (transit != null) sign.GetNode<Label>("Text").Text = transit;
+        else if (b != null) sign.GetNode<Label>("Text").Text = $"{Named(b.Class)}\n{_homes[b].place.Town.Path}, {_homes[b].district.Name}\n{Residents(b)}{Busy(b)}{Facts(b)}{(!CanGoIn(b) ? "" : !Opens(b) ? "\nClick to see its properties" : "\nClick to go inside")}{Wrong(b)}";
         else if (closed?.Town.Problem is { } p) sign.GetNode<Label>("Text").Text = $"{closed.Town.Path}\n{Whole(p)}";
     }
 
@@ -281,6 +284,7 @@ public partial class Main : Control   // and Main.Tour.cs, Main.Light.cs and Mai
         _awaited = null;
         EndTour();
         _alarms?.Close();   // its panel goes there
+        LeaveMetro();
         // A crew may change the building's size while it's read: the user is in the one that they chose.
         var (visit, ns, size) = (++_visits, _homes[b].place.Town.Path, _city.SizeOf(b));
         var most = Art.Holds(size);
@@ -327,7 +331,7 @@ public partial class Main : Control   // and Main.Tour.cs, Main.Light.cs and Mai
         }
     }
 
-    void Enter(Building b, string ns) => _inside.Enter(b == _city.Landmark ? "The computer" : Names.Friendly(b.Class), b.Class, ns);   // the tower has no inside: the view goes to it, and the panel tells about it
+    void Enter(Building b, string ns) => _inside.Enter(b == _city.Landmark ? "The computer" : Names.Friendly(b.Class), b.Class, ns + Facts(b));   // the tower has no inside: the view goes to it, and the panel tells about it
 
     // All of a class's instances, or why there are none. Null when the user has left in the meantime.
     sealed record Found(IReadOnlyList<Resident>? Residents, Unreadable? Problem, bool Cut = false);
@@ -611,6 +615,7 @@ public partial class Main : Control   // and Main.Tour.cs, Main.Light.cs and Mai
             c.SetText(0, Named(name));
             c.SetMetadata(0, name);
         }
+        if (town.ProvidersProblem is { } z) _log.Write($"{town.Path}, its providers: {Text(z)} ({z.Reason})");
         _log.Write($"{town.Path}: {(town.Problem is { } x ? $"{Text(x)} ({x.Reason})" : $"{town.Classes.Count} classes listed")}");
         if (town.InsideProblem is { } y && town.Problem == null) _log.Write($"{town.Path}, namespaces inside: {Text(y)} ({y.Reason})");
         _heading.Text = $"Reading this device's namespaces... {_order.Count:N0} so far";
