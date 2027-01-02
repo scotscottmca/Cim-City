@@ -4,11 +4,14 @@ description: "Where CimCity stands as of January 1, 2027: what's shipped, what's
 
 # Project status
 
-**January 1, 2027.** This repository started fresh on November 24, 2026 from the archive repository's main. The archive keeps the full history, the old issue numbers (#1 to #184) and the long status notes with every measurement.
+**January 2, 2027.** This repository started fresh on November 24, 2026 from the archive repository's main. The archive keeps the full history, the old issue numbers (#1 to #184) and the long status notes with every measurement.
 
 **The owner's rule for now:** no performance or device testing until feature work is done. It was lifted for the validation of phase 1 on January 1, 2027 (`docs/intent/phase-1.md`). Functional suites (smoke, live, zoom, a11y, story) still run on every PR.
 
 ## Shipped
+
+January 2:
+- **The rewrite pauses in the background, and has a resource budget** (#92, closed): while the window is minimised, or another program is in use, nothing is drawn, counted or moved. `app/measure.ps1` holds the exported app to statement 51's limits, and CI fails above a ceiling. On the development machine, in 3D: 1.5% of the processor in view, 0.0% in the background, 0.1% minimised, 1.0% for reading WMI, and 865 MB of memory. In the same change, the plots for the city's own services and what traffic, emergencies and building sites share.
 
 January 1:
 - **Phase 1 of the rewrite is finished and validated** (`docs/intent/phase-1.md`): a table with every promise of the milestone "Explore the city" and what proves it, and a first baseline of processor use and memory for #92. One check is for later: a Session Host session (#140). Phase 2 is version 1, and starts with #92.
@@ -113,31 +116,35 @@ The machine this is developed on is a ConfigMgr site server with the client inst
 
 The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`, statement 42). Today's app gets fixes only. New features go into the rewrite, using the drift report as its checklist.
 
-1. **Start phase 2, version 1, with the resource budget (#92):** traffic (#88), emergency services (#90) and transit (#87) all add constant work, so the limits on processor use and memory should be tested first. The baseline says where to start: memory in 3D, reading WMI, and pausing in the background.
+1. **Finish phase 2's features:** traffic (#88), emergency services (#90), transit (#87), construction (#89), save and load (#91), weather (#143), and day and night (#144) are being built side by side, on the base that came with #92.
 2. **Polish the city's new look (#96):** the smallest size, which most classes have, has only two houses, so streets repeat. From far away the crossings look busy, and trees, fences and roadworks are hard to see.
 3. **On today's app:** decide on the browser opening after a script navigation (#111). Fixes only.
 4. **Before version 1 ships:** check 3D or 2D in a session that gets no graphics card on a server that has one (#140). The steps are in `docs/intent/smoke-rounds.md`.
 
 **Waiting on the owner:**
-- **A building that follows its class while the user is inside,** in real time: that's where the owner wants the interiors to end up (1 January 2027). It has no issue yet.
+- **A building that follows its class while the user is inside,** in real time: that's where the owner wants the interiors to end up (1 January 2027). The issue is #141.
 - **#6:** the signing choice and its secrets.
 
 ## Open issues
 
 | # | Priority | Milestone | Issue | Left |
 |---|---|---|---|---|
-| #87 | P2 | v1 | Rewrite: transit layers | Can start. |
-| #88 | P2 | v1 | Rewrite: real traffic | Can start. |
-| #90 | P2 | v1 | Rewrite: emergency services and garbage | Can start. |
-| #92 | P2 | v1 | Rewrite: resource budget and background pause | Can start. |
+| #87 | P2 | v1 | Rewrite: transit layers | Being built. |
+| #88 | P2 | v1 | Rewrite: real traffic | Being built. |
+| #90 | P2 | v1 | Rewrite: emergency services and garbage | Being built. |
 | #6 | P3 | v1 | Desktop: packaging and signing for Windows 11 | The signing choice and its secrets. No installer. |
-| #89 | P3 | v1 | Rewrite: construction for everything new | Can start. |
-| #91 | P3 | v1 | Rewrite: save and load a city | Can start. |
+| #89 | P3 | v1 | Rewrite: construction for everything new | Being built. |
+| #91 | P3 | v1 | Rewrite: save and load a city | Being built. |
 | #93 | P3 | v1 | Rewrite: relaunch as admin | Can start. |
 | #94 | P3 | v1 | Rewrite: usage ping | The Worker, the ping and the privacy page. |
 | #95 | P3 | v1 | Rewrite: carry over what's kept | Can start. |
 | #96 | P3 | v1 | Rewrite: ANIMPIC's art for the whole city | The city is done. Left: more houses and a clearer view from far away, then transit and traffic. |
 | #104 | P3 | v1 | Rewrite: Blender models for what ANIMPIC's packs lack | People. ANIMPIC's town pack has the garbage truck and the taxi. |
+| #141 | P3 | v1 | Rewrite: an open building follows its class in real time | Can start. |
+| #142 | P3 | v1 | Rewrite: the Services desk | Can start. |
+| #143 | P3 | v1 | Rewrite: weather, the processor as the sky and memory as a water tower | Being built. |
+| #144 | P3 | v1 | Rewrite: day and night follow the clock | Being built. |
+| #145 | P3 | v1 | Rewrite: the sample city | After save and load (#91). |
 | #140 | P4 | v1 | Rewrite: check 3D or 2D in a Session Host session before version 1 ships | Round 2 in `docs/intent/smoke-rounds.md`, with the build that's going to ship. |
 | #97 | P4 | v1 | Retire the browser viewer, export script and site | Blocked until the rewrite catches up. |
 | #105 | P3 | v1.5 | Rewrite: ConfigMgr city | After version 1. |
@@ -150,4 +157,4 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 | #101 | P4 |  | Device testing: run rounds unattended when device testing starts again | Parked until device testing starts again. |
 | #102 | P4 |  | Usage ping: consider a hosted analytics service | An idea for later. |
 
-23 open. Closed since the move: #81 (3D or 2D from the graphics adapter), #110 (the registry keys for controllers), #85 (the interiors), #84 (buildings, size and names), #86 (search, go direct and the taxi tour), #103 (the record of Kenney models), #83 (the city layout), #106 (going public), #79 (engine smoke test), #82 (every namespace), #80 (the app skeleton), #100 (the real app tested in CI), #109 (renderer caches) and #113 (the flaky check and the site deploy), #98 and #99 (the desktop app tested in CI, with real input), #5, #13, #14, #16, #19, #24, #50, #51 and #53 (built, or carried into the rewrite by #92, #95, #101 and #105), #78 (relabel as 0.9.0), #55, #61, #10, #7, #74, #75, #58, #62, #64 and #8 (replaced by rewrite issues #86, #88, #90, #92 and #96), #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).
+27 open. Closed since the move: #92 (the resource budget and the pause in the background), #81 (3D or 2D from the graphics adapter), #110 (the registry keys for controllers), #85 (the interiors), #84 (buildings, size and names), #86 (search, go direct and the taxi tour), #103 (the record of Kenney models), #83 (the city layout), #106 (going public), #79 (engine smoke test), #82 (every namespace), #80 (the app skeleton), #100 (the real app tested in CI), #109 (renderer caches) and #113 (the flaky check and the site deploy), #98 and #99 (the desktop app tested in CI, with real input), #5, #13, #14, #16, #19, #24, #50, #51 and #53 (built, or carried into the rewrite by #92, #95, #101 and #105), #78 (relabel as 0.9.0), #55, #61, #10, #7, #74, #75, #58, #62, #64 and #8 (replaced by rewrite issues #86, #88, #90, #92 and #96), #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).

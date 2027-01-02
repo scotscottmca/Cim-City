@@ -25,7 +25,8 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
     readonly Dictionary<int, MultiMesh> _movers = [];
     readonly Dictionary<bool, MultiMesh> _sprites = [];
     bool _shown, _half, _threeD;
-    double _beat;
+    double _beat, _told;
+    readonly Pace _pace = new();
     // 3D
     Camera3D? _camera;
     DirectionalLight3D? _light;
@@ -174,7 +175,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
         Moving = pieces.Count;
         if (Indoors) return;
         var seen = Wide < 150 && pieces.Any(p => Math.Abs(p.X - Middle.X) < Wide && Math.Abs(p.Y - Middle.Y) < Wide * 1.5f);
-        if (!seen && !_shown || (_beat += delta) < (_half ? _riding ? .04 : .1 : 0)) return;
+        if (!seen && !_shown || (_beat += delta) < (_half ? _pace.Gap(_riding ? .04 : .1) : 0)) return;
         (_beat, _shown) = (0, seen);
         if (_threeD)
         {
@@ -204,7 +205,12 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
     // Not for every building that changes: counting goes on for minutes.
     public override void _Process(double delta)
     {
-        if (Paused) return;
+        if (Paused) { _pace.Forget(); return; }
+        if (_half && (_told += delta) >= 1)
+        {
+            _told = 0;
+            _pace.Told(Time.GetTicksMsec() / 1e3, System.Environment.CpuUsage.TotalTime.TotalSeconds / System.Environment.ProcessorCount);
+        }
         if (Indoors) Walk((float)delta);
         if ((_since += delta) < 1 || _changed.Count == 0 || Indoors || !IsVisibleInTree()) return;
         _since = 0;
