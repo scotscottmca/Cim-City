@@ -8,6 +8,7 @@ public partial class CityView
 {
     internal int Moves { get; private set; }   // how often what moves was drawn
     internal Node2D? Sprites { get; private set; }   // in 2D: the sprites over the picture, in the same measures as in it
+    Node2D? _dimmed;   // those of them that the night and the weather darken: all but the lamps
     readonly Dictionary<bool, MultiMesh> _sprites = [];   // true: for their shadows
     readonly List<Piece> _placed = [];   // where it all was the last time
     MultiMesh? _signals;
@@ -26,7 +27,8 @@ public partial class CityView
             AddChild(Sprites);
             MoveChild(Sprites, 0);   // the signs stay in front
             ClipContents = true;
-            foreach (var shadow in new[] { true, false }) Sprites.AddChild(In2D(shadow, _sprites[shadow] = Many2D(Room)));
+            Sprites.AddChild(_dimmed = new Node2D { Modulate = Tint });
+            foreach (var shadow in new[] { true, false }) _dimmed.AddChild(In2D(shadow, _sprites[shadow] = Many2D(Room)));
             foreach (var many in _sprites.Values) many.VisibleInstanceCount = 0;
             // What stands over the road is over the cars too.
             var gates = map.Settlements.SelectMany(s => s.Gates).Select(c => Scenery.Gate(map, c)).ToList();
@@ -34,7 +36,7 @@ public partial class CityView
             {
                 var many = Many2D(gates.Count);
                 for (var n = 0; n < gates.Count; n++) Put2D(many, n, gates[n], false, 1);
-                Sprites.AddChild(In2D(false, many));
+                _dimmed.AddChild(In2D(false, many));
             }
         }
         // A lamp is light, so the engine makes it: a bright spot with a glow round it, with its colour for each.

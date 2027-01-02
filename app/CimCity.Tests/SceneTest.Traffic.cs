@@ -102,6 +102,29 @@ public partial class SceneTest
         AssertThat(city.Sprites.Visible).IsTrue();
     }
 
+    // Statement 62: in 2D what moves and the gates are in a layer over the picture of the city, and the night has to reach that too.
+    [TestCase]
+    public async Task In2DTheNightFallsOverWhatMovesToo()
+    {
+        Main.Settings.Save(Choice.TwoD);
+        var (main, city, _) = await OpenAtWork();
+        var gate = main.City!.Settlements.SelectMany(s => s.Gates).First();
+        city.Look(new Vector2(gate.X, gate.Y), 12);
+        async Task<List<float>> Seen()
+        {
+            await _runner!.AwaitMillis(300);
+            await _runner.Scene().ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            var img = _runner.Scene().GetViewport().GetTexture().GetImage();
+            var (at, tile) = (city.GetGlobalTransformWithCanvas() * city.On(new Vector2(gate.X, gate.Y)), city.Size.X / 12);
+            return [.. from x in Enumerable.Range(-10, 21) from y in Enumerable.Range(-10, 21) select img.GetPixelv((Vector2I)(at + new Vector2(x, y) * tile / 20)).Luminance];
+        }
+        var day = await Seen();
+        Main.Clock = () => new DateTime(2027, 1, 1, 23, 0, 0);
+        for (var i = 0; i < 100 && (city.Day > 0 || city.Fading); i++) await _runner!.AwaitMillis(100);
+        await Whole("traffic-night-TwoD");
+        AssertThat((await Seen()).Zip(day, (dark, light) => dark > light * .85f + .03f).Count(too => too)).IsEqual(0);
+    }
+
     // What statement 51 comes to for what moves. The numbers are in the output: they're the test program's, not the app's.
     [TestCase]
     public async Task TheWindowIsOnlyDrawnWhenSomethingMoves()
