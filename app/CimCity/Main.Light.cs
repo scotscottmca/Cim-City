@@ -29,6 +29,7 @@ public partial class Main
     void LookAtClock()
     {
         _looked = 0;
+        if (_saved != null) return;   // it's as light there as it was
         _city.SetDay(Daylight.IsDay(Settings.Hours, Clock()));
     }
 

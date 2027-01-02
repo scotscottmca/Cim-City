@@ -62,12 +62,17 @@ sealed class Census(Reader reader, IReadOnlyList<(string ns, Building building)>
     }
 
     // A class that came while the app was running: it's the next to be counted. From any thread.
-    public void Add(string ns, Building building) => _new.Enqueue((ns, building));
+    // Also for one that was deleted and is back.
+    public void Add(string ns, Building building) { _gone.TryRemove(building, out _); _new.Enqueue((ns, building)); }
     readonly System.Collections.Concurrent.ConcurrentQueue<(string ns, Building building)> _new = [];
 
     async Task Newcomers(Action<Building, Tally> found, CancellationToken stop)
     {
-        while (_new.TryDequeue(out var c)) if (Skips(c.building.Class)) found(c.building, default); else await First(c.ns, c.building, found, stop);
+        while (_new.TryDequeue(out var c))
+        {
+            _again.RemoveAll(a => a.building == c.building);
+            if (Skips(c.building.Class)) found(c.building, default); else await First(c.ns, c.building, found, stop);
+        }
     }
 
     // Calls found for every class, on the thread it's started from.

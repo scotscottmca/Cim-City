@@ -60,5 +60,5 @@ public partial class CityView
         }
     }
 
-    Vector2 Over(Building b) => _threeD ? On(new(b.At.X, b.At.Y), System.Math.Max(Art.Models[Scenery.House(b, _sizes[b]).Model].Height, Art.Models[Art.Of("crane")].Height)) : On(new Vector2(b.At.X, b.At.Y - .55f));
+    Vector2 Over(Building b) => _threeD ? On(new(b.At.X, b.At.Y), System.Math.Max(Art.Models[Scenery.House(b, SizeOf(b)).Model].Height, Art.Models[Art.Of("crane")].Height)) : On(new Vector2(b.At.X, b.At.Y - .55f));
 }

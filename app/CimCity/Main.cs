@@ -86,6 +86,7 @@ public partial class Main : Control   // and the Main.*.cs files: one for each t
         _region.ItemSelected += GoTo;
         _city = GetNode<CityView>("%City");
         _city.Pointed += (b, closed) => { if (Tour == null && !PutUpOwnSign(b)) PutUpSign(b, closed); };
+        _city.Pointed += (b, closed) => { _atTower = b == null && closed == null && _city.IsAtTower; PutUpTower(); };
         _city.Moved += () => { _awaited = null; EndTour(); Follow(); };
         _city.Clicked += b => GoIn(b);
         _inside = GetNode<Inside>("%Inside");
@@ -291,7 +292,7 @@ public partial class Main : Control   // and the Main.*.cs files: one for each t
 
     // What has been counted can be chosen. A class with no instances has nobody inside, and one that's never counted or can't be read has nobody to
     // show: their buildings stay shut, and the panel tells what an instance would say.
-    bool CanGoIn(Building b) => _saved != null || _tallies.TryGetValue(b, out var t) && (t.Problem != null || t.Count is not { } n || n <= Art.Holds(_city.SizeOf(b)));
+    bool CanGoIn(Building b) => _saved != null ? _homes.ContainsKey(b) : _tallies.TryGetValue(b, out var t) && (t.Problem != null || t.Count is not { } n || n <= Art.Holds(_city.SizeOf(b)));
     bool Opens(Building b) => b != _city.Landmark && _tallies[b] is { Problem: null, Count: > 0 };
 
     // The view flies to the building while its residents are read, and then it opens. The panel takes the place of the list.

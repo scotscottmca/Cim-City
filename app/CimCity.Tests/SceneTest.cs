@@ -33,7 +33,7 @@ public partial class SceneTest
         if (Main.HasRestarted) Main.Settings.Save(Choice.ThreeD);
         _restarts.Clear();
         _fine = 150;
-        Main.Fresh = TimeSpan.FromSeconds(30);
+        (Main.Fresh, Main.Lists) = (TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(3));
         Main.Often = TimeSpan.FromSeconds(10);
         Census.Limit = TimeSpan.FromSeconds(5);
         Main.Hurry = 1;

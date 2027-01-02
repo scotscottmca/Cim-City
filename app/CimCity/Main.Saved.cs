@@ -15,7 +15,8 @@ public partial class Main
     internal static string CitiesFolder = Path.Combine(Folder(Env.SpecialFolder.LocalApplicationData), "cities");   // the tests change it
 
     // What the live city comes back from: nothing of it is read again.
-    sealed record Live(CityMap? City, Dictionary<Building, Tally> Tallies, Dictionary<Building, (Settlement place, District district)> Homes, Search? Search, Stood Stood, Vector2 Middle, float Wide, string Heading);
+    sealed record Live(CityMap? City, Dictionary<Building, Tally> Tallies, Dictionary<Building, (Settlement place, District district)> Homes, Search? Search, Stood Stood, Vector2 Middle, float Wide, string Heading,
+        Trams? Trams, Metro? Metro, Dictionary<(string, string), Fact> Facts, Weather Weather);
 
     Saved? _saved;     // the one that's open
     Live? _live;       // for as long as it is
@@ -50,7 +51,11 @@ public partial class Main
         try
         {
             var version = typeof(Main).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "";
-            var copy = new Saved(name, DateTimeOffset.Now, version, Hash, City!, _tallies, _city.Stood).Copy();
+            List<TramLine> trams;
+            List<MetroLine> metro;
+            lock (_lines) (trams, metro) = ([.. _trams!.Lines], [.. _metro!.Lines]);
+            var facts = _homes.Select(h => (h.Key, fact: _facts.GetValueOrDefault((h.Value.place.Town.Path, h.Key.Class)))).Where(h => h.fact != null).ToDictionary(h => h.Key, h => h.fact!);
+            var copy = new Saved(name, DateTimeOffset.Now, version, Hash, City!, _tallies, _city.Stood) { Trams = trams, Metro = metro, Facts = facts, Weather = _weather }.Copy();
             var size = await Task.Run(() => new FileInfo(Saved.Write(CitiesFolder, copy)).Length);
             _log.Write($"the city was saved: {Count(copy.Item1.Classes, "class", "classes")}, {size / 1024:N0} KB");
             if (_stop.IsCancellationRequested) return;
@@ -93,17 +98,24 @@ public partial class Main
         LeaveTheCity();
         if (_live == null)
         {
-            _live = new(City, _tallies, _homes, _finder.Search, _city.Stood, _city.Middle, _city.Wide, _heading.Text);
+            _live = new(City, _tallies, _homes, _finder.Search, _city.Stood, _city.Middle, _city.Wide, _heading.Text, _trams, _metro, _facts, _weather);
             if (_census != null) Rest(true);
             foreach (var row in _region.GetRoot().GetChildren()) row.Visible = false;
         }
         _saved = saved;
-        Put(saved.Map, new(saved.Tallies), [], search, saved.Stood);
+        (_trams, _metro, _weather, _facts) = (new(saved.Map), new(saved.Map), saved.Weather, []);
+        foreach (var t in saved.Trams) _trams.Put(t);
+        foreach (var m in saved.Metro) _metro.Put(m);
+        Put(saved.Map, new(saved.Tallies), [], search, saved.Stood with { Laid = [Transit.Lay(saved.Map, _trams.Track, saved.Trams, saved.Metro)] });
+        SetUpMetro();
+        _summary?.Hide();   // it's about the device as it is now
         foreach (var s in saved.Map.Settlements)
         {
-            foreach (var d in s.Districts) foreach (var b in d.Buildings) _homes[b] = (s, d);
+            foreach (var d in s.Districts) foreach (var b in d.Buildings) if (!saved.Map.Removed.Contains(b)) _homes[b] = (s, d);
             _savedRows.Add(AddRow(s.Town, -1));
         }
+        foreach (var (b, f) in saved.Facts) if (_homes.TryGetValue(b, out var home)) _facts[(home.place.Town.Path, b.Class)] = f;
+        OfferMetro();
         _heading.Text = Summary([.. saved.Map.Settlements.Select(s => s.Town)]);
         GetNode<Label>("%BannerText").Text = $"Saved city: {saved.Name}, {Cities.At(saved.When)}. Nothing here is live.";
         GetNode<Control>("%Banner").Show();
@@ -122,6 +134,7 @@ public partial class Main
         if (_live is not { } live) return;
         LeaveTheCity();
         (_saved, _live) = (null, null);
+        (_trams, _metro, _facts, _weather) = (live.Trams, live.Metro, live.Facts, live.Weather);
         foreach (var row in _region.GetRoot().GetChildren()) row.Visible = true;
         _heading.Text = live.Heading;
         GetNode<Control>("%Banner").Hide();
@@ -131,6 +144,9 @@ public partial class Main
             _city.Look(live.Middle, live.Wide);
             Rest(false);
         }
+        LookAtClock();   // it may have got dark meanwhile
+        OfferMetro();
+        _summary?.Show();
         (_city.Paused, Engine.MaxFps) = (false, _pace);   // the next frame looks whether the app is in the background
         _city.GrabFocus();
         _log.Write("back to the live city");
@@ -140,10 +156,12 @@ public partial class Main
     void LeaveTheCity()
     {
         EndTour();
+        LeaveMetro();
         _finder.Close();
+        if (_alarms?.Visible == true) _alarms.Close();
         if (_inside.Visible) ComeOut();
         _visits++;   // what was still being read for a building comes to nothing
-        _awaited = null;
+        (_awaited, _atTower) = (null, false);
         GetNode<Control>("%Sign").Hide();
         _region.DeselectAll();
         foreach (var row in _savedRows) row.Free();
@@ -156,6 +174,8 @@ public partial class Main
         (City, _tallies, _homes) = (map, tallies, homes);
         _city.Clear();
         if (map != null && (_saved != null || _census != null)) _city.Build(map, _threeD, Drawing.IsSoftware(RenderingServer.GetVideoAdapterName()), stood);
+        _city.Begin(stood.Day, Shown);
+        SayWeather();
         _finder.Open(search);
     }
 
@@ -173,6 +193,7 @@ public partial class Main
     void GoInSaved(Building b, bool atOnce)
     {
         EndTour();
+        LeaveMetro();
         _visits++;
         GetNode<Control>("%Sign").Hide();
         _region.Hide();

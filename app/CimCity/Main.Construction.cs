@@ -44,7 +44,8 @@ public partial class Main
     {
         if (City!.Of(ns, name) is { } known)   // it was deleted and it's back
         {
-            if (!silent) Sites!.Add(known, name);
+            if (City.Removed.Contains(known)) ComeBack(known, silent);
+            else if (!silent) Sites!.Add(known, name);
             return;
         }
         if (City.Settlements.FirstOrDefault(s => s.Town.Path.Equals(ns, StringComparison.OrdinalIgnoreCase)) is not { } place || place.Town.Classes.Contains(name, StringComparer.OrdinalIgnoreCase)) return;
@@ -56,13 +57,37 @@ public partial class Main
         _homes[b] = (place, district);
         _finder.Add(b, place, district);
         _city.Free(b);
-        if (silent) Stand(); else Sites!.Build(b, Stand);
+        if (silent) Raise(b); else Sites!.Build(b, () => Raise(b));
+    }
 
-        void Stand()
+    void Raise(Building b)
+    {
+        if (City!.Removed.Contains(b)) return;   // its class was deleted before it stood there
+        _city.Raise(b);
+        _census!.Add(_homes[b].place.Town.Path, b);
+    }
+
+    // A class that was deleted is back, on the same plot. Its building is still there, or it's built again.
+    void ComeBack(Building b, bool silent)
+    {
+        var (place, district) = City!.Settlements.SelectMany(s => s.Districts.Select(d => (s, d))).First(x => x.d.Buildings.Contains(b));
+        City.Removed.Remove(b);
+        _homes[b] = (place, district);
+        _garbage.Keep(b);
+        _sized.Remove(b);   // the size it's counted to have now is the one it comes with
+        AddRow(place.Town, b.Class);
+        _log.Write($"{place.Town.Path}:{b.Class} is back");
+        if (_city.Unboard(b))
         {
-            _city.Raise(b);
             _census!.Add(place.Town.Path, b);
+            if (!silent) Sites!.Add(b, b.Class);
         }
+        else
+        {
+            _city.Free(b);
+            if (silent || Sites!.On(b) != null) Raise(b); else Sites.Build(b, () => Raise(b));
+        }
+        _emergency!.Attend(_listed);
     }
 
     void AddRow(Town town, string name)
@@ -71,11 +96,11 @@ public partial class Main
         var c = _region.CreateItem(row, row.GetChildren().Count(r => string.Compare(r.GetMetadata(0).AsString(), name, StringComparison.OrdinalIgnoreCase) < 0));
         c.SetText(0, Named(name));
         c.SetMetadata(0, name);
-        string was = Count(town.Classes.Count - 1, "class", "classes"), says = row.GetText(1);
-        if (says.StartsWith(was)) row.SetText(1, Count(town.Classes.Count, "class", "classes") + says[was.Length..]);
+        string was = Count(row.GetChildCount() - 1, "class", "classes"), says = row.GetText(1);   // of those in the list: a class that was deleted isn't in it
+        if (says.StartsWith(was)) row.SetText(1, Count(row.GetChildCount(), "class", "classes") + says[was.Length..]);
         _heading.Text = Summary([.. City!.Settlements.Select(s => s.Town)]);
     }
 
     // What's being built there, for the sign under the pointer.
-    string Work(Building b) => Sites?.On(b) is { } site ? $"\nUnder construction. {Lines(site.Says)}" : "";
+    string Work(Building b) => _saved == null && Sites?.On(b) is { } site ? $"\nUnder construction. {Lines(site.Says)}" : "";
 }

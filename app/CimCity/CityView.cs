@@ -114,7 +114,12 @@ public partial class CityView : TextureRect   // and the CityView.*.cs files: on
             foreach (var c in d.Parks) if (map.Sights.Free.Contains(c)) foreach (var p in Scenery.Park(c)) Put(p);
             foreach (var b in d.Buildings)
             {
-                Of(b.At.X, b.At.Y).Buildings.Add(b);
+                if (map.Removed.Contains(b))
+                {
+                    if (was?.Boarded.Contains(b) != true) { foreach (var p in Scenery.Park(b.At)) Put(p); continue; }   // the garbage truck has been
+                    _boarded.Add(b);
+                }
+                if (was?.Bare.Contains(b) != true) Of(b.At.X, b.At.Y).Buildings.Add(b);
                 _plots[b.At] = b;
                 _sizes[b] = was?.Sizes.GetValueOrDefault(b) ?? 0;
                 if (was != null && was.Marks.TryGetValue(b, out var mark)) _marks[b] = mark;
@@ -122,12 +127,14 @@ public partial class CityView : TextureRect   // and the CityView.*.cs files: on
             }
         }
         PutDownRails(map);
+        foreach (var l in was?.Laid ?? []) this.Put(l);
         var ways = map.Roads.Concat(map.Rails.Track.Keys).ToList();
         Vector2 low = new(ways.Min(c => c.X), ways.Min(c => c.Y)), high = new(ways.Max(c => c.X), ways.Max(c => c.Y));
         _all = new Rect2(low, high - low);
         _widest = Math.Max(Math.Max(_all.Size.X, _all.Size.Y) * 1.3f, 40);
 
         FindTower(map);
+        Fill(was?.Water);
 
         // One tile of grass, stretched under everything that can come into view.
         _grass = new Piece(Art.Of("grass"), 0, _all.GetCenter().X, _all.GetCenter().Y);
@@ -164,7 +171,7 @@ public partial class CityView : TextureRect   // and the CityView.*.cs files: on
         _changed.Add(BlockAt(b.At.X, b.At.Y));
     }
 
-    internal int SizeOf(Building b) => _sizes[b];
+    internal int SizeOf(Building b) => _sizes.GetValueOrDefault(b);   // 0 when it has just been taken away
     internal Mark? MarkOf(Building b) => _marks.TryGetValue(b, out var m) ? m : null;
 
     // A fence or roadworks round the building, or nothing any more.
@@ -327,7 +334,7 @@ public partial class CityView : TextureRect   // and the CityView.*.cs files: on
         _port.AddChild(_tint = new CanvasModulate());
         Shine();
         _above = true;
-        _layers = Enumerable.Range(0, 4).Select(_ => new Node2D()).ToArray();
+        _layers = Enumerable.Range(0, 5).Select(_ => new Node2D()).ToArray();
         foreach (var l in _layers) _port.AddChild(l);
     }
 

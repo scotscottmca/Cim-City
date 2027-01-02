@@ -11,14 +11,14 @@ public partial class Main
     internal static TimeSpan Glance = Meter.Pace;
     readonly Meter _meter = new(Counters) { Every = Glance };
     readonly ConcurrentQueue<(Load? load, string? problem)> _readings = [];
-    readonly Weather _weather = new();
+    Weather _weather = new();   // or that of the saved city that's open
     Label _says = null!;
     bool _failed, _atTower;
 
     void SetUpWeather()
     {
         _says = GetNode<Label>("%Weather");
-        _says.Text = _says.TooltipText = _weather.Text;
+        SayWeather();
         var on = GetNode<CheckButton>("%WeatherOn");
         on.Toggled += yes => { if (yes != Settings.Weather && !Keep(() => Settings.Save(yes))) on.SetPressedNoSignal(Settings.Weather); ShowSky(true); };
         _dialog.AboutToPopup += () => on.SetPressedNoSignal(Settings.Weather);
@@ -26,7 +26,6 @@ public partial class Main
 
     void StartWeather()
     {
-        _city.Pointed += (b, closed) => { _atTower = b == null && closed == null && _city.IsAtTower; PutUpTower(); };
         _ = Task.Run(() => _meter.Run((load, problem) => _readings.Enqueue((load, problem)), _stop.Token));
     }
 
@@ -47,18 +46,21 @@ public partial class Main
     {
         _readings.Clear();
         _weather.Wait();
-        _says.Text = _says.TooltipText = _weather.Text;
+        SayWeather();
     }
+
+    void SayWeather() => _says.Text = _says.TooltipText = _saved == null ? _weather.Text : _weather.Load == null ? "The weather wasn't known when the city was saved" : $"{_weather.Text}, when the city was saved";
 
     void ShowWeather()
     {
-        _says.Text = _says.TooltipText = _weather.Text;
+        SayWeather();
         ShowSky();
         _city.Fill(_weather.Water);
         PutUpTower();
     }
 
-    void ShowSky(bool asked = false) => _city.SetSky(Settings.Weather ? _weather.Sky : Sky.Clear, asked);
+    void ShowSky(bool asked = false) => _city.SetSky(Shown, asked);
+    Sky Shown => Settings.Weather ? _weather.Sky : Sky.Clear;
 
     // The sign over the city, while the pointer is at the water tower.
     void PutUpTower()
@@ -66,6 +68,6 @@ public partial class Main
         if (!_atTower || Tour != null) return;
         var sign = GetNode<Control>("%Sign");
         sign.Visible = true;
-        sign.GetNode<Label>("Text").Text = _weather.Tower;
+        sign.GetNode<Label>("Text").Text = _saved == null ? _weather.Tower : _weather.Load == null ? $"Water tower\nThe water is the memory that's free\nThe level wasn't known {Then}" : $"{_weather.Tower}\nThat was {Then}";
     }
 }

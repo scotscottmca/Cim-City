@@ -127,6 +127,10 @@ public partial class SceneTest
         var reads = 0;
         T Counted<T>(T value) { Interlocked.Increment(ref reads); return value; }
         Main.Processes = () => Counted<IReadOnlyList<Proc>>([]);
+        (Main.Glance, Main.Lists, Main.Pace) = (TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(100), .01);
+        Main.Counters = () => Counted(new Counters(reads, reads * 2, 100, 50));
+        Main.Looks = new Looks { Hung = () => Counted<IReadOnlyList<HungWindow>>([]), Services = () => Counted<IReadOnlyList<ServiceLook>>([]) };
+        Main.Wires = new(() => Counted<IReadOnlyList<Tcp>>([]), () => 0, () => 0, () => new HashSet<int>(), _ => new MemoryStream());
         var all = Apart(4);
         var (main, city) = await OpenCityOf(new Reader((a, t) => Counted(all).Namespaces(a, t), (a, t) => Counted(all).Classes(a, t), (a, b, t) => Counted(all).Class(a, b, t), (a, b, n, t) => Counted(all).Count(a, b, n, t))
             { Residents = (a, b, n, t) => Counted(all).Residents(a, b, n, t), Links = (a, b, t) => Counted(all).Links(a, b, t), Shape = (a, b, t) => Counted(all).Shape(a, b, t) });
@@ -188,6 +192,132 @@ public partial class SceneTest
         await WaitInside(4);
     }
 
+    // The railway, the trams, the metro, the weather and the night are those of the moment it was saved, and the live ones are back afterwards.
+    [TestCase("TwoD")]
+    [TestCase("ThreeD")]
+    public async Task ASavedCityHasItsLinesItsWeatherAndItsNight(string choice)
+    {
+        _ = SavedIn;
+        Main.Settings.Save(Enum.Parse<Choice>(choice));
+        Main.Clock = () => new DateTime(2027, 1, 1, 23, 0, 0);
+        Main.Glance = TimeSpan.FromMilliseconds(100);
+        var hosts = 0;
+        var (main, city) = await OpenCityOf(WithTransit() with { Hosts = _ => { Interlocked.Increment(ref hosts); return [new(4711, @"root\CIMV2", "cimwin32", "DefaultNetworkServiceHost")]; } });
+        await Until(() => main.Metro?.Lines.Count > 0);
+        await Weather(city, 60, 40, Sky.Smog);
+        await Until(() => city.Level == .6f);
+        var (rails, line, live, metro) = (main.City!.Rails, main.Trams!.Lines[0], main.City, main.Metro!);
+        var station = rails.Stations[1];
+        var on = main.Trams.Track.Keys.First(c => main.Trams.LinesAt(c).Count == 1 && !metro.Lines.Any(l => l.Street == c));
+        var b = line.Family.First(b => metro.Of(b) != null);
+        var (x, y) = metro.Lines[0].Point(0);
+        Vector2 door = new((float)x, (float)y), tower = city.Tower!.Value;
+        async Task<string> Told(Vector2 at, float wide) { city.Look(at, wide); await _runner!.AwaitMillis(200); return await SignAt(city, at); }
+        async Task<string[]> All() => [await Told(Tile(station.Plot), 14), await Told(Tile(on), 20), await Told(door, 10), await Told(Tile(b.At), 14)];
+        var was = await All();
+        AssertThat(was[0]).StartsWith("Railway station of ");
+        AssertThat(was[1]).StartsWith("Tram line CIM_");
+        AssertThat(was[2]).StartsWith("Metro station\n");
+        city.Look(Tile(line.Place.Centre), 45);
+        await _runner!.AwaitMillis(300);
+        var before = Seen(city, $"saved-lines-live-{choice}");
+        await SaveAs("At night");
+        var dialogs = Dialog;
+
+        // It's noon by now, and the device has nothing to do.
+        Main.Clock = () => new DateTime(2027, 1, 2, 12, 0, 0);
+        (_cpu, _used) = (5, 80);
+        await OpenSaved();
+        AssertThat(city.Day == 0 && !city.Fading && city.Sky == (float)Sky.Smog && city.Level == .6f).IsTrue();
+        AssertThat(main.GetNode<Label>("%Weather").Text).StartsWith("Smog: CPU 60%, memory 40% used").EndsWith(", when the city was saved");
+        AssertThat(main.FindChild("Summary", true, false) is Button { Visible: false }).IsTrue();
+        main.GetNode<OptionButton>("%Hours").EmitSignal(OptionButton.SignalName.ItemSelected, (int)Hours.Day);
+        var now = await All();
+        AssertThat(string.Join("\n---\n", now[..3])).IsEqual(string.Join("\n---\n", was[..3]));
+        AssertThat(now[3]).Contains($"Inherits from {line.Ancestor}").Contains($"Tram line {line.Ancestor}").Contains("That was when the city was saved, on ");
+        AssertThat(await Told(tower, 8)).StartsWith("Water tower\n").Contains("40% used").Contains("That was when the city was saved, on ");
+        city.Look(Tile(line.Place.Centre), 45);
+        await _runner.AwaitMillis(2000);
+        AssertThat(city.Day).IsEqual(0f);
+        AssertThat(city.Moving + city.Riding).IsEqual(0);
+        AssertThat(Differs(before, Seen(city, $"saved-lines-{choice}"))).IsLess(.12f);   // the trains and trams are gone, and the haze may have moved
+        ShotOfAll($"saved-night-{choice}");
+
+        // Underground too, without the process that serves it.
+        var button = main.GetNode<Button>("%Settings").GetParent().GetNode<Button>("Metro");
+        AssertThat(button.Disabled).IsFalse();
+        button.ButtonPressed = true;
+        await _runner.AwaitMillis(500);
+        AssertThat(city.Underground && city.ShownLines.Count == metro.Lines.Count && !ReferenceEquals(main.Metro, metro)).IsTrue();
+        AssertThat(await SignAt(city, door)).Contains(@"classes in root\cimv2").NotContains("Runs now");
+        ShotOfAll($"saved-metro-{choice}");
+        AssertThat(hosts).IsEqual(0);
+
+        Push(main.GetNode("%GoLive"));
+        AssertThat(city.Underground || button.ButtonPressed || button.Disabled).IsFalse();
+        AssertThat(ReferenceEquals(main.City, live) && ReferenceEquals(main.Metro, metro)).IsTrue();
+        await Until(() => city.Day == 1);
+        await Until(() => city.Level == .2f);
+        AssertThat(main.GetNode<Label>("%Weather").Text).NotContains("saved");
+        AssertThat(main.FindChild("Summary", true, false) is Button { Visible: true }).IsTrue();
+        var again = await All();
+        AssertThat(string.Join("\n---\n", again)).IsEqual(string.Join("\n---\n", was));
+        city.Look(Tile(line.Place.Centre), 45);
+        await Until(() => city.Riding > 0);
+        ShotOfAll($"saved-lines-back-{choice}");
+    }
+
+    // Classes that come and go: in the file as they were, and while a saved city is open they wait.
+    [TestCase("TwoD")]
+    [TestCase("ThreeD")]
+    public async Task WhatCameAndWentIsInItAndNothingIsLostMeanwhile(string choice)
+    {
+        _ = SavedIn;
+        var (main, city) = await OpenGrowing(choice);
+        await _runner!.AwaitMillis(1500);   // every list has been read again
+        lock (_classes) { _classes.Add("Contoso_Newcomer"); _classes.Remove("Win32_Thing5"); }
+        await Wait(() => main.City!.Added.Count == 1 && main.City.Removed.Count == 1, 20);
+        var (live, came, went) = (main.City!, main.City!.Added.Single().Building, main.City.Removed.Single());
+        AssertThat(main.Sites!.On(came) is { Bare: true }).IsTrue();
+        await SaveAs("In between");
+        await OpenSaved();
+        AssertThat(ReferenceEquals(main.City, live)).IsFalse();
+        AssertThat(Homes(main).Contains(came) && main.City!.Removed.Single() == went).IsTrue();
+        city.Look(Tile(went.At), 9);
+        await _runner.AwaitMillis(300);
+        AssertThat(SignAt(city, went)).Contains("This class was deleted. Its building was still there when the city was saved, on ");
+        Click(city, city.On(Tile(went.At), .05f));
+        AssertThat(city.Indoors).IsFalse();
+        ShotOfAll($"saved-boarded-{choice}");
+        city.Look(Tile(came.At), 9);
+        await _runner.AwaitMillis(300);
+        AssertThat(SignAt(city, came)).Contains("Contoso_Newcomer").NotContains("Under construction");
+        await Search("Thing5 ");
+        AssertThat(Finder.Rows.Any(r => Says(r).Contains("Win32_Thing5\n") || Says(r).EndsWith("Win32_Thing5"))).IsFalse();
+        await Press(Key.Escape);
+        // More of it while the saved city is open.
+        lock (_classes) { _classes.Add("Contoso_Second"); _classes.Remove("Win32_Thing7"); }
+        await _runner.AwaitMillis(7000);
+        AssertThat($"{live.Added.Count} {live.Removed.Count} {main.City.Added.Count} {main.City.Removed.Count}").IsEqual("1 1 0 1");
+
+        Push(main.GetNode("%GoLive"));
+        city.Look(Tile(came.At), 9);
+        await _runner.AwaitMillis(300);
+        AssertThat(SignAt(city, came)).Contains("Under construction. New class");
+        await Wait(() => live.Added.Count == 2 && live.Removed.Count == 2, 20);
+        AssertThat(string.Join(" ", live.Added.Select(a => a.Building.Class))).IsEqual("Contoso_Newcomer Contoso_Second");
+        AssertThat(string.Join(" ", live.Removed.Select(b => b.Class).Order())).IsEqual("Win32_Thing5 Win32_Thing7");
+        await Wait(() => main.Residents(came) == "2 instances" && main.Garbage.Out.Count == 0, 90);
+        // Both plots are parks by now, and stay that after another round.
+        await OpenSaved();
+        Push(main.GetNode("%GoLive"));
+        city.Look(Tile(went.At), 9);
+        await _runner.AwaitMillis(300);
+        AssertThat(SignAt(city, went)).IsEqual("");
+        AssertThat(city.SizeOf(came)).IsEqual(Art.Size(2));
+        ShotOfAll($"saved-parks-{choice}");
+    }
+
     // In the background a saved city stands still too, and when it's back the live one is still not read.
     [TestCase]
     public async Task ASavedCityRestsInTheBackground()
@@ -228,18 +358,23 @@ public partial class SceneTest
     {
         _ = SavedIn;
         Main.Settings.Save(Enum.Parse<Choice>(choice));
-        var (main, city) = await OpenCityOf(Apart(4));
+        var (main, city) = await OpenTransit(choice);
         await SaveAs("Again and again");
         var seen = new List<(double nodes, double resources, double orphans, double memory)>();
-        for (var n = 0; n < 6; n++)
+        for (var n = 0; n < 10; n++)
         {
             await OpenSaved();
-            // From inside a building, and in the middle of a tour.
-            await Search("logicaldisk");
-            Push(n % 2 == 0 ? Direct(Finder.Rows[0]) : TourOf(Finder.Rows[0]));
+            // From inside a building, in the middle of a tour, and from underground.
+            if (n % 3 == 2) main.ShowMetro(null);
+            else
+            {
+                await Search("Printer4");
+                Push(n % 3 == 0 ? Direct(Finder.Rows[0]) : TourOf(Finder.Rows[0]));
+            }
             await _runner!.AwaitMillis(300);
             Push(main.GetNode("%GoLive"));
-            AssertThat(main.Tour == null && !city.Indoors).IsTrue();
+            AssertThat(main.Tour == null && !city.Indoors && !city.Underground).IsTrue();
+            if (n % 3 == 2) { main.ShowMetro(null); await _runner.AwaitMillis(300); await Press(Key.Escape); }
             await _runner.AwaitMillis(300);
             GC.Collect();
             GC.WaitForPendingFinalizers();
@@ -247,10 +382,12 @@ public partial class SceneTest
             seen.Add((Performance.GetMonitor(Performance.Monitor.ObjectNodeCount), Performance.GetMonitor(Performance.Monitor.ObjectResourceCount), Performance.GetMonitor(Performance.Monitor.ObjectOrphanNodeCount), Performance.GetMonitor(Performance.Monitor.MemoryStatic)));
         }
         Console.WriteLine($"{choice}: " + string.Join("; ", seen.Select(s => $"{s.nodes} nodes, {s.resources} resources, {s.orphans} orphans, {s.memory / 1048576:F1} MB")));
-        AssertThat(seen[^1].nodes).IsEqual(seen[1].nodes);   // the first two rounds set up what stays, such as the camera for inside
-        AssertThat(seen[^1].orphans).IsEqual(seen[1].orphans);
-        AssertThat(seen[^1].resources).IsLessEqual(seen[1].resources + 2);
-        AssertThat(seen[^1].memory - seen[1].memory).IsLess(1048576.0);
+        // The first three rounds set up what stays, such as the camera for inside. Of what moves, each model has a node, and not all of them are near each time.
+        var (then, last) = (seen[2..6], seen[6..]);
+        AssertThat(last.Min(s => s.nodes)).IsLessEqual(then.Max(s => s.nodes));
+        AssertThat(last[^1].orphans).IsLessEqual(then.Max(s => s.orphans));
+        AssertThat(last.Min(s => s.resources)).IsLessEqual(then.Max(s => s.resources) + 2);
+        AssertThat(last.Min(s => s.memory) - then.Max(s => s.memory)).IsLess(1048576.0);
     }
 
     [TestCase]
