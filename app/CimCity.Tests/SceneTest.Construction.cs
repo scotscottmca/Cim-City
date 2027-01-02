@@ -15,7 +15,7 @@ public partial class SceneTest
     static int _things;
     static readonly Reader Growing = new(
         (ns, _) => ns == "root" ? ["cimv2"] : [],
-        (ns, _) => { lock (_classes) return ns == "root" ? ["Alone"] : [.. _classes]; },
+        (ns, _) => { lock (_classes) return ns == "root" ? ["Alone"] : [.. _classes.Order(StringComparer.OrdinalIgnoreCase)]; },   // sorted, as Wmi.ClassNames gives them
         (_, _, _) => { },
         (_, name, _, _) => name switch { "Win32_Process" => 60, "Win32_Thing3" => _things, _ => 2 })
     {
