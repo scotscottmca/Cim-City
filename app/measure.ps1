@@ -12,7 +12,7 @@ public static class Mw {
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int how);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-
+  [DllImport("user32.dll", EntryPoint="SystemParametersInfoW")] public static extern bool Ask(uint what, uint n, out int value, uint how);
 }
 "@
 Add-Type -AssemblyName System.Windows.Forms
@@ -62,7 +62,8 @@ try {
   Start-Sleep 8; $back = Measure-State $app ([Math]::Max(20, $Seconds / 2))
   [void][Mw]::ShowWindow($h, 6); Start-Sleep 5; $small = Measure-State $app ([Math]::Max(20, $Seconds / 2))
   $how = if ((LogText) -match 'drawing in ([^\r\n]*)') { $Matches[1] }
-  "$cores cores, $how"
+  $moving = 1; [void][Mw]::Ask(0x1042, 0, [ref]$moving, 0)   # whether Windows shows animations. Without them the cars stand still, and that costs less
+  "$cores cores, $how, Windows' animations $($moving ? 'on' : 'off, so nothing moved by itself')"
   Judge 'reading WMI' ([Math]::Max(0, $inView.wmi - $quiet.wmi)) '%' ('{0:N1}% with the app, {1:N1}% without' -f $inView.wmi, $quiet.wmi)
   Judge 'the app in view' $inView.app '%'
   Judge 'the app in the background' $back.app '%' ('and WMI {0:N1}%' -f $back.wmi)
@@ -74,6 +75,6 @@ finally {
   foreach ($q in Mine) { [void]$q.CloseMainWindow(); if (-not $q.WaitForExit(15000)) { $q.Kill() } }
   if ($View) { Remove-Item $own -ErrorAction SilentlyContinue }
   if (Test-Path $log) { Copy-Item $log "$Out\app.log"; (LogText) -split '\r?\n' -match 'frames drawn' }
-  ConvertTo-Json @{ machine = $env:COMPUTERNAME; cores = $cores; seconds = $Seconds; drawing = $how; results = $results } -Depth 4 | Set-Content "$Out\measure.json"
+  ConvertTo-Json @{ machine = $env:COMPUTERNAME; cores = $cores; animations = [bool]$moving; seconds = $Seconds; drawing = $how; results = $results } -Depth 4 | Set-Content "$Out\measure.json"
 }
 exit [int][bool]$failed

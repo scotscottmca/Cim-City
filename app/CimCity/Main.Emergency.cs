@@ -21,7 +21,7 @@ public partial class Main
     IReadOnlyList<Trouble> _listed = [];   // all that's wrong, as the list has it
     string _state = "";                    // what else the list says
     readonly HashSet<(Ill, string, bool, DateTime)> _logged = [];
-    double _looked;
+    double _stocked;
     internal IReadOnlyList<Trouble> Wrongs => _listed;
     internal Emergency? Emergency => _emergency;
     internal Garbage Garbage => _garbage;
@@ -66,7 +66,7 @@ public partial class Main
     {
         var news = _reports.Count > 0;
         while (_reports.TryDequeue(out var report)) report(_troubles);
-        if (news || (_looked += delta) > 1) { _looked = 0; TakeStock(); }
+        if (news || (_stocked += delta) > 1) { _stocked = 0; TakeStock(); }
         _emergency!.Advance(delta);
         _garbage.Advance(delta, b => { _city.Clear(b); _homes.Remove(b); });
         _city.Flash([.. _emergency.Out.Select(c => (c.Trip.Vehicle, new Color(c.Duty == Duty.Police ? "#2f6bff" : "#ff2a1a")))], delta);

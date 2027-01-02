@@ -20,7 +20,7 @@ readonly record struct Tally(int? Count, Unreadable? Problem)
 sealed class Census(Reader reader, IReadOnlyList<(string ns, Building building)> all)
 {
     internal static TimeSpan Limit = TimeSpan.FromSeconds(5);   // the tests change it
-    const double Share = .02;
+    internal const double Share = .02;
 
     // Slow to read, or with side effects: today's app leaves out the same ones (Skip in desktop/CimCity.Desktop/Program.cs).
     static readonly Regex Skipped = new(@"^(Win32_Product|CIM_DataFile|CIM_Directory|Win32_Directory|CIM_LogicalFile|Win32_ShortcutFile|Win32_CodecFile|"

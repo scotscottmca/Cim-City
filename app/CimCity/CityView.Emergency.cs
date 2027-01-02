@@ -35,14 +35,14 @@ public partial class CityView
     // ---------- the vehicles with lights ----------
 
     const double Blink = .6;   // seconds on, and then off: slow enough for everyone
-    IReadOnlyList<Piece> _lights = [], _last = [];
+    IReadOnlyList<Piece> _lights = [];
     IReadOnlyList<Color> _colours = [];
     readonly List<Node> _lamps = [];
     double _blinking;
     bool _on, _wasOn;
     internal Vector2? Pointer { get; private set; }   // where the user last pointed
 
-    // These drive or stand with their lights on. Where the processor draws, the lights don't blink: each time would draw the whole city again.
+    // These drive or stand with their lights on. Where the processor draws, the lights don't blink: each time would draw the whole window again.
     internal void Flash(IReadOnlyList<(Piece at, Color colour)> vehicles, double delta)
     {
         _colours = [.. vehicles.Select(v => v.colour)];
@@ -54,12 +54,13 @@ public partial class CityView
     // Only for a picture that's drawn anyway: a light that changes makes Godot draw the whole window again, even when this view isn't.
     void Light()
     {
+        _wasOn = _on;
         var vehicles = _lights.Zip(_colours, (at, colour) => (at, colour)).ToList();
         while (_lamps.Count < vehicles.Count)
         {
-            Node lamp = _threeD ? new OmniLight3D { OmniRange = .9f, LightEnergy = .9f, LightSpecular = 0 } : new PointLight2D { Texture = Glow(), Energy = .9f };
+            Node lamp = _threeD ? new OmniLight3D { OmniRange = .9f, LightEnergy = .9f, LightSpecular = 0 } : new Sprite2D { Texture = Glow(), Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add } };
             _lamps.Add(lamp);
-            _port.AddChild(lamp);
+            (_threeD ? (Node)_port : Sprites!).AddChild(lamp);   // in 2D over the picture of the city, with the vehicles
         }
         for (var n = 0; n < _lamps.Count; n++)
         {
@@ -70,10 +71,10 @@ public partial class CityView
                 var (p, colour) = vehicles[n];
                 (three.Position, three.LightColor) = (new Vector3(p.X, Art.Models[p.Model].Height + .14f, p.Y), colour);
             }
-            else if (_lamps[n] is PointLight2D two)
+            else if (_lamps[n] is Sprite2D two)
             {
                 if (!(two.Visible = on)) continue;
-                (two.Position, two.Color) = (new Vector2(vehicles[n].at.X, vehicles[n].at.Y) * Tile, vehicles[n].colour);
+                (two.Position, two.Modulate) = (new Vector2(vehicles[n].at.X, vehicles[n].at.Y) * Tile, vehicles[n].colour);
             }
         }
     }
@@ -84,13 +85,8 @@ public partial class CityView
         Gradient = new Gradient { Offsets = [0, 1], Colors = [Colors.White, Colors.Black] }
     };
 
-    // A fire engine can stand somewhere for days. While nothing else moves, the city is drawn only when the lights change.
-    bool Same(IReadOnlyList<Piece> pieces, bool seen)
-    {
-        if (seen == _shown && (_on == _wasOn || _lights.Count == 0) && pieces.SequenceEqual(_last)) return true;
-        (_last, _wasOn) = (pieces, _on);
-        return false;
-    }
+    // A fire engine can stand somewhere for days. While nothing else moves, it's drawn only when its lights change.
+    bool Blinked => _on != _wasOn && _lights.Count > 0;
 
     // Which of the vehicles with lights is under a point, or -1.
     internal int VehicleAt(Vector2 on)

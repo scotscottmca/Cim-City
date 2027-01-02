@@ -12,7 +12,7 @@ using Godot;
 using Microsoft.Win32;
 using Env = System.Environment;
 
-public partial class Main : Control   // and Main.Tour.cs and Main.Emergency.cs
+public partial class Main : Control   // and the Main.*.cs files
 {
     static readonly TimeSpan NamespaceLimit = TimeSpan.FromSeconds(60), ClassLimit = TimeSpan.FromSeconds(30);
     internal static TimeSpan CrowdLimit = TimeSpan.FromSeconds(45);   // to read all of a big class: the tests change it
@@ -146,6 +146,7 @@ public partial class Main : Control   // and Main.Tour.cs and Main.Emergency.cs
         {
             time.Restart();
             var slow = Drawing.IsSoftware(RenderingServer.GetVideoAdapterName());
+            LookAtClock();   // so that it's there in the right light
             _city.Build(city, _threeD, slow);
             var biggest = city.Settlements.MaxBy(s => s.Town.Classes.Count)!;
             _city.Look(new Vector2(biggest.Centre.X, biggest.Centre.Y), 50);
@@ -167,8 +168,10 @@ public partial class Main : Control   // and Main.Tour.cs and Main.Emergency.cs
     {
         _census = new Census(_reader, _homes.Select(h => (h.Value.place.Town.Path, h.Key)).ToList()) { Fresh = Fresh, Often = Often };
         _crews = new Crews(City!);
+        StartTraffic();
         Follow();
         _ = Task.Run(() => _pulse.Run(_snapshots.Enqueue, _stop.Token));
+        StartWeather();
         LookForTrouble();
         try
         {
@@ -194,6 +197,7 @@ public partial class Main : Control   // and Main.Tour.cs and Main.Emergency.cs
     {
         while (_counted.TryDequeue(out var c))
         {
+            NoteChange(c.building, c.tally);
             if (City!.Removed.Contains(c.building)) continue;
             _tallies[c.building] = c.tally;
             if (c.building == _visited) Compare(c.tally);
@@ -210,6 +214,8 @@ public partial class Main : Control   // and Main.Tour.cs and Main.Emergency.cs
     {
         if (_census == null || _crews == null) { TakeCounts(); return; }
         if (Pause(Away(this))) return;
+        WatchClock(delta);
+        TakeReadings();
         TakeCounts();
         while (_snapshots.TryDequeue(out var s)) foreach (var watch in _watching) watch(s);
         _crews.Advance(delta, _city.Resize);
@@ -231,7 +237,8 @@ public partial class Main : Control   // and Main.Tour.cs and Main.Emergency.cs
     bool Pause(bool away)
     {
         if (away == _census!.Paused) return away;
-        (_census.Paused, _pulse.Paused, _city.Paused, Engine.MaxFps) = (away, away, away, away ? 4 : _pace);
+        (_census.Paused, _pulse.Paused, _meter.Paused, _city.Paused, Engine.MaxFps) = (away, away, away, away, away ? 4 : _pace);
+        if (!away) WaitForWeather();
         _patrol?.Paused = away;
         _log.Write((away ? "paused: minimised or in the background" : "goes on") + $" ({Frames()})");
         return away;
@@ -239,12 +246,12 @@ public partial class Main : Control   // and Main.Tour.cs and Main.Emergency.cs
     // Every frame is the whole window, which without a graphics card the processor draws (statement 51).
     string Frames()
     {
-        var (frames, city, at) = (Engine.GetFramesDrawn(), _city.Draws, Time.GetTicksMsec() / 1e3);
-        var said = $"{frames - _frames.all} frames drawn in {at - _frames.at:0} s, {city - _frames.city} of them for the city";
-        _frames = (frames, city, at);
+        var (frames, city, moves, at) = (Engine.GetFramesDrawn(), _city.Draws, _city.Moves, Time.GetTicksMsec() / 1e3);
+        var said = $"{frames - _frames.all} frames drawn in {at - _frames.at:0} s, {city - _frames.city} of them for the city, and what moves was put {moves - _frames.moves} times";
+        _frames = (frames, city, moves, at);
         return said;
     }
-    (int all, int city, double at) _frames;
+    (int all, int city, int moves, double at) _frames;
     readonly int _pace = Engine.MaxFps;
 
     // The sign over the city: the class whose building is under the pointer, or the namespace whose ground is closed off.
@@ -252,7 +259,7 @@ public partial class Main : Control   // and Main.Tour.cs and Main.Emergency.cs
     {
         var sign = GetNode<Control>("%Sign");
         sign.Visible = b != null || closed != null;
-        if (b != null) sign.GetNode<Label>("Text").Text = $"{Named(b.Class)}\n{_homes[b].place.Town.Path}, {_homes[b].district.Name}\n{Residents(b)}{(!CanGoIn(b) ? "" : !Opens(b) ? "\nClick to see its properties" : "\nClick to go inside")}{Wrong(b)}";
+        if (b != null) sign.GetNode<Label>("Text").Text = $"{Named(b.Class)}\n{_homes[b].place.Town.Path}, {_homes[b].district.Name}\n{Residents(b)}{Busy(b)}{(!CanGoIn(b) ? "" : !Opens(b) ? "\nClick to see its properties" : "\nClick to go inside")}{Wrong(b)}";
         else if (closed?.Town.Problem is { } p) sign.GetNode<Label>("Text").Text = $"{closed.Town.Path}\n{Whole(p)}";
     }
 
@@ -552,6 +559,8 @@ public partial class Main : Control   // and Main.Tour.cs and Main.Emergency.cs
         foreach (var name in new[] { "Automatic", "3D", "2D" }) _view.AddItem(name);   // in the order of Choice
         _view.ItemSelected += _ => Explain(adapter);
         _dialog.Confirmed += SaveAndRestart;
+        SetUpLight();
+        SetUpWeather();
         GetNode<Button>("%Settings").Pressed += () =>
         {
             _view.Select((int)Settings.Choice);

@@ -89,8 +89,8 @@ public partial class SceneTest
         AssertThat(Summary.Text).IsEqual("Police 0 · Ambulance 1 · Fire 0");   // what happened stays for an hour
     }
 
-    // A fire engine can stand there for days. While nothing moves, the city is drawn only when its lights change, and not
-    // at all where the processor draws.
+    // A fire engine can stand there for days. While nothing moves, it's drawn only when its lights change, and not at all
+    // where the processor draws. In 2D the city itself isn't drawn again even then.
     [TestCase]
     public async Task AVehicleThatStandsCostsLittle()
     {
@@ -99,10 +99,11 @@ public partial class SceneTest
         LookAt(city, At(main, "Win32_PnPEntity"));
         await _runner!.AwaitMillis(1500);
         city.Still = false;
-        var before = city.Draws;
+        var (before, drawn) = (city.Moves, city.Draws);
         await _runner.AwaitMillis(3000);
-        if (Drawing.IsSoftware(RenderingServer.GetVideoAdapterName())) AssertThat(city.Draws - before).IsEqual(0);
-        else AssertThat(city.Draws - before).IsBetween(3, 8);
+        if (Drawing.IsSoftware(RenderingServer.GetVideoAdapterName())) AssertThat(city.Moves - before).IsEqual(0);
+        else AssertThat(city.Moves - before).IsBetween(3, 8);
+        AssertThat(city.Draws).IsEqual(drawn);
     }
 
     [TestCase]

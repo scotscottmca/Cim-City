@@ -111,6 +111,7 @@ public partial class CityView
     {
         var (x, y) = (_home!.At.X, _home.At.Y);
         foreach (var at in new[] { -4, 4 }.SelectMany(i => new[] { -4, 4 }.Select(j => BlockAt(x + i, y + j))).Distinct()) if (_blocks.TryGetValue(at, out var block)) DrawBlock(block);
+        Pour();
     }
 
     // Who lives there is known: the windows light up, and once the camera has arrived, the building opens.
@@ -263,7 +264,7 @@ public partial class CityView
         }
         foreach (var (n, _) in _within) n.Visible = _model.Flats == null && _model.Trade == null || lift > 0;   // seen through no window, so not drawn before
         foreach (var n in _sinking) { n.Position = Vector3.Down * _sink * Ease(time / .6f); n.Visible = time < .6f; }
-        if (_air != null) _air.AmbientLightEnergy = Ambient + .15f * Openness;   // the walls keep much of the sun out of the rooms
+        Shine();
         Redraw();
         Posed?.Invoke();
     }
@@ -284,7 +285,8 @@ public partial class CityView
         _taken = null;
         DrawAround();
         (_home, _house, _time, _goal, _who, _box, _closer) = (null, null, 0, 0, null, null, 0);
-        if (_air != null) (_air.SsaoEnabled, _air.AmbientLightEnergy) = (false, Ambient);
+        if (_air != null) _air.SsaoEnabled = false;
+        Shine();
         if (!_threeD) { _camera!.ClearCurrent(false); _port.Disable3D = true; foreach (var l in _layers) l.Show(); }
         Redraw();
     }
