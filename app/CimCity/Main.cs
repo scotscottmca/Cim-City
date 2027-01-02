@@ -12,7 +12,7 @@ using Godot;
 using Microsoft.Win32;
 using Env = System.Environment;
 
-public partial class Main : Control   // and Main.Tour.cs, Main.Light.cs and Main.Weather.cs
+public partial class Main : Control   // and Main.Tour.cs, Main.Light.cs and Main.Weather.cs and Main.Traffic.cs
 {
     static readonly TimeSpan NamespaceLimit = TimeSpan.FromSeconds(60), ClassLimit = TimeSpan.FromSeconds(30);
     internal static TimeSpan CrowdLimit = TimeSpan.FromSeconds(45);   // to read all of a big class: the tests change it
@@ -168,6 +168,7 @@ public partial class Main : Control   // and Main.Tour.cs, Main.Light.cs and Mai
     {
         _census = new Census(_reader, _homes.Select(h => (h.Value.place.Town.Path, h.Key)).ToList()) { Fresh = Fresh, Often = Often };
         _crews = new Crews(City!);
+        StartTraffic();
         Follow();
         _ = Task.Run(() => _pulse.Run(_snapshots.Enqueue, _stop.Token));
         StartWeather();
@@ -194,6 +195,7 @@ public partial class Main : Control   // and Main.Tour.cs, Main.Light.cs and Mai
     {
         while (_counted.TryDequeue(out var c))
         {
+            NoteChange(c.building, c.tally);
             _tallies[c.building] = c.tally;
             if (c.building == _visited) Compare(c.tally);
             _city.Close(c.building, c.tally.Problem?.Mark);
@@ -253,7 +255,7 @@ public partial class Main : Control   // and Main.Tour.cs, Main.Light.cs and Mai
     {
         var sign = GetNode<Control>("%Sign");
         sign.Visible = b != null || closed != null;
-        if (b != null) sign.GetNode<Label>("Text").Text = $"{Named(b.Class)}\n{_homes[b].place.Town.Path}, {_homes[b].district.Name}\n{Residents(b)}{(!CanGoIn(b) ? "" : !Opens(b) ? "\nClick to see its properties" : "\nClick to go inside")}";
+        if (b != null) sign.GetNode<Label>("Text").Text = $"{Named(b.Class)}\n{_homes[b].place.Town.Path}, {_homes[b].district.Name}\n{Residents(b)}{Busy(b)}{(!CanGoIn(b) ? "" : !Opens(b) ? "\nClick to see its properties" : "\nClick to go inside")}";
         else if (closed?.Town.Problem is { } p) sign.GetNode<Label>("Text").Text = $"{closed.Town.Path}\n{Whole(p)}";
     }
 

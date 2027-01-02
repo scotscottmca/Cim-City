@@ -70,6 +70,9 @@ sealed class Crews(CityMap map)
 
     public IEnumerable<Piece> Pieces => _out.SelectMany(c => c.AtWork ? Scenery.Site(c.Building).Prepend(c.Truck) : [c.Truck]);
 
+    // The halves of the road that are closed, and the plot on that side.
+    public IEnumerable<(Cell front, Cell plot)> Closed => _out.Where(c => c.AtWork).Select(c => (c.Building.Front, c.Building.At));
+
     // From the middle of the town to the building's front.
     List<Cell> Way(Building b) => Lanes.Way(map, Lanes.Nearest(map, _homes[b]), b.Front) ?? [b.Front];
 
