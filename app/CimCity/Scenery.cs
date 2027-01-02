@@ -78,7 +78,11 @@ static class Scenery
         yield return At(Taxi, 3, -.2f, .3f);
         yield return At(Taxi, 3, .17f, .3f);
     }
-    public static Piece Under(Rank r) => new(Pavement, 0, r.Plot.X, r.Plot.Y);
+    public static Piece Paved(Cell plot) => new(Pavement, 0, plot.X, plot.Y);
+
+    // One of the city's own buildings, towards its street.
+    public static Piece? Of(Service s) => Art.Find(s.Duty switch { Duty.Water => "water-tower", Duty.Yard => "yard", Duty.Hospital => "hospital", Duty.Police => "police-station", Duty.Fire => "fire-station", _ => "garbage-depot" }) is { } model
+        ? new(model, (System.Array.IndexOf(Cell.Ways, s.Front - s.Plot) + 2) % 4, s.Plot.X, s.Plot.Y, 0, Kerb) : null;
 
     // Over the road into a namespace, with a post on each side. The free model runs the other way in its file.
     public static Piece Gate(CityMap map, Cell c) => new(Over, (map.Runs(c) == 1 ? 1 : 0) + (Art.Models[Over].Size[0] > Art.Models[Over].Size[2] ? 0 : 1) & 1, c.X, c.Y);

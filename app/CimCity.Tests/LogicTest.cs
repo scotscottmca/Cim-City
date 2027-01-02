@@ -27,6 +27,16 @@ public class LogicTest
         AssertThat(names.Count).IsGreater(500);
     }
 
+    // Statement 52. A dialog of its own has the focus instead of the window, and then the app is still in use.
+    [TestCase]
+    public void ItIsInTheBackgroundWithoutTheFocusOrMinimised()
+    {
+        AssertThat(Main.InBackground(false, [true])).IsFalse();
+        AssertThat(Main.InBackground(false, [false, true])).IsFalse();
+        AssertThat(Main.InBackground(false, [false])).IsTrue();
+        AssertThat(Main.InBackground(true, [true])).IsTrue();
+    }
+
     // Counted another way: WMI's own schema query instead of the class enumeration.
     [TestCase]
     public void NoClassIsMissing()

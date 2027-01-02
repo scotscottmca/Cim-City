@@ -138,6 +138,21 @@ jobs:
           foreach ($c in 'every namespace is listed with every class, or fenced off', 'it adds no keys for controllers to the registry') { if ($c -notin $failed) { throw "'$c' didn't fail, only: $($failed -join '; ')" } }
           exit 0
 
+      - name: Measure it against the limits of statement 51 (over a ceiling fails)
+        if: ${{ !cancelled() }}
+        run: |
+          pwsh -NoProfile -File app/measure.ps1 -Exe build/CimCity/CimCity.exe -Out app-results/measure
+          exit $LASTEXITCODE
+
+      - name: Counter-check, the same with limits of a thousandth (has to fail on processor time and on memory)
+        if: ${{ !cancelled() }}
+        run: |
+          pwsh -NoProfile -File app/measure.ps1 -Exe build/CimCity/CimCity.exe -Out app-results/measure-tight -Seconds 20 -Scale 0.001
+          if (-not $LASTEXITCODE) { throw 'nothing was over a thousandth of the limits' }
+          $failed = (Get-Content app-results/measure-tight/measure.json | ConvertFrom-Json).results | Where-Object verdict -eq 'FAIL' | ForEach-Object what
+          foreach ($w in 'the app in view', 'memory') { if ($w -notin $failed) { throw "'$w' didn't fail, only: $($failed -join '; ')" } }
+          exit 0
+
       - &lock
         name: Encrypt the results
         if: ${{ always() && env.LICENSED == 'true' }}

@@ -3,6 +3,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <EnableDynamicLoading>true</EnableDynamicLoading>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>   <!-- Pulse.cs reads what Windows lists -->
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <!-- A NuGet advisory published later must not fail a build of unchanged code. -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1901;NU1902;NU1903;NU1904</WarningsNotAsErrors>
