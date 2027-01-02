@@ -91,7 +91,7 @@ public partial class CityView
             return;
         }
         static StandardMaterial3D Plain(Color colour) => new() { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = colour, VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, DisableFog = true };
-        var dark = Plain(new Color("#0b1020b8"));
+        var dark = Plain(new Color("#0b1020") with { A = AsItLooks ? .72f : .93f });
         (dark.Transparency, dark.CullMode) = (BaseMaterial3D.TransparencyEnum.Alpha, BaseMaterial3D.CullModeEnum.Disabled);
         _night = new MeshInstance3D { Mesh = new QuadMesh { Size = Vector2.One * 4, Material = dark }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false };
         _camera!.AddChild(_night);

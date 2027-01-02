@@ -117,6 +117,7 @@ public partial class SceneTest
         AssertThat(string.Join(" ", city.StationNames.Select(n => n.Text).Order())).IsEqual("CIMWin32 DFSProvider MSIProv WmiPerfInst");   // two of them are beside each other
         AssertThat(city.Riding).IsBetween(1, metro.Lines.Count);
         var below = Shot(city, $"metro-{choice}");
+        ShotOfAll($"metro-names-{choice}");   // the names are over the picture of the city
         static float Bright(Image img) => Enumerable.Range(0, 400).Average(n => img.GetPixel(n * 37 % img.GetWidth(), n * 91 % img.GetHeight()).Luminance);
         AssertThat(Bright(below)).IsLess(Bright(above) * .75f);
         AssertThat(await SignAt(city, door)).StartsWith("CIMWin32\ncimwin32.dll\n").Contains("Runs now in WmiPrvSE.exe, process 4711");
