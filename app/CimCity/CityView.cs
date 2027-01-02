@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 
-public partial class CityView : TextureRect   // and CityView.Inside.cs, CityView.Shop.cs, CityView.Tour.cs, CityView.Light.cs and CityView.Water.cs and CityView.Traffic.cs
+public partial class CityView : TextureRect   // and CityView.Inside.cs, CityView.Shop.cs, CityView.Tour.cs, CityView.Light.cs and CityView.Water.cs and CityView.Traffic.cs and CityView.Emergency.cs
 {
     const int Tile = 96, Shade = 48, Reach = 3, Row = 16;   // as tools/art/bake-app.html lays out top.png and shadows.png
     const int Side = 16;                                    // tiles along a block, which is drawn or skipped as a whole
@@ -66,7 +66,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
         StretchMode = StretchModeEnum.Scale;
         FocusMode = FocusModeEnum.Click;
         Resized += Fit;
-        MouseExited += () => Pointed?.Invoke(null, null);
+        MouseExited += () => { Pointer = null; Pointed?.Invoke(null, null); };
     }
 
     static Label BlueSign()
@@ -149,7 +149,8 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
 
     IEnumerable<Piece> Paved(Block block) => block.Buildings.Select(b => Scenery.Ground(b, _sizes[b])).OfType<Piece>().Concat(block.Paving);
     IEnumerable<Piece> Upright(Block block) => block.Others.Where(p => p != _left).Concat(block.Buildings.Where(b => b != _taken).Select(b => Scenery.House(b, _sizes[b])))
-        .Concat(block.Buildings.Where(_marks.ContainsKey).SelectMany(b => Scenery.Around([b.At], _marks[b])));
+        .Concat(block.Buildings.Where(_marks.ContainsKey).SelectMany(b => Scenery.Around([b.At], _marks[b])))
+        .Concat(block.Buildings.Where(_boarded.Contains).SelectMany(b => Scenery.Boards(b)));
 
     // The building grows or shrinks to its size, at once. While the user is inside one, nothing on the map is drawn again until they leave or read it again.
     internal void Resize(Building b, int size)
@@ -178,10 +179,12 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
         var seen = Wide < 150 && pieces.Any(p => Math.Abs(p.X - Middle.X) < Wide && Math.Abs(p.Y - Middle.Y) < Wide * 1.5f);
         if (!seen && !_shown && !LampsChanged() || (_beat += delta) < (_half ? _pace.Gap(_riding ? .04 : .1) : 0)) return;
         if (!_riding && seen == _shown && !LampsChanged() && pieces.SequenceEqual(_placed)) return;   // they all stand where they stood
+        if (Same(pieces, seen)) return;
         (_beat, _shown) = (0, seen);
         _placed.Clear();
         _placed.AddRange(pieces);
         Moves++;
+        Light();
         if (_threeD)
         {
             foreach (var many in _movers.Values) many.VisibleInstanceCount = 0;
@@ -525,6 +528,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
                 if (_pressed is { } from && from.DistanceTo(m.Position) > 5) _pressed = null;   // it's a drag
                 if (_held is { } held) Look(Middle + held - Ground(m.Position), Wide);
                 _pointer = m.Position;
+                Pointer = m.Position;
                 Pointed?.Invoke(At(m.Position), ClosedAt(m.Position));
                 return;
             case InputEventKey { Pressed: true } k:

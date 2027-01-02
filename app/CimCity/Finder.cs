@@ -58,15 +58,30 @@ public partial class Finder : VBoxContainer
         Visible = text.Trim() != "";
         _under.Visible = !Visible;
         if (!Visible) return;
-        _found.Text = _all.Count switch { 0 => "No class has that in its name", 1 => "1 class", var n => $"{n:N0} classes" };
         GetNode<ScrollContainer>("%FoundScroll").ScrollVertical = 0;
         ShowMore();
+    }
+
+    // Its class was deleted while it was among the results.
+    internal void Forget(Building b)
+    {
+        var n = _all.ToList().FindIndex(f => f.Building == b);
+        if (n < 0) return;
+        _all = [.. _all.Where(f => f.Building != b)];
+        if (n < _rows.Count) { _rows[n].GetParent().RemoveChild(_rows[n]); _rows[n].QueueFree(); _rows.RemoveAt(n); }
+        Say();
+    }
+
+    void Say()
+    {
+        _found.Text = _all.Count switch { 0 => "No class has that in its name", 1 => "1 class", var n => $"{n:N0} classes" };
+        _more.Visible = _rows.Count < _all.Count;
     }
 
     void ShowMore()
     {
         foreach (var f in _all.Skip(_rows.Count).Take(Page).ToList()) AddRow(f);
-        _more.Visible = _rows.Count < _all.Count;
+        Say();
     }
 
     void AddRow(Found f)
