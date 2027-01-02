@@ -5,11 +5,11 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 
-public partial class CityView : TextureRect   // and CityView.Inside.cs, CityView.Shop.cs and CityView.Tour.cs
+public partial class CityView : TextureRect   // and CityView.Inside.cs, CityView.Shop.cs, CityView.Tour.cs and CityView.Light.cs
 {
     const int Tile = 96, Shade = 48, Reach = 3, Row = 16;   // as tools/art/bake-app.html lays out top.png and shadows.png
     const int Side = 16;                                    // tiles along a block, which is drawn or skipped as a whole
-    const float Closest = 8, Tilt = 52, Lens = 30, Ambient = .38f;
+    const float Closest = 8, Tilt = 52, Lens = 30;
     static readonly Vector3 Sun = new(-.5f, 1.25f, .42f);   // as in the sheets
 
     sealed class Block { public readonly List<Building> Buildings = []; public readonly List<Piece> Others = [], Roads = [], Paving = []; public List<Node> Standing = []; }
@@ -209,6 +209,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
             _pace.Told(Time.GetTicksMsec() / 1e3, System.Environment.CpuUsage.TotalTime.TotalSeconds / System.Environment.ProcessorCount);
         }
         if (Indoors) Walk((float)delta);
+        Fade(delta);
         if ((_since += delta) < 1 || _changed.Count == 0 || Indoors || !IsVisibleInTree()) return;
         _since = 0;
         foreach (var at in _changed) DrawBlock(_blocks[at]);
@@ -275,20 +276,15 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
 
     void SetUp3D()
     {
-        // The Compatibility renderer adds the sun to the finished picture, where the same light counts for far more.
-        var adds = RenderingServer.GetCurrentRenderingMethod() == "gl_compatibility";
         _port.Msaa3D = Viewport.Msaa.Msaa4X;
         _camera = new Camera3D { Fov = Lens, KeepAspect = Camera3D.KeepAspectEnum.Width };
-        _light = new DirectionalLight3D { ShadowEnabled = true, LightEnergy = adds ? .14f : .75f, LightColor = new Color("#fff6e8") };
-        _air = new Godot.Environment
-        {
-            BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = new Color("#66A349"),
-            AmbientLightSource = Godot.Environment.AmbientSource.Color, AmbientLightColor = new Color("#e4ecf4"), AmbientLightEnergy = Ambient
-        };
+        _light = new DirectionalLight3D { ShadowEnabled = true };
+        _air = new Godot.Environment { BackgroundMode = Godot.Environment.BGMode.Color, AmbientLightSource = Godot.Environment.AmbientSource.Color };
         _port.AddChild(new WorldEnvironment { Environment = _air });
         _port.AddChild(_camera);
         _port.AddChild(_light);
         _light.LookAtFromPosition(Sun, Vector3.Zero);
+        Shine();
     }
 
     void SetUp2D()
@@ -318,6 +314,8 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
         parts[(int)Mesh.ArrayType.Index] = new[] { 0, 1, 2, 0, 2, 3 };
         _quad = new ArrayMesh();
         _quad.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, parts);
+        _port.AddChild(_tint = new CanvasModulate());
+        Shine();
         _above = true;
         _layers = Enumerable.Range(0, 5).Select(_ => new Node2D()).ToArray();
         foreach (var l in _layers) _port.AddChild(l);
