@@ -687,6 +687,7 @@ public partial class SceneTest
     {
         Main.Settings.Save(Enum.Parse<Choice>(choice));
         var (main, city, _, _) = await OpenAtTheDisks(Apart(4));
+        city.Still = false;   // it drives, also where Windows shows no animations
         var rank = main.City!.Sights.Ranks.MinBy(r => city.Middle.DistanceTo(new Vector2(r.Plot.X, r.Plot.Y)))!;
         city.Look(new Vector2(rank.Plot.X, rank.Plot.Y), 8);
         await _runner!.AwaitMillis(500);
@@ -697,12 +698,13 @@ public partial class SceneTest
         AssertThat(Yellow(before)).IsTrue();
         await Search("logicaldisk");
         TourOf(Finder.Rows.Single()).EmitSignal(BaseButton.SignalName.Pressed);
-        await Until(() => main.Riding > Tour.Pick + 1.2);
+        await Until(() => main.Riding > Tour.Pick + .6);   // it's off the rank, and the view isn't fast yet: one slow frame later the rank can be out of sight
         Main.Hurry = 0;   // it stops the clock
         await _runner.AwaitMillis(300);
         using (var gone = Shot(city, $"rank-gone-{choice}"))
         {
             on = city.On(new Vector2(spot.X, spot.Y), .05f) * gone.GetWidth() / city.Size.X;
+            Console.WriteLine($"{main.Riding - Tour.Pick:0.00} s after it left: {on} of {gone.GetSize()}, yellow {Yellow(gone)}");
             AssertThat(on.X > 5 && on.Y > 5 && on.X < gone.GetWidth() - 5 && on.Y < gone.GetHeight() - 5 && !Yellow(gone)).IsTrue();
         }
         await Press(Key.Escape);
