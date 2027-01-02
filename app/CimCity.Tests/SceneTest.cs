@@ -38,6 +38,7 @@ public partial class SceneTest
         Census.Limit = TimeSpan.FromSeconds(5);
         Main.Hurry = 1;
         Main.Processes = () => [];
+        Main.Wires = new(() => [], () => 0, () => 0, () => new HashSet<int>(), _ => new MemoryStream());
         Main.Away = _ => false;   // a runner's test window may never have the focus
         Main.Restart = (_, args) => { _restarts.Add(string.Join(" ", args)); return true; };
     }
@@ -49,6 +50,7 @@ public partial class SceneTest
         Main.MachineId = Main.ReadMachineId;
         Main.Away = Main.InBackground;
         Main.Processes = Pulse.Windows;
+        Main.Wires = Wiring.Windows;
         Engine.MaxFps = 30;
         Directory.Delete(_dir, true);
     }
@@ -204,14 +206,16 @@ public partial class SceneTest
         AssertThat(city.Moving).IsGreater(0);   // a crew is on its way, so there's something to draw
         Main.Away = _ => true;
         await _runner!.AwaitMillis(1500);       // what had begun is finished
-        var (drawn, read) = (city.Draws, counts);
+        var (drawn, moved, read) = (city.Draws, city.Moves, counts);
         await _runner.AwaitMillis(3000);
         AssertThat(city.Draws).IsEqual(drawn);
+        AssertThat(city.Moves).IsEqual(moved);
         AssertThat(counts).IsEqual(read);
         AssertThat(Engine.MaxFps).IsLessEqual(5);
         Main.Away = _ => false;
         await _runner.AwaitMillis(2000);
-        AssertThat(city.Draws).IsGreater(drawn);
+        AssertThat(city.Moves).IsGreater(moved);   // in 2D the city itself isn't drawn again for that
+        if (choice == "ThreeD") AssertThat(city.Draws).IsGreater(drawn);
         AssertThat(counts).IsGreater(read);
         AssertThat(Engine.MaxFps).IsEqual(30);
     }

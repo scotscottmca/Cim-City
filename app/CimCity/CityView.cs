@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 
-public partial class CityView : TextureRect   // and CityView.Inside.cs, CityView.Shop.cs and CityView.Tour.cs
+public partial class CityView : TextureRect   // and CityView.Inside.cs, CityView.Shop.cs, CityView.Tour.cs and CityView.Traffic.cs
 {
     const int Tile = 96, Shade = 48, Reach = 3, Row = 16;   // as tools/art/bake-app.html lays out top.png and shadows.png
     const int Side = 16;                                    // tiles along a block, which is drawn or skipped as a whole
@@ -21,9 +21,8 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
     readonly HashSet<(int, int)> _changed = [];
     readonly Dictionary<Building, Mark> _marks = [];
     readonly Dictionary<Cell, Settlement> _closed = [];   // the ground of the namespaces that can't be read
-    // What moves: a MultiMesh for each model in 3D, or one for the sprites (true: for their shadows) in 2D
+    // What moves in 3D: a MultiMesh for each model. In 2D it's in CityView.Traffic.cs
     readonly Dictionary<int, MultiMesh> _movers = [];
-    readonly Dictionary<bool, MultiMesh> _sprites = [];
     bool _shown, _half, _threeD;
     double _beat;
     // 3D
@@ -48,7 +47,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
     public float Wide { get; private set; } = 60;
     internal int Pieces { get; private set; }
     internal int Moving { get; private set; }
-    internal int Draws { get; private set; }   // how often the city has been drawn
+    internal int Draws { get; private set; }   // how often the city has been drawn, without what moves over it in 2D
     internal bool Paused;                      // the app is in the background
     internal int Drawn => _movers.Values.Sum(m => m.VisibleInstanceCount);   // of those, in 3D
     internal Building? Landmark { get; private set; }   // the computer's tower, with its label. Null where there's none
@@ -84,6 +83,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
         Flies = threeD && !half && !Still;
         _sharp = GetWindow().ContentScaleFactor / (half ? 2 : 1);
         if (threeD) SetUp3D(); else SetUp2D();
+        SetUpTraffic(map);
 
         Block Of(float x, float y) { var at = BlockAt(x, y); if (!_blocks.TryGetValue(at, out var b)) _blocks[at] = b = new(); return b; }
         void Put(Piece p) => Of(p.X, p.Y).Others.Add(p);
@@ -96,6 +96,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
             foreach (var p in Scenery.Around(ground, problem.Mark)) Put(p);
         }
         foreach (var c in map.Settlements.SelectMany(s => s.Gates)) Put(Scenery.Gate(map, c));
+        foreach (var c in map.Roads) foreach (var p in Scenery.Lights(map, c)) Put(p);
         foreach (var s in map.Sights.Services)
             if (Scenery.Of(s) is { } service) { Of(s.Plot.X, s.Plot.Y).Paving.Add(Scenery.Paved(s.Plot)); Put(service); }
             else foreach (var p in Scenery.Park(s.Plot)) Put(p);
@@ -171,8 +172,9 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
         Moving = pieces.Count;
         if (Indoors) return;
         var seen = Wide < 150 && pieces.Any(p => Math.Abs(p.X - Middle.X) < Wide && Math.Abs(p.Y - Middle.Y) < Wide * 1.5f);
-        if (!seen && !_shown || (_beat += delta) < (_half ? _riding ? .04 : .1 : 0)) return;
+        if (!seen && !_shown && !LampsChanged() || (_beat += delta) < Beat) return;
         (_beat, _shown) = (0, seen);
+        Moves++;
         if (_threeD)
         {
             foreach (var many in _movers.Values) many.VisibleInstanceCount = 0;
@@ -186,15 +188,9 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
                 foreach (var p in g) Put3D(many, n++, p, 1);
             }
         }
-        else
-            foreach (var shadow in new[] { false, true })
-            {
-                if (!_sprites.TryGetValue(shadow, out var many)) _layers[shadow ? 2 : 4].AddChild(In2D(shadow, _sprites[shadow] = many = Many2D(Room)));
-                if (many.InstanceCount < pieces.Count) many.InstanceCount = pieces.Count * 2;
-                many.VisibleInstanceCount = pieces.Count;
-                for (var n = 0; n < many.VisibleInstanceCount; n++) Put2D(many, n, pieces[n], shadow, 1);
-            }
-        Redraw();
+        else MoveOver(seen ? pieces : []);
+        PutLamps();
+        if (_threeD || _riding) Redraw();   // in 2D they're over the picture of the city, which stays as it is
     }
     const int Room = 32;   // at first, in the MultiMesh for what moves
 
@@ -314,7 +310,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
         _quad.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, parts);
         _above = new Camera2D();
         _port.AddChild(_above);
-        _layers = Enumerable.Range(0, 5).Select(_ => new Node2D()).ToArray();
+        _layers = Enumerable.Range(0, 4).Select(_ => new Node2D()).ToArray();
         foreach (var l in _layers) _port.AddChild(l);
     }
 
@@ -427,6 +423,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
 
     void Redraw()
     {
+        PutOver();
         if (Indoors || _threeD)
         {
             var v = Indoors ? Between(OnMap, _inside, Ease(_time / Flight)) : OnMap;

@@ -84,6 +84,19 @@ static class Scenery
     public static Piece? Of(Service s) => Art.Find(s.Duty switch { Duty.Water => "water-tower", Duty.Yard => "yard", Duty.Hospital => "hospital", Duty.Police => "police-station", Duty.Fire => "fire-station", _ => "garbage-depot" }) is { } model
         ? new(model, (System.Array.IndexOf(Cell.Ways, s.Front - s.Plot) + 2) % 4, s.Plot.X, s.Plot.Y, 0, Kerb) : null;
 
+    // A traffic light before each side of a crossroads, towards the cars that come from there, and the lamp that's lit at the head of it.
+    public static IEnumerable<Piece> Lights(CityMap map, Cell c)
+    {
+        if (TrafficLight is not { } model || !Traffic.HasLights(map, c)) yield break;
+        for (var w = 0; w < 4; w++) { var (x, y) = Traffic.Post(c, Cell.Ways[w]); yield return new(model, w, x, y, 0, Kerb); }
+    }
+    public static IEnumerable<Lamp> Lamps(IEnumerable<(Cell at, Cell heading, Signal light)> lights)
+    {
+        var up = Kerb + (TrafficLight is { } model ? Art.Models[model].Height : .3f);
+        foreach (var (at, heading, light) in lights) { var (x, y) = Traffic.Post(at, heading); yield return new(light, x, y, up); }
+    }
+    static readonly int? TrafficLight = Art.Find("traffic-light");
+
     // Over the road into a namespace, with a post on each side. The free model runs the other way in its file.
     public static Piece Gate(CityMap map, Cell c) => new(Over, (map.Runs(c) == 1 ? 1 : 0) + (Art.Models[Over].Size[0] > Art.Models[Over].Size[2] ? 0 : 1) & 1, c.X, c.Y);
 
