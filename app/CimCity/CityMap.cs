@@ -25,7 +25,7 @@ sealed class CityMap
     public required IReadOnlySet<Cell> Roads { get; init; }
 
     // The taxi ranks and the districts' boards.
-    public Sights Sights => _sights ??= new Sights(this);
+    public Sights Sights { get => _sights ??= new Sights(this); init => _sights = value; }   // a saved city brings its own
     Sights? _sights;
 
     // The way a straight piece of road runs, north to south (0) or west to east (1), or null for a bend, a crossing or an end.

@@ -4,7 +4,7 @@ The rewrite on Godot 4 with C# (`docs/intent/INTENT.md`, `docs/intent/engine-cho
 
 | Path | What it is |
 |---|---|
-| `CimCity/` | The Godot project. `Main.cs` is the window, `Wmi.cs` reads WMI, `Region.cs` walks every namespace, `Unreadable.cs` says why something can't be read, `Drawing.cs` chooses 3D or 2D, `Settings.cs` keeps the user's choices, `Search.cs` finds classes by name, `Finder.cs` is the box and its results, `Tour.cs` works out the taxi tour, `Main.Tour.cs` and `CityView.Tour.cs` show it, `Sights.cs` says where the taxi ranks, the districts' boards and the city's own services are, `CityMap.cs` lays the city out with `Streets.cs`, `Subjects.cs` and `Dice.cs`, `CityView.cs` draws it, `Scenery.cs` says which model stands where, `Art.cs` knows the models, `CityView.Inside.cs` flies into a building and opens it, `House.cs`, `Flats.cs` and `Shop.cs` say what stands in it, `CityView.Shop.cs` draws what's on the shelves, `Crowd.cs` sorts, counts and filters the instances of a big class, `Inside.cs` is the panel and the signs, with `Inside.Crowd.cs` for the shops, `Story.cs` says what's in them, `Resident.cs` is one instance, `Census.cs` counts the instances, `Pulse.cs` lists what runs every 2 seconds, `Crews.cs` drives the crews that change a building's size, `Lanes.cs` is how anything drives on the roads, `Names.cs` gives each class its friendly name, `AppLog.cs` writes the log, `Caches.cs` removes the renderer caches that Godot leaves in `%APPDATA%\CimCity` (#109) |
+| `CimCity/` | The Godot project. `Main.cs` is the window, `Wmi.cs` reads WMI, `Region.cs` walks every namespace, `Unreadable.cs` says why something can't be read, `Drawing.cs` chooses 3D or 2D, `Settings.cs` keeps the user's choices, `Search.cs` finds classes by name, `Finder.cs` is the box and its results, `Saved.cs` writes a city to a file and reads it again, `Cities.cs` is the dialog with the saved cities, `Main.Saved.cs` and `CityView.Saved.cs` put one in the place of the live one, `Tour.cs` works out the taxi tour, `Main.Tour.cs` and `CityView.Tour.cs` show it, `Sights.cs` says where the taxi ranks, the districts' boards and the city's own services are, `CityMap.cs` lays the city out with `Streets.cs`, `Subjects.cs` and `Dice.cs`, `CityView.cs` draws it, `Scenery.cs` says which model stands where, `Art.cs` knows the models, `CityView.Inside.cs` flies into a building and opens it, `House.cs`, `Flats.cs` and `Shop.cs` say what stands in it, `CityView.Shop.cs` draws what's on the shelves, `Crowd.cs` sorts, counts and filters the instances of a big class, `Inside.cs` is the panel and the signs, with `Inside.Crowd.cs` for the shops, `Story.cs` says what's in them, `Resident.cs` is one instance, `Census.cs` counts the instances, `Pulse.cs` lists what runs every 2 seconds, `Crews.cs` drives the crews that change a building's size, `Lanes.cs` is how anything drives on the roads, `Names.cs` gives each class its friendly name, `AppLog.cs` writes the log, `Caches.cs` removes the renderer caches that Godot leaves in `%APPDATA%\CimCity` (#109) |
 | `CimCity/art/` | Kenney's models, the free set, and what's recorded about each in `models.json` (#103). `docs/kenney-models.md` is the same record with pictures |
 | `CimCity.Tests/` | The tests, run by GdUnit4Net |
 | `check-app.ps1` | Checks the exported app from outside |
@@ -18,7 +18,7 @@ What can't be read stays in the list and on the map, and hovering over it in eit
 
 Double-click a class, or press Enter, to go to its building, and inside when it has instances. One that isn't counted yet is only checked: the list then says whether it can be read. Counting tries the classes by itself too (see below), but a class it couldn't count is only marked on the map, not in the list. It never reads a Windows Installer class such as `Win32_Product`, because that makes Windows check, and perhaps repair, every installed program.
 
-It writes `%LOCALAPPDATA%\CimCity\app.log`, which holds the last launch only, and `%APPDATA%\CimCity\settings.json`, once you change something in Settings or choose the other way to a class. That file has `view` (`auto`, `3d` or `2d`) and `search` (`tour` or `direct`).
+It writes `%LOCALAPPDATA%\CimCity\app.log`, which holds the last launch only, and `%APPDATA%\CimCity\settings.json`, once you change something in Settings or choose the other way to a class. That file has `view` (`auto`, `3d` or `2d`) and `search` (`tour` or `direct`). Cities that you save go in `%LOCALAPPDATA%\CimCity\cities`, which doesn't roam.
 
 ## Search and the taxi tour
 
@@ -28,6 +28,16 @@ Press Ctrl+F, or use the box over the list, and type part of a class's friendly 
 - **Take the tour** goes by taxi, from the rank nearest to what you're looking at. It stops at `root`, the namespace, the district and the class, and takes 25 seconds at most. Escape ends it, and so does moving the map or searching again.
 
 Enter takes the first result the way you chose last. The first time, that's the tour. Both end inside the building. When that stays shut, they end in front of it with its panel open, which says why. Where Windows is set to show no animations, the tour goes from stop to stop without the ride.
+
+## Saved cities
+
+**Saved cities**, at the bottom of the window, saves the city as it is now, and opens one that you saved before. The app always starts with the live device.
+
+- **What's saved:** the layout itself with everything that grew, and each building's size, count and reason when it couldn't be read. It doesn't save who lives there. A later version that lays cities out in another way still shows the same one.
+- **What you see:** a frozen snapshot. A banner has its name and date for as long as it's open, and nothing is read from the device. Pointing at a building, the search and the taxi tour work as always. Every building stays shut, and its panel says what was known then.
+- **Back to the live city:** it's where you left it, nothing is read again to draw it, and counting goes on.
+- **The file:** gzip with two lines of JSON, about 120 KB for 8,500 classes. It holds the names of the classes and of the computer, and the hash of the machine ID, never the ID. A file that's damaged, or from a newer version, says so and changes nothing. `Saved.cs` says how a new feature adds to it.
+- **Deleting** asks first, and is for good.
 
 ## 3D or 2D
 
