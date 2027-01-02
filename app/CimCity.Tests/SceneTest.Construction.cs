@@ -10,7 +10,7 @@ using static GdUnit4.Assertions;
 
 public partial class SceneTest
 {
-    // A device with processes, and with a class list that the tests add to.
+    // A device with processes, and with a class list that the tests add to. With fewer classes the city's own buildings take every spare plot.
     static readonly List<string> _classes = [];
     static int _things;
     static readonly Reader Growing = new(
@@ -28,7 +28,7 @@ public partial class SceneTest
     {
         Main.Settings.Save(Enum.Parse<Choice>(choice));
         _things = 3;
-        lock (_classes) { _classes.Clear(); _classes.AddRange(Enumerable.Range(0, 60).Select(n => "Win32_Thing" + n).Append("Win32_Process")); }
+        lock (_classes) { _classes.Clear(); _classes.AddRange(Enumerable.Range(0, 150).Select(n => "Win32_Thing" + n).Append("Win32_Process")); }
         Main.Lists = TimeSpan.FromMilliseconds(100);
         var opened = await OpenCityOf(Growing);
         Main.Lists = TimeSpan.FromSeconds(3);
@@ -101,7 +101,7 @@ public partial class SceneTest
         Shot(city, $"new-class-stands-{choice}");
         AssertThat(city.SizeOf(b)).IsEqual(Art.Size(2));
         var town = List.GetRoot().GetChildren().Single(t => t.GetText(0) == @"root\cimv2");
-        AssertThat(town.GetText(1)).IsEqual("62 classes");
+        AssertThat(town.GetText(1)).IsEqual("152 classes");
         AssertThat(string.Join(" ", town.GetChildren().Select(Raw).Take(2))).IsEqual("Contoso_Newcomer Win32_Process");
         _runner.Scene().GetNode<LineEdit>("%Search").Text = "newcomer";
         _runner.Scene().GetNode<LineEdit>("%Search").EmitSignal(LineEdit.SignalName.TextChanged, "newcomer");
@@ -140,7 +140,7 @@ public partial class SceneTest
         var b = main.City!.Of(@"root\cimv2", "Win32_Process")!;
         city.Look(new Vector2(b.At.X, b.At.Y), 9);
         await _runner!.AwaitMillis(2500);
-        using var started = Process.Start(new ProcessStartInfo("ping.exe", "-n 8 127.0.0.1") { CreateNoWindow = true, UseShellExecute = false })!;
+        using var started = Process.Start(new ProcessStartInfo("ping.exe", "-n 8 127.0.0.1") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!;
         var time = Stopwatch.StartNew();
         await Wait(() => main.Sites!.On(b)?.Says.Contains("ping.exe", StringComparison.OrdinalIgnoreCase) == true, 15);
         AssertThat(main.Sites!.On(b)!.Says.Contains("ping.exe", StringComparison.OrdinalIgnoreCase)).IsTrue();

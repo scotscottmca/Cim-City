@@ -77,7 +77,8 @@ static class Scenery
         var lifts = System.Math.Ceiling(Art.Models[Of(s.Building, size)].Height / high);
         for (var n = 0; n < lifts && n <= s.Worked; n++) yield return new Piece(Scaffold, 0, at.X, at.Y, 0, n * high);
         Cell way = at - s.Building.Front, along = way.Turned();
-        yield return new Piece(Crane, System.Array.IndexOf(Cell.Ways, way), s.Building.Front.X + way.X * .4f + along.X * .3f, s.Building.Front.Y + way.Y * .4f + along.Y * .3f);
+// Its arm is to the south in its file: over the building, from a foot at the edge of the road.
+        yield return new Piece(Crane, (System.Array.IndexOf(Cell.Ways, way) + 2) % 4, s.Building.Front.X + way.X * .5f + along.X * .28f, s.Building.Front.Y + way.Y * .5f + along.Y * .28f);
     }
 
     // A taxi rank on a plot of its own (statement 32): a shelter, a bench and a lamp at the back, and two taxis at the front. The last one is the next to leave.
