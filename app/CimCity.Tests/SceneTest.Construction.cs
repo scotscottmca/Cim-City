@@ -167,8 +167,9 @@ public partial class SceneTest
         await _runner!.AwaitMillis(2500);
         using var started = Process.Start(new ProcessStartInfo("ping.exe", "-n 8 127.0.0.1") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!;
         var time = Stopwatch.StartNew();
-        await Wait(() => main.Sites!.On(b)?.Says.Contains("ping.exe", StringComparison.OrdinalIgnoreCase) == true, 15);
-        AssertThat(main.Sites!.On(b)!.Says.Contains("ping.exe", StringComparison.OrdinalIgnoreCase)).IsTrue();
+        bool Seen() => main.Sites!.On(b)?.Names.Contains("ping.exe", StringComparer.OrdinalIgnoreCase) == true;   // not by the sign: other programs start as well
+        await Wait(Seen, 15);
+        AssertThat(Seen()).IsTrue();
         AssertThat(time.Elapsed.TotalSeconds).IsLess(5);
         AssertThat(city.Moving).IsGreater(0);
         Shot(city, "site-real");

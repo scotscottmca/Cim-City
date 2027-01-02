@@ -26,6 +26,8 @@ sealed class Site(Building building, bool bare)
         _names.Insert(0, (name, n));
     }
 
+    internal IEnumerable<string> Names => _names.Select(x => x.name);   // all of them: the sign has room for three
+
     // What's being built, for its sign. It's asked for in every frame.
     public string Says => _says ??= Say();
     string? _says;
