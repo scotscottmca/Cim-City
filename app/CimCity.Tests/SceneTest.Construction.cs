@@ -65,11 +65,11 @@ public partial class SceneTest
         AssertThat(city.SiteSigns.Single().Text).StartsWith("200 new: ");
         AssertThat(SignAt(city, b)).Contains("Under construction. 200 new: ");
         city._GuiInput(new InputEventMouseMotion { Position = new Vector2(2, 2) });
-        Shot(city, $"site-opens-{choice}");
+        ShotOfAll($"site-opens-{choice}");
         await Wait(() => main.Sites.All is [{ AtWork: true }], 40);
         AssertThat(main.Sites.All[0].AtWork).IsTrue();
-        await _runner.AwaitMillis(500);
-        Shot(city, $"site-{choice}");
+        await _runner.AwaitMillis(4000);   // the scaffold goes up a lift at a time
+        ShotOfAll($"site-{choice}");
         // Nothing more came, so the crew is gone after a while.
         await Wait(() => city.Moving == 0, 60);
         AssertThat(city.Moving).IsEqual(0);
