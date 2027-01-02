@@ -124,7 +124,14 @@ sealed class Garbage(CityMap map)
     public (float x, float y) Middle;
     public IReadOnlyList<Round> Out => _out;
 
-    public void Call(Building b) { if (!_waiting.Contains(b) && !_out.Exists(r => r.Building == b)) _waiting.Add(b); }
+    public void Call(Building b) { if (!_waiting.Contains(b) && !_out.Exists(r => r.Building == b && !r.Cleared)) _waiting.Add(b); }
+
+    // Its class is back, so the building stays. A truck that's on its way finds nothing to do.
+    public void Keep(Building b)
+    {
+        _waiting.Remove(b);
+        foreach (var r in _out.Where(r => r.Building == b)) r.Cleared = true;
+    }
 
     // clear gets each building when it goes.
     public void Advance(double seconds, Action<Building> clear)

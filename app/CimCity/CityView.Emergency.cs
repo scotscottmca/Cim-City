@@ -17,6 +17,14 @@ public partial class CityView
         _changed.Add(BlockAt(b.At.X, b.At.Y));
     }
 
+    // Its class is back. False when the building is gone already.
+    internal bool Unboard(Building b)
+    {
+        if (!_boarded.Remove(b)) return false;
+        _changed.Add(BlockAt(b.At.X, b.At.Y));
+        return true;
+    }
+
     // The building goes, and its plot is a park from then on.
     internal void Clear(Building b)
     {

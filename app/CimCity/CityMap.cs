@@ -28,6 +28,34 @@ sealed class CityMap
     // gone: each of these plots is a park now, or will be once the garbage truck has been.
     public HashSet<Building> Removed { get; } = [];
 
+    // The classes that came while the app was running, in that order. Each is in its district's buildings too, so the whole map grows with it.
+    public IReadOnlyList<(Settlement Place, District District, Building Building)> Added => _added;
+    readonly List<(Settlement, District, Building)> _added = [];
+
+    public Building? Of(string ns, string name) => Settlements.Where(s => Is(s.Town.Path, ns)).SelectMany(s => s.Districts).SelectMany(d => d.Buildings).FirstOrDefault(b => Is(b.Class, name));
+    static bool Is(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
+
+    // A class that's new takes the plot that Settle gives it at the next launch, or the next one after it that's still a park (statement 15). Null when
+    // its district has none left, or when it's there already. Only on Godot's thread: everything that has the map sees it change.
+    public Building? Grow(string ns, string name)
+    {
+        if (Settlements.FirstOrDefault(s => Is(s.Town.Path, ns)) is not { Town.Problem: null } place || place.Town.Classes.Contains(name, StringComparer.OrdinalIgnoreCase)) return null;
+        ((List<string>)place.Town.Classes).Add(name);
+        var subject = Subjects.Of(name);
+        var district = place.Districts.FirstOrDefault(d => d.Name == subject) ?? place.Districts.FirstOrDefault(d => d.Name == Subjects.General) ?? place.Districts.MaxBy(d => d.Parks.Count(Sights.Free.Contains));
+        if (district == null || !district.Parks.Any(Sights.Free.Contains)) return null;
+        var plots = district.Buildings.Select(b => b.At).Concat(district.Parks).Order().ToList();
+        var n = (int)(Dice.Seed(0, name) % (ulong)plots.Count);
+        while (!Sights.Free.Contains(plots[n])) n = (n + 1) % plots.Count;
+        var building = new Building(name, plots[n], Front(plots[n], Roads));
+        var buildings = (List<Building>)district.Buildings;
+        buildings.Insert(buildings.Count(b => b.At.CompareTo(building.At) < 0), building);   // in the order that Settle has them in
+        ((List<Cell>)district.Parks).Remove(building.At);
+        Sights.Take(building.At);
+        _added.Add((place, district, building));
+        return building;
+    }
+
     // The taxi ranks and the districts' boards.
     public Sights Sights => _sights ??= new Sights(this);
     Sights? _sights;
@@ -88,7 +116,7 @@ sealed class CityMap
         {
             Roads = roads,
             Rails = Rails.Lay(towns, stations, roads, ground, stop),
-            Settlements = plans.Select((p, n) => new Settlement(p.Town, KindOf(p.Town.Classes.Count), at[n], p.Districts.Select(d => new District(d.Name,
+            Settlements = plans.Select((p, n) => new Settlement(p.Town with { Classes = p.Town.Classes.ToList() }, KindOf(p.Town.Classes.Count), at[n], p.Districts.Select(d => new District(d.Name,
                 d.Buildings.Select(b => b with { At = b.At + at[n], Front = b.Front + at[n] }).ToList(), d.Parks.Select(c => c + at[n]).ToList())).ToList(), Entries(p, at[n], roads))).ToList()
         };
     }
@@ -116,10 +144,11 @@ sealed class CityMap
     }
 
     // Room for a few more classes than there are, in steps: a class or two more or less leaves every street where it is.
+    // Three at least: a plot for a taxi rank, one for a building of the city's own, and one for a class that's new.
     static int Room(int classes)
     {
         var room = 4;
-        while (room < classes + 1) room += Math.Max(2, room / 8);
+        while (room < classes + 3) room += Math.Max(2, room / 8);
         return room;
     }
 
@@ -175,12 +204,17 @@ sealed class CityMap
         foreach (var d in Divide(across[take..], districts[first..], dice)) yield return d;
     }
 
+    static Cell Front(Cell plot, IReadOnlySet<Cell> roads) => Cell.Ways.Select(w => plot + w).First(roads.Contains);
+
+    // Windows' own classes get their plots first: what comes later is mostly another program's, and then it moves none of them.
+    static bool IsWindows(string name) => name.StartsWith("Win32_", StringComparison.OrdinalIgnoreCase) || name.StartsWith("CIM_", StringComparison.OrdinalIgnoreCase) || name.StartsWith("MS", StringComparison.OrdinalIgnoreCase);
+
     // A class's plot comes from its own name, so a new class takes a park and the others stay where they are.
     static District Settle(string name, List<string> classes, List<Cell> plots, HashSet<Cell> roads)
     {
         plots.Sort();
         var taken = new string?[plots.Count];
-        foreach (var (c, seed) in classes.Select(c => (c, seed: Dice.Seed(0, c))).OrderBy(c => c.seed))
+        foreach (var (c, seed) in classes.Select(c => (c, seed: Dice.Seed(0, c))).OrderByDescending(c => IsWindows(c.c)).ThenBy(c => c.seed))
         {
             var n = (int)(seed % (ulong)plots.Count);
             while (taken[n] != null) n = (n + 1) % plots.Count;
@@ -190,7 +224,7 @@ sealed class CityMap
         var parks = new List<Cell>();
         for (var n = 0; n < plots.Count; n++)
         {
-            if (taken[n] is { } c) buildings.Add(new Building(c, plots[n], Cell.Ways.Select(w => plots[n] + w).First(roads.Contains)));
+            if (taken[n] is { } c) buildings.Add(new Building(c, plots[n], Front(plots[n], roads)));
             else parks.Add(plots[n]);
         }
         return new District(name, buildings, parks);

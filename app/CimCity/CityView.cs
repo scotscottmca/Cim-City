@@ -162,7 +162,7 @@ public partial class CityView : TextureRect   // and the CityView.*.cs files
         _changed.Add(BlockAt(b.At.X, b.At.Y));
     }
 
-    internal int SizeOf(Building b) => _sizes[b];
+    internal int SizeOf(Building b) => _sizes.GetValueOrDefault(b);   // 0 when it has just been taken away
     internal Mark? MarkOf(Building b) => _marks.TryGetValue(b, out var m) ? m : null;
 
     // A fence or roadworks round the building, or nothing any more.
@@ -456,6 +456,7 @@ public partial class CityView : TextureRect   // and the CityView.*.cs files
         AimWeather();
         PutUpLabel();
         PutUpSight();
+        PutUpSites();
         PutUpUnderground();
         _port.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
         Draws++;

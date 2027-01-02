@@ -167,7 +167,8 @@ public partial class Main : Control   // and the Main.*.cs files
     async Task Count()
     {
         _census = new Census(_reader, _homes.Select(h => (h.Value.place.Town.Path, h.Key)).ToList()) { Fresh = Fresh, Often = Often };
-        _crews = new Crews(City!);
+        _crews = new Crews(City!, _city.Still);
+        Construct();
         StartTransit();
         StartTraffic();
         Follow();
@@ -200,6 +201,7 @@ public partial class Main : Control   // and the Main.*.cs files
         {
             NoteChange(c.building, c.tally);
             if (City!.Removed.Contains(c.building)) continue;
+            Expect(c.building, c.tally);
             _tallies[c.building] = c.tally;
             if (c.building == _visited) Compare(c.tally);
             _city.Close(c.building, c.tally.Problem?.Mark);
@@ -238,12 +240,22 @@ public partial class Main : Control   // and the Main.*.cs files
     bool Pause(bool away)
     {
         if (away == _census!.Paused) return away;
-        (_census.Paused, _pulse.Paused, _meter.Paused, _city.Paused, Engine.MaxFps) = (away, away, away, away, away ? 4 : _pace);
-        if (!away) WaitForWeather();
-        _patrol?.Paused = away;
+        Rest(away);
+        (_city.Paused, Engine.MaxFps) = (away, away ? 4 : _pace);
         _log.Write((away ? "paused: minimised or in the background" : "goes on") + $" ({Frames()})");
         return away;
     }
+    // Everything that reads the device stops, or goes on.
+    void Rest(bool still)
+    {
+        (_census!.Paused, _pulse.Paused, _meter.Paused) = (still, still, still);
+        _patrol?.Paused = still;
+        Changes?.Paused = still;
+        if (still) return;
+        _back = Stopwatch.GetTimestamp();   // what changed before this isn't news
+        WaitForWeather();
+    }
+
     // Every frame is the whole window, which without a graphics card the processor draws (statement 51).
     string Frames()
     {
@@ -262,7 +274,7 @@ public partial class Main : Control   // and the Main.*.cs files
         var transit = TransitSign(b, closed);
         sign.Visible = b != null || closed != null || transit != null;
         if (transit != null) sign.GetNode<Label>("Text").Text = transit;
-        else if (b != null) sign.GetNode<Label>("Text").Text = $"{Named(b.Class)}\n{_homes[b].place.Town.Path}, {_homes[b].district.Name}\n{Residents(b)}{Facts(b)}{Busy(b)}{(!CanGoIn(b) ? "" : !Opens(b) ? "\nClick to see its properties" : "\nClick to go inside")}{Wrong(b)}";
+        else if (b != null) sign.GetNode<Label>("Text").Text = $"{Named(b.Class)}\n{_homes[b].place.Town.Path}, {_homes[b].district.Name}\n{Residents(b)}{Work(b)}{Facts(b)}{Busy(b)}{(!CanGoIn(b) ? "" : !Opens(b) ? "\nClick to see its properties" : "\nClick to go inside")}{Wrong(b)}";
         else if (closed?.Town.Problem is { } p) sign.GetNode<Label>("Text").Text = $"{closed.Town.Path}\n{Whole(p)}";
     }
 
@@ -646,16 +658,17 @@ public partial class Main : Control   // and the Main.*.cs files
 
     // The sign and the full reason, in lines short enough for the sign over the city.
     static string Whole(Unreadable u) => Whole(Text(u), u.Reason);
-    static string Whole(string sign, string reason)
+    static string Whole(string sign, string reason) => $"{sign}\n{Lines(reason)}".TrimEnd();
+    internal static string Lines(string all, int most = 60)
     {
-        var (text, line) = ($"{sign}\n", 0);
-        foreach (var word in reason.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        var (text, line) = ("", 0);
+        foreach (var word in all.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
         {
-            if (line > 0 && line + word.Length > 60) (text, line) = (text + "\n", 0);
+            if (line > 0 && line + word.Length > most) (text, line) = (text + "\n", 0);
             text += (line > 0 ? " " : "") + word;
             line += word.Length + 1;
         }
-        return text.TrimEnd();
+        return text;
     }
 
     static string Text(Unreadable u) => u.Mark == Mark.Fence ? u.Sign : $"Roadworks. {u.Sign}";
