@@ -11,6 +11,7 @@ public partial class CityView
 
     readonly List<MetroLine> _stations = [];
     IReadOnlyList<MetroLine> _shownLines = [];
+    IReadOnlyList<Piece> _drawn = [];  // what moves, as it was drawn last
     float _thick;                      // how wide the lines are now, in tiles
     Node3D? _under;
     MeshInstance3D? _night;
@@ -18,6 +19,7 @@ public partial class CityView
     Node2D? _below;
     readonly List<Label> _names = [];
 
+    internal int Riding { get; private set; }              // the trains and trams that are on the map now
     internal bool Underground { get; private set; }
     internal MetroLine? Chosen { get; private set; }       // the only provider whose line is shown, or null for all of them
     internal Vector2? Pointer { get; private set; }        // where the mouse is, while it's being told
@@ -62,7 +64,7 @@ public partial class CityView
     internal void Dig(MetroLine? chosen)
     {
         if (!Underground && _under == null && _below == null) SetUpUnderground();
-        (Underground, Chosen, _thick) = (true, chosen, 0);
+        (Underground, Chosen, _thick, _beat) = (true, chosen, 0, Pace.Longest);   // the trains change at once
         _shownLines = chosen == null ? _stations : [chosen];
         Redraw();
     }
@@ -70,7 +72,7 @@ public partial class CityView
     internal void Surface()
     {
         if (!Underground) return;
-        (Underground, Chosen, _shownLines) = (false, null, []);
+        (Underground, Chosen, _shownLines, _beat) = (false, null, [], Pace.Longest);
         Redraw();
     }
 
@@ -195,8 +197,12 @@ public partial class CityView
                 var name = _names[used];
                 name.Text = l.Provider.Name;
                 var size = name.GetCombinedMinimumSize();
-                var box = new Rect2(at + new Vector2(Math.Max(10, _thick * 2.6f * Size.X / Wide), -size.Y / 2), size);
-                if (placed.Any(p => p.Grow(2).Intersects(box))) continue;
+                // Beside it, or above or below when something is there.
+                var off = Math.Max(10, _thick * 2.6f * Size.X / Wide);
+                Vector2[] sides = [new(off, -size.Y / 2), new(-off - size.X, -size.Y / 2), new(-size.X / 2, -off - size.Y), new(-size.X / 2, off)];
+                var free = sides.Select(s => new Rect2(at + s, size)).Where(b => !placed.Any(p => p.Grow(2).Intersects(b))).ToList();
+                if (free.Count == 0) continue;
+                var box = free[0];
                 placed.Add(box);
                 (name.Position, name.Size, name.Visible) = (box.Position, size, true);
                 ((StyleBoxFlat)name.GetThemeStylebox("normal")).BgColor = new Color(Metro.Colours[l.Colour]).Darkened(.66f);

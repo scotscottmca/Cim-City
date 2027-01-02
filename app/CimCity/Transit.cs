@@ -6,6 +6,7 @@ using System.Linq;
 static class Transit
 {
     public static readonly int Engine = Art.Of("train-engine"), Coach = Art.Of("train-coach"), Tram = Art.Of("tram"), MetroTrain = Art.Of("metro-train");
+    public static bool Runs(int model) => model == Engine || model == Coach || model == Tram || model == MetroTrain;
     static readonly int Rail = Art.Of("rail-straight"), RailBend = Art.Of("rail-bend"), Crossing = Art.Of("rail-crossing"), Station = Art.Of("rail-station"),
         TramRail = Art.Of("tram-rail-straight"), TramBend = Art.Of("tram-rail-bend"), TramStop = Art.Of("tram-stop"), Entrance = Art.Of("metro-entrance");
     public static readonly float RailTop = Art.Models[Rail].Height;

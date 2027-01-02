@@ -48,7 +48,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
     public Vector2 Middle { get; private set; }
     public float Wide { get; private set; } = 60;
     internal int Pieces { get; private set; }
-    internal int Moving { get; private set; }
+    internal int Moving { get; private set; }   // apart from trains and trams, which always run
     internal int Draws { get; private set; }   // how often the city has been drawn
     internal bool Paused;                      // the app is in the background
     internal int Drawn => _movers.Values.Sum(m => m.VisibleInstanceCount);   // of those, in 3D
@@ -172,11 +172,13 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
     internal void Move(IReadOnlyList<Piece> pieces, double delta)
     {
         pieces = Visibly(pieces);
-        Moving = pieces.Count;
+        Moving = pieces.Count(p => !Transit.Runs(p.Model));
+        Riding = pieces.Count - Moving;
         if (Indoors) return;
         var seen = Wide < 150 && pieces.Any(p => Math.Abs(p.X - Middle.X) < Wide && Math.Abs(p.Y - Middle.Y) < Wide * 1.5f);
         if (!seen && !_shown || (_beat += delta) < (_half ? _pace.Gap(_riding ? .04 : .1) : 0)) return;
-        (_beat, _shown) = (0, seen);
+        if (_shown && seen && pieces.SequenceEqual(_drawn)) return;   // nothing has moved, as where there are no animations
+        (_beat, _shown, _drawn) = (0, seen, pieces);
         if (_threeD)
         {
             foreach (var many in _movers.Values) many.VisibleInstanceCount = 0;

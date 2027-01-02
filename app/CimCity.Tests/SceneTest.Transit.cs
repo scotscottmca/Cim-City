@@ -54,7 +54,7 @@ public partial class SceneTest
         city.Look(Tile(station.Plot), 14);
         await _runner!.AwaitMillis(600);
         Shot(city, $"railway-station-{choice}");
-        AssertThat(city.Moving).IsGreater(0);
+        AssertThat(city.Riding).IsGreater(0);
         AssertThat(await SignAt(city, Tile(station.Plot))).Contains(@"Railway station of root\DEFAULT").Contains("Main line: root and 4 namespaces inside it").Contains("share the provider Consumers");
         // On a track away from everything else.
         var extra = rails.Lines.Single(l => !l.Main);
@@ -84,7 +84,7 @@ public partial class SceneTest
         city.Look(Tile(line.Place.Centre), 45);
         await _runner.AwaitMillis(300);
         Shot(city, $"trams-far-{choice}");
-        var on = line.Legs.SelectMany(w => w).First(c => trams.LinesAt(c).Count == 1 && !main.Metro!.Lines.Any(l => l.Street == c));
+        var on = trams.Track.Keys.First(c => trams.LinesAt(c).Count == 1 && !main.Metro!.Lines.Any(l => l.Street == c));
         city.Look(Tile(on), 20);
         AssertThat(await SignAt(city, Tile(on))).StartsWith($"Tram line {trams.LinesAt(on)[0].Ancestor}: 30 classes inherit from it");
         // A class's own sign has it too.
@@ -115,7 +115,7 @@ public partial class SceneTest
         await _runner.AwaitMillis(800);
         AssertThat(city.Underground && city.ShownLines.Count == metro.Lines.Count).IsTrue();
         AssertThat(string.Join(" ", city.StationNames.Select(n => n.Text).Order())).Contains("CIMWin32").Contains("WmiPerfInst");
-        AssertThat(city.Moving).IsBetween(1, metro.Lines.Count);
+        AssertThat(city.Riding).IsBetween(1, metro.Lines.Count);
         var below = Shot(city, $"metro-{choice}");
         static float Bright(Image img) => Enumerable.Range(0, 400).Average(n => img.GetPixel(n * 37 % img.GetWidth(), n * 91 % img.GetHeight()).Luminance);
         AssertThat(Bright(below)).IsLess(Bright(above) * .75f);
