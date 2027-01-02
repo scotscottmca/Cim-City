@@ -28,7 +28,9 @@ sealed class Sights
     public Service? Nearest(Duty duty, Cell to) => Services.Where(s => s.Duty == duty).MinBy(s => (Far(s.Plot, (to.X, to.Y)), s.Plot));
 
     // The spare plots that nothing stands on but trees.
-    public IReadOnlySet<Cell> Free { get; }
+    public IReadOnlySet<Cell> Free => _free;
+    readonly HashSet<Cell> _free;
+    internal void Take(Cell plot) => _free.Remove(plot);   // for a class that's new
 
     public Sights(CityMap map)
     {
@@ -68,7 +70,7 @@ sealed class Sights
                 used.Add(plot);
             }
         }
-        (Services, Free) = (services, map.Settlements.SelectMany(s => s.Districts).SelectMany(d => d.Parks).Where(c => !used.Contains(c)).ToHashSet());
+        (Services, _free) = (services, map.Settlements.SelectMany(s => s.Districts).SelectMany(d => d.Parks).Where(c => !used.Contains(c)).ToHashSet());
 
         // Towards the viewer, where there's a street on that side.
         Cell Facing(Cell plot) => new[] { 2, 1, 3, 0 }.Select(w => plot + Cell.Ways[w]).First(map.Roads.Contains);

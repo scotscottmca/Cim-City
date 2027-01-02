@@ -42,6 +42,8 @@ public partial class Finder : VBoxContainer
         _box.Editable = true;
     }
 
+    internal void Add(Building b, Settlement place, District district) => _search?.Add(b, place, district);
+
     internal void Ask()
     {
         if (!_box.Editable) return;

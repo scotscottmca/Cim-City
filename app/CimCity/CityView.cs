@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 
-public partial class CityView : TextureRect   // and CityView.Inside.cs, CityView.Shop.cs and CityView.Tour.cs
+public partial class CityView : TextureRect   // and CityView.Inside.cs, CityView.Shop.cs, CityView.Sites.cs and CityView.Tour.cs
 {
     const int Tile = 96, Shade = 48, Reach = 3, Row = 16;   // as tools/art/bake-app.html lays out top.png and shadows.png
     const int Side = 16;                                    // tiles along a block, which is drawn or skipped as a whole
@@ -172,7 +172,9 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
         if (Indoors) return;
         var seen = Wide < 150 && pieces.Any(p => Math.Abs(p.X - Middle.X) < Wide && Math.Abs(p.Y - Middle.Y) < Wide * 1.5f);
         if (!seen && !_shown || (_beat += delta) < (_half ? _riding ? .04 : .1 : 0)) return;
-        (_beat, _shown) = (0, seen);
+        // What stands still is on the picture already, such as a building site without a crew.
+        if (seen && _shown && !_riding && pieces.SequenceEqual(_drawn)) return;
+        (_beat, _shown, _drawn) = (0, seen, pieces);
         if (_threeD)
         {
             foreach (var many in _movers.Values) many.VisibleInstanceCount = 0;
@@ -196,6 +198,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
             }
         Redraw();
     }
+    IReadOnlyList<Piece> _drawn = [];
     const int Room = 32;   // at first, in the MultiMesh for what moves
 
     // Not for every building that changes: counting goes on for minutes.
@@ -442,6 +445,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
         }
         PutUpLabel();
         PutUpSight();
+        PutUpSites();
         _port.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
         Draws++;
         QueueRedraw();

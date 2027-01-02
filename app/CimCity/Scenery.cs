@@ -9,7 +9,7 @@ readonly record struct Piece(int Model, int Turn, float X, float Y, float Round 
 static class Scenery
 {
     static readonly int Pavement = Art.Of("pavement"), Bush = Art.Of("bush"), Fence = Art.Of("fence"), Barrier = Art.Of("barrier"), Beacon = Art.Of("beacon"), Cone = Art.Of("cone"),
-        Taxi = Art.Of("taxi"), Shelter = Art.Of("shelter"), Bench = Art.Of("bench"), Lamp = Art.Of("lamp"), Over = Art.Of("gate"), Sign = Art.Of("board");
+        Taxi = Art.Of("taxi"), Shelter = Art.Of("shelter"), Bench = Art.Of("bench"), Lamp = Art.Of("lamp"), Over = Art.Of("gate"), Sign = Art.Of("board"), Scaffold = Art.Of("scaffold"), Crane = Art.Of("crane");
     static readonly float Kerb = Art.Models[Pavement].Height;
     static readonly int[] Trees = [Art.Of("tree-a"), Art.Of("tree-b"), Art.Of("tree-c")];
 
@@ -64,6 +64,20 @@ static class Scenery
             yield return At(Cone, 0, -.02f, end);
         }
         yield return At(Cone, 0, -.02f, 0);
+    }
+
+    // A building site: half the road is closed as soon as it opens. When the crew is there the scaffold goes up, a lift at a time, with a crane beside it.
+    public static IEnumerable<Piece> Work(Site s, int size)
+    {
+        var at = s.Building.At;
+        foreach (var p in Site(s.Building)) yield return p;
+        if (s.Bare) foreach (var (x, y) in new[] { (-.4f, -.4f), (.4f, -.4f), (.4f, .4f), (-.4f, .4f) }) yield return new Piece(Cone, 0, at.X + x, at.Y + y);
+        if (!s.AtWork) yield break;
+        var high = Art.Models[Scaffold].Height;
+        var lifts = System.Math.Ceiling(Art.Models[Of(s.Building, size)].Height / high);
+        for (var n = 0; n < lifts && n <= s.Worked; n++) yield return new Piece(Scaffold, 0, at.X, at.Y, 0, n * high);
+        Cell way = at - s.Building.Front, along = way.Turned();
+        yield return new Piece(Crane, System.Array.IndexOf(Cell.Ways, way), s.Building.Front.X + way.X * .4f + along.X * .3f, s.Building.Front.Y + way.Y * .4f + along.Y * .3f);
     }
 
     // A taxi rank on a plot of its own (statement 32): a shelter, a bench and a lamp at the back, and two taxis at the front. The last one is the next to leave.
