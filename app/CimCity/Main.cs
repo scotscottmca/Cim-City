@@ -168,6 +168,7 @@ public partial class Main : Control   // and Main.Tour.cs
         _census = new Census(_reader, _homes.Select(h => (h.Value.place.Town.Path, h.Key)).ToList()) { Fresh = Fresh, Often = Often };
         _crews = new Crews(City!);
         Follow();
+        _ = Task.Run(() => _pulse.Run(_snapshots.Enqueue, _stop.Token));
         try
         {
             // On a thread of its own: on this one, every class would wait for the next frames.
@@ -207,6 +208,7 @@ public partial class Main : Control   // and Main.Tour.cs
         if (_census == null || _crews == null) { TakeCounts(); return; }
         if (Pause(Away(this))) return;
         TakeCounts();
+        while (_snapshots.TryDequeue(out var s)) foreach (var watch in _watching) watch(s);
         _crews.Advance(delta, _city.Resize);
         var moving = _crews.Pieces.ToList();
         if (Drive(delta) is { } taxi) moving.Add(taxi);
@@ -216,11 +218,17 @@ public partial class Main : Control   // and Main.Tour.cs
     // What else moves: each gets the seconds since the last time, and says where its pieces are now. Never called while the app is in the background.
     readonly List<Func<double, IEnumerable<Piece>>> _moving = [];
 
+    // What runs on the device, every 2 seconds. Each of these gets every snapshot, on Godot's thread.
+    internal static Func<IReadOnlyList<Proc>> Processes = Pulse.Windows;   // the tests change it
+    readonly Pulse _pulse = new(Processes);
+    readonly System.Collections.Concurrent.ConcurrentQueue<Snapshot> _snapshots = [];
+    readonly List<Action<Snapshot>> _watching = [];
+
     // In the background nothing is read, moves or is drawn, and the window looks only a few times a second whether it's in use again.
     bool Pause(bool away)
     {
         if (away == _census!.Paused) return away;
-        (_census.Paused, _city.Paused, Engine.MaxFps) = (away, away, away ? 4 : _pace);
+        (_census.Paused, _pulse.Paused, _city.Paused, Engine.MaxFps) = (away, away, away, away ? 4 : _pace);
         _log.Write(away ? "paused: minimised or in the background" : "goes on");
         return away;
     }
