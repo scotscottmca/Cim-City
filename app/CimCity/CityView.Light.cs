@@ -27,7 +27,7 @@ public partial class CityView
 
     static Color Of(Tone t) => new(t.R, t.G, t.B);
     internal bool InSteps => _half || Still;   // nothing fades
-    bool Built => _camera != null || _above != null;
+    bool Built => _camera != null || _above;
 
     // It fades to the other one, unless Windows is set to show no animations, the processor has to draw or the city isn't there yet.
     internal void SetDay(bool day)

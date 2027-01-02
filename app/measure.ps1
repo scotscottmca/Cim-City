@@ -73,7 +73,7 @@ finally {
   if ($other) { $other.Dispose() }
   foreach ($q in Mine) { [void]$q.CloseMainWindow(); if (-not $q.WaitForExit(15000)) { $q.Kill() } }
   if ($View) { Remove-Item $own -ErrorAction SilentlyContinue }
-  if (Test-Path $log) { Copy-Item $log "$Out\app.log" }
+  if (Test-Path $log) { Copy-Item $log "$Out\app.log"; (LogText) -split '\r?\n' -match 'frames drawn' }
   ConvertTo-Json @{ machine = $env:COMPUTERNAME; cores = $cores; seconds = $Seconds; drawing = $how; results = $results } -Depth 4 | Set-Content "$Out\measure.json"
 }
 exit [int][bool]$failed

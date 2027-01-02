@@ -45,7 +45,7 @@ public partial class CityView
             // Its foot stays where it is in the tower.
             _deep.Multimesh.SetInstanceTransform(0, new Transform3D(new Basis(Vector3.Up, -at.Turn * MathF.PI / 2).Scaled(new Vector3(size, size * Math.Max(u, .01f), size)), new Vector3(at.X, at.Up + (float)m.Low * size * (1 - u), at.Y)));
         }
-        if (_above != null)
+        if (_above)
         {
             if (_wide == null) _layers[4].AddChild(_wide = (MultiMeshInstance2D)In2D(false, Many2D(1)));
             _wide.Visible = u > 0;
