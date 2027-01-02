@@ -92,14 +92,14 @@ public partial class SceneTest
         {
             city.Look(new Vector2(home.At.X + 1.5f, home.At.Y - .7f), wide);
             var tile = new Vector2(home.Front.X, home.Front.Y);
-            AssertThat((city.Over!.Transform * (tile * 96)).DistanceTo(city.On(tile))).IsLess(.5f);
+            AssertThat((city.Sprites!.Transform * (tile * 96)).DistanceTo(city.On(tile))).IsLess(.5f);
         }
         // Inside a building they're out of the way.
         city.GoIn(home, true, city.SizeOf(home));
-        AssertThat(city.Over!.Visible).IsFalse();
+        AssertThat(city.Sprites!.Visible).IsFalse();
         city.GoOut();
         await _runner.AwaitMillis(500);
-        AssertThat(city.Over.Visible).IsTrue();
+        AssertThat(city.Sprites.Visible).IsTrue();
     }
 
     // What statement 51 comes to for what moves. The numbers are in the output: they're the test program's, not the app's.

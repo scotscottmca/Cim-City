@@ -70,10 +70,20 @@ sealed class Sights
                 used.Add(plot);
             }
         }
-        (Services, _free) = (services, map.Settlements.SelectMany(s => s.Districts).SelectMany(d => d.Parks).Where(c => !used.Contains(c)).ToHashSet());
+        (Services, _free) = (services, Spare(map.Settlements, ranks, services));
 
         // Towards the viewer, where there's a street on that side.
         Cell Facing(Cell plot) => new[] { 2, 1, 3, 0 }.Select(w => plot + Cell.Ways[w]).First(map.Roads.Contains);
+    }
+
+    // As they were when a city was saved (#91), wherever this version would put them.
+    public Sights(IReadOnlyList<Settlement> places, IReadOnlyList<Rank> ranks, IReadOnlyDictionary<District, Cell> boards, IReadOnlyList<Service> services) =>
+        (Ranks, Boards, Services, _free) = (ranks, boards, services, Spare(places, ranks, services));
+
+    static HashSet<Cell> Spare(IReadOnlyList<Settlement> places, IReadOnlyList<Rank> ranks, IReadOnlyList<Service> services)
+    {
+        var used = ranks.Select(r => r.Plot).Concat(services.Select(s => s.Plot)).ToHashSet();
+        return places.SelectMany(s => s.Districts).SelectMany(d => d.Parks).Where(c => !used.Contains(c)).ToHashSet();
     }
 
     static (double x, double y) Middle(IEnumerable<Cell> cells) => cells.ToList() is { Count: > 0 } all ? (all.Average(c => c.X), all.Average(c => c.Y)) : (0, 0);

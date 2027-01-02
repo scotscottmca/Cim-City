@@ -35,12 +35,13 @@ public partial class Finder : VBoxContainer
         };
     }
 
-    // The city is there, so its classes can be found.
-    internal void Open(Search search)
+    // The city is there, so its classes can be found. Null when there's none any more.
+    internal void Open(Search? search)
     {
         _search = search;
-        _box.Editable = true;
+        _box.Editable = search != null;
     }
+    internal Search? Search => _search;
 
     internal void Add(Building b, Settlement place, District district) => _search?.Add(b, place, district);
 
@@ -56,7 +57,7 @@ public partial class Finder : VBoxContainer
         Asked?.Invoke();
         foreach (var r in _rows) { r.GetParent().RemoveChild(r); r.QueueFree(); }
         _rows.Clear();
-        _all = _search!.For(text);
+        _all = _search?.For(text) ?? [];
         Visible = text.Trim() != "";
         _under.Visible = !Visible;
         if (!Visible) return;

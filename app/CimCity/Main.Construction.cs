@@ -22,7 +22,7 @@ public partial class Main
         _watching.Add(s => { foreach (var name in starts.In(s)) if (_processes != null) Sites.Add(_processes, name); });
         Changes = new Changes(_reader, [.. City.Settlements.Select(s => s.Town)]) { Every = Lists };
         Changes.Added += Welcome;
-        Changes.Deleted += (ns, name) => _log.Write($"{ns}:{name} was deleted");
+        Changes.Deleted += (ns, name) => { if (City!.Of(ns, name) is { } gone) Remove(gone); };
         _moving.Add(delta =>
         {
             Changes.Take();
@@ -31,12 +31,6 @@ public partial class Main
             return Sites.Pieces(_city.SizeOf);
         });
         _ = System.Threading.Tasks.Task.Run(() => Changes.Run(_stop.Token));
-    }
-
-    void Rest(bool away)
-    {
-        Changes?.Paused = away;
-        if (!away) _back = Stopwatch.GetTimestamp();
     }
 
     // A count that's higher than the last one. Processes have been seen already, by name.
@@ -61,7 +55,7 @@ public partial class Main
         var district = City.Added[^1].District;
         _homes[b] = (place, district);
         _finder.Add(b, place, district);
-        _city.Clear(b);
+        _city.Free(b);
         if (silent) Stand(); else Sites!.Build(b, Stand);
 
         void Stand()

@@ -57,7 +57,7 @@ sealed class CityMap
     }
 
     // The taxi ranks and the districts' boards.
-    public Sights Sights => _sights ??= new Sights(this);
+    public Sights Sights { get => _sights ??= new Sights(this); init => _sights = value; }   // a saved city brings its own
     Sights? _sights;
 
     // The railway between the settlements (#87).

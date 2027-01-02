@@ -11,7 +11,6 @@ public partial class CityView
 
     readonly List<MetroLine> _stations = [];
     IReadOnlyList<MetroLine> _shownLines = [];
-    IReadOnlyList<Piece> _drawn = [];  // what moves, as it was drawn last
     float _thick;                      // how wide the lines are now, in tiles
     Node3D? _under;
     MeshInstance3D? _night;
@@ -22,7 +21,6 @@ public partial class CityView
     internal int Riding { get; private set; }              // the trains and trams that are on the map now
     internal bool Underground { get; private set; }
     internal MetroLine? Chosen { get; private set; }       // the only provider whose line is shown, or null for all of them
-    internal Vector2? Pointer { get; private set; }        // where the mouse is, while it's being told
     internal event Action<MetroLine>? StationClicked;
     internal IReadOnlyList<MetroLine> ShownLines => Underground ? _shownLines : [];
     internal IEnumerable<Label> StationNames => _names.Where(n => n.Visible);

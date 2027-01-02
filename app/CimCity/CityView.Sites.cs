@@ -11,7 +11,7 @@ public partial class CityView
     internal IEnumerable<Label> SiteSigns => _boards.Where(l => l.Visible);
 
     // The park makes way. Until the building stands there, it can be pointed at but isn't drawn.
-    internal void Clear(Building b)
+    internal void Free(Building b)
     {
         (_plots[b.At], _sizes[b]) = (b, 0);
         var at = BlockAt(b.At.X, b.At.Y);

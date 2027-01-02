@@ -61,6 +61,7 @@ static class Art
         return blocks.Select((g, n) => (n == 0 ? from : blocks[n - 1].Key + 1, g.ToArray()));
     })];
     public const int Top = 2000;   // counting further changes nothing
+    public static int From(int size) => Sizes[size].From;   // the fewest instances it's for
     public static int Size(int instances) => Array.FindLastIndex(Sizes, s => instances >= s.From);
 
     // The size for a building that has one already. It shrinks only once the count is a tenth below its size's edge, so that a

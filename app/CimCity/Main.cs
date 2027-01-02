@@ -12,7 +12,7 @@ using Godot;
 using Microsoft.Win32;
 using Env = System.Environment;
 
-public partial class Main : Control   // and Main.Construction.cs and Main.Tour.cs, Main.Light.cs and Main.Weather.cs and Main.Traffic.cs and Main.Emergency.cs and Main.Transit.cs
+public partial class Main : Control   // and the Main.*.cs files: one for each thing the window does besides the city and the list
 {
     static readonly TimeSpan NamespaceLimit = TimeSpan.FromSeconds(60), ClassLimit = TimeSpan.FromSeconds(30);
     internal static TimeSpan CrowdLimit = TimeSpan.FromSeconds(45);   // to read all of a big class: the tests change it
@@ -44,9 +44,9 @@ public partial class Main : Control   // and Main.Construction.cs and Main.Tour.
 
     // Where everything is, once the device has been read, and how many instances each class turned out to have.
     internal CityMap? City { get; private set; }
-    readonly Dictionary<Building, Tally> _tallies = [];
+    Dictionary<Building, Tally> _tallies = [];
     readonly System.Collections.Concurrent.ConcurrentQueue<(Building building, Tally tally)> _counted = [];
-    readonly Dictionary<Building, (Settlement place, District district)> _homes = [];
+    Dictionary<Building, (Settlement place, District district)> _homes = [];
     CityView _city = null!;
     Inside _inside = null!;
     Finder _finder = null!;
@@ -106,13 +106,17 @@ public partial class Main : Control   // and Main.Construction.cs and Main.Tour.
             if (_stop.IsCancellationRequested) return;   // the window has closed
             _heading.Text = Summary(towns);
             _log.Write($"{towns.Count} namespaces read in {time.Elapsed.TotalSeconds:F1} s. {_heading.Text}");
-            if (await LayOut(towns)) await Count();
+            var drawn = await LayOut(towns);
+            if (_stop.IsCancellationRequested) return;
+            SetUpCities();
+            if (drawn) await Count();
         }
         catch (Exception e)
         {
             if (_stop.IsCancellationRequested) return;
             _heading.Text = $"Couldn't read this device: {e.Message}";
             _log.Write($"read failed: {e}");
+            SetUpCities();
         }
     }
 
@@ -126,7 +130,8 @@ public partial class Main : Control   // and Main.Construction.cs and Main.Tour.
         {
             (city, plan, search) = await Task.Run(() =>
             {
-                var map = CityMap.Lay(towns, Dice.Device(MachineId()), _stop.Token);
+                _device = Dice.Device(MachineId());
+                var map = CityMap.Lay(towns, _device.Value, _stop.Token);
                 _ = map.Sights;   // worked out here, and not when it's drawn
                 return (map, map.Fingerprint(), new Search(map));
             });
@@ -178,11 +183,11 @@ public partial class Main : Control   // and Main.Construction.cs and Main.Tour.
         try
         {
             // On a thread of its own: on this one, every class would wait for the next frames.
-            var time = Stopwatch.StartNew();
+            var (time, tallies) = (Stopwatch.StartNew(), _tallies);   // a saved city may be open by the time it's done
             await Task.Run(() => _census.Run((building, tally) => _counted.Enqueue((building, tally)), _stop.Token));
             if (_stop.IsCancellationRequested) return;
             TakeCounts();
-            _log.Write($"counting took {time.Elapsed.TotalSeconds:F0} s: {_tallies.Values.Count(t => t.Count != null):N0} classes counted, {_tallies.Values.Count(t => t.Problem != null):N0} couldn't be, and {_tallies.Values.Count(t => t is { Count: null, Problem: null }):N0} never are");
+            _log.Write($"counting took {time.Elapsed.TotalSeconds:F0} s: {tallies.Values.Count(t => t.Count != null):N0} classes counted, {tallies.Values.Count(t => t.Problem != null):N0} couldn't be, and {tallies.Values.Count(t => t is { Count: null, Problem: null }):N0} never are");
             await Task.Run(() => _census.Again((building, tally) => _counted.Enqueue((building, tally)), _stop.Token));
         }
         catch (OperationCanceledException) { }   // the window has closed
@@ -197,6 +202,7 @@ public partial class Main : Control   // and Main.Construction.cs and Main.Tour.
 
     void TakeCounts()
     {
+        if (_saved != null) return;   // they're for the live city, when it's back
         while (_counted.TryDequeue(out var c))
         {
             NoteChange(c.building, c.tally);
@@ -215,6 +221,7 @@ public partial class Main : Control   // and Main.Construction.cs and Main.Tour.
 
     public override void _Process(double delta)
     {
+        if (_saved != null) { Stand(delta); return; }
         if (_census == null || _crews == null) { TakeCounts(); return; }
         if (Pause(Away(this))) return;
         WatchClock(delta);
@@ -240,10 +247,8 @@ public partial class Main : Control   // and Main.Construction.cs and Main.Tour.
     bool Pause(bool away)
     {
         if (away == _census!.Paused) return away;
-        (_census.Paused, _pulse.Paused, _meter.Paused, _city.Paused, Engine.MaxFps) = (away, away, away, away, away ? 4 : _pace);
-        if (!away) WaitForWeather();
-        _patrol?.Paused = away;
         Rest(away);
+        (_city.Paused, Engine.MaxFps) = (away, away ? 4 : _pace);
         _log.Write((away ? "paused: minimised or in the background" : "goes on") + $" ({Frames()})");
         return away;
     }
@@ -257,6 +262,16 @@ public partial class Main : Control   // and Main.Construction.cs and Main.Tour.
     }
     (int all, int city, double at) _frames;
     readonly int _pace = Engine.MaxFps;
+    // Everything that reads the device stops, or goes on: in the background, and while a saved city is open.
+    void Rest(bool still)
+    {
+        (_census!.Paused, _pulse.Paused, _meter.Paused) = (still, still, still);
+        _patrol?.Paused = still;
+        Changes?.Paused = still;
+        if (still) return;
+        _back = Stopwatch.GetTimestamp();   // what changed before this isn't news
+        WaitForWeather();
+    }
 
     // The sign over the city: the class whose building is under the pointer, or the namespace whose ground is closed off.
     void PutUpSign(Building? b, Settlement? closed)
@@ -265,7 +280,7 @@ public partial class Main : Control   // and Main.Construction.cs and Main.Tour.
         var transit = TransitSign(b, closed);
         sign.Visible = b != null || closed != null || transit != null;
         if (transit != null) sign.GetNode<Label>("Text").Text = transit;
-        else if (b != null) sign.GetNode<Label>("Text").Text = $"{Named(b.Class)}\n{_homes[b].place.Town.Path}, {_homes[b].district.Name}\n{Residents(b)}{Busy(b)}{Facts(b)}{Work(b)}{(!CanGoIn(b) ? "" : !Opens(b) ? "\nClick to see its properties" : "\nClick to go inside")}{Wrong(b)}";
+        else if (b != null) sign.GetNode<Label>("Text").Text = $"{Named(b.Class)}\n{_homes[b].place.Town.Path}, {_homes[b].district.Name}\n{Residents(b)}{Busy(b)}{Facts(b)}{Work(b)}{(_saved != null ? $"\nThat was {Then}" : !CanGoIn(b) ? "" : !Opens(b) ? "\nClick to see its properties" : "\nClick to go inside")}{Wrong(b)}";
         else if (closed?.Town.Problem is { } p) sign.GetNode<Label>("Text").Text = $"{closed.Town.Path}\n{Whole(p)}";
     }
 
@@ -276,7 +291,7 @@ public partial class Main : Control   // and Main.Construction.cs and Main.Tour.
 
     // What has been counted can be chosen. A class with no instances has nobody inside, and one that's never counted or can't be read has nobody to
     // show: their buildings stay shut, and the panel tells what an instance would say.
-    bool CanGoIn(Building b) => _tallies.TryGetValue(b, out var t) && (t.Problem != null || t.Count is not { } n || n <= Art.Holds(_city.SizeOf(b)));
+    bool CanGoIn(Building b) => _saved != null || _tallies.TryGetValue(b, out var t) && (t.Problem != null || t.Count is not { } n || n <= Art.Holds(_city.SizeOf(b)));
     bool Opens(Building b) => b != _city.Landmark && _tallies[b] is { Problem: null, Count: > 0 };
 
     // The view flies to the building while its residents are read, and then it opens. The panel takes the place of the list.
@@ -285,6 +300,7 @@ public partial class Main : Control   // and Main.Construction.cs and Main.Tour.
     {
         if (!CanGoIn(b)) return;
         _awaited = null;
+        if (_saved != null) { GoInSaved(b, atOnce); return; }
         EndTour();
         _alarms?.Close();   // its panel goes there
         LeaveMetro();
@@ -509,7 +525,7 @@ public partial class Main : Control   // and Main.Construction.cs and Main.Tour.
         (_awaited, _direct) = (null, atOnce);
         PutUpSign(b, null);
         GoIn(b, atOnce);
-        if (!_tallies.ContainsKey(b)) _awaited = b;
+        if (_saved == null && !_tallies.ContainsKey(b)) _awaited = b;
     }
     bool _direct;   // no flight, once it's counted either
 
@@ -602,6 +618,14 @@ public partial class Main : Control   // and Main.Construction.cs and Main.Tour.
         var at = ~_order.BinarySearch(town.Path, StringComparer.OrdinalIgnoreCase);
         if (at < 0) return;   // already listed
         _order.Insert(at, town.Path);
+        AddRow(town, at);
+        _log.Write($"{town.Path}: {(town.Problem is { } x ? $"{Text(x)} ({x.Reason})" : $"{town.Classes.Count} classes listed")}");
+        if (town.InsideProblem is { } y && town.Problem == null) _log.Write($"{town.Path}, namespaces inside: {Text(y)} ({y.Reason})");
+        _heading.Text = $"Reading this device's namespaces... {_order.Count:N0} so far";
+    }
+
+    TreeItem AddRow(Town town, int at)
+    {
         var row = _region.CreateItem(_region.GetRoot(), at);
         row.Collapsed = true;
         row.SetText(0, town.Path);
@@ -619,9 +643,7 @@ public partial class Main : Control   // and Main.Construction.cs and Main.Tour.
             c.SetMetadata(0, name);
         }
         if (town.ProvidersProblem is { } z) _log.Write($"{town.Path}, its providers: {Text(z)} ({z.Reason})");
-        _log.Write($"{town.Path}: {(town.Problem is { } x ? $"{Text(x)} ({x.Reason})" : $"{town.Classes.Count} classes listed")}");
-        if (town.InsideProblem is { } y && town.Problem == null) _log.Write($"{town.Path}, namespaces inside: {Text(y)} ({y.Reason})");
-        _heading.Text = $"Reading this device's namespaces... {_order.Count:N0} so far";
+        return row;
     }
 
     // A double-click or Enter: a namespace folds or unfolds, the user goes into a house, and any other class is read.
@@ -631,6 +653,7 @@ public partial class Main : Control   // and Main.Construction.cs and Main.Tour.
         if (row == null) return;
         if (row.GetParent() == _region.GetRoot()) { row.Collapsed = !row.Collapsed; return; }
         if (BuildingOf(row) is { } home && CanGoIn(home)) { GoIn(home); return; }
+        if (_saved != null) return;
         string ns = row.GetParent().GetText(0), name = row.GetMetadata(0).AsString();
         row.SetText(1, "Reading...");
         Hover(row, "");

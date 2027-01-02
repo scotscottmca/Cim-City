@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 
-public partial class CityView : TextureRect   // and CityView.Inside.cs, CityView.Shop.cs, CityView.Sites.cs, CityView.Tour.cs, CityView.Light.cs and CityView.Water.cs and CityView.Traffic.cs and CityView.Emergency.cs and CityView.Transit.cs
+public partial class CityView : TextureRect   // and the CityView.*.cs files: one for each thing it shows besides the city itself
 {
     const int Tile = 96, Shade = 48, Reach = 3, Row = 16;   // as tools/art/bake-app.html lays out top.png and shadows.png
     const int Side = 16;                                    // tiles along a block, which is drawn or skipped as a whole
@@ -77,14 +77,15 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
         return sign;
     }
 
-    // half draws a quarter of the pixels, for when the processor has to draw.
-    internal void Build(CityMap map, bool threeD, bool half)
+    // half draws a quarter of the pixels, for when the processor has to draw. was is how the city stood before, if it did. To build another one, Clear comes first.
+    internal void Build(CityMap map, bool threeD, bool half, Stood? was = null)
     {
         (_half, _threeD) = (half, threeD);
         Still = DisplayServer.AccessibilityShouldReduceAnimation() == 1;
         Flies = threeD && !half && !Still;
         _sharp = GetWindow().ContentScaleFactor / (half ? 2 : 1);
-        if (threeD) SetUp3D(); else SetUp2D();
+        if (!threeD && !_above) SetUp2D(); else if (threeD && _camera == null) SetUp3D();
+        _computer = was?.Computer ?? System.Environment.MachineName;
         SetUpTraffic(map);
 
         Block Of(float x, float y) { var at = BlockAt(x, y); if (!_blocks.TryGetValue(at, out var b)) _blocks[at] = b = new(); return b; }
@@ -115,8 +116,9 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
             {
                 Of(b.At.X, b.At.Y).Buildings.Add(b);
                 _plots[b.At] = b;
-                _sizes[b] = 0;
-                if (b.Tower && Art.Computer != null) (Landmark, Label.Text) = (b, $"The computer\n{System.Environment.MachineName}");
+                _sizes[b] = was?.Sizes.GetValueOrDefault(b) ?? 0;
+                if (was != null && was.Marks.TryGetValue(b, out var mark)) _marks[b] = mark;
+                if (b.Tower && Art.Computer != null) (Landmark, Label.Text) = (b, $"The computer\n{_computer}");
             }
         }
         PutDownRails(map);
@@ -129,10 +131,10 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
 
         // One tile of grass, stretched under everything that can come into view.
         _grass = new Piece(Art.Of("grass"), 0, _all.GetCenter().X, _all.GetCenter().Y);
-        Stand([_grass], 0, Math.Max(_all.Size.X, _all.Size.Y) + _widest * 4);
+        _ground.AddRange(Stand([_grass], 0, Math.Max(_all.Size.X, _all.Size.Y) + _widest * 4));
         foreach (var block in _blocks.Values)
         {
-            Stand(block.Roads, 0);
+            _ground.AddRange(Stand(block.Roads, 0));
             DrawBlock(block);
         }
         Texture = _port.GetTexture();   // not before: until something is drawn, it's black
@@ -182,12 +184,8 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
         if (Indoors) return;
         var seen = Wide < 150 && pieces.Any(p => Math.Abs(p.X - Middle.X) < Wide && Math.Abs(p.Y - Middle.Y) < Wide * 1.5f);
         if (!seen && !_shown && !LampsChanged() || (_beat += delta) < (_half ? _pace.Gap(_riding ? .04 : .1) : 0)) return;
-        if (!_riding && seen == _shown && !LampsChanged() && pieces.SequenceEqual(_placed)) return;   // they all stand where they stood
-        if (Same(pieces, seen)) return;
-        if (_shown && seen && pieces.SequenceEqual(_drawn)) return;   // nothing has moved, as where there are no animations
-        // What stands still is on the picture already, such as a building site without a crew.
-        if (seen && _shown && !_riding && pieces.SequenceEqual(_drawn)) return;
-        (_beat, _shown, _drawn) = (0, seen, pieces);
+        if (!_riding && seen == _shown && !LampsChanged() && !Blinked && pieces.SequenceEqual(_placed)) return;   // they all stand where they stood, and no light changed
+        (_beat, _shown) = (0, seen);
         _placed.Clear();
         _placed.AddRange(pieces);
         Moves++;
@@ -209,7 +207,6 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
         PutLamps();
         if (_threeD || _riding) Redraw();   // in 2D they're over the picture of the city, which stays as it is
     }
-    IReadOnlyList<Piece> _drawn = [];
     const int Room = 32;   // at first, in the MultiMesh for what moves
 
     // Not for every building that changes: counting goes on for minutes.
@@ -539,9 +536,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
                 if (_held is { } held) Look(Middle + held - Ground(m.Position), Wide);
                 _pointer = m.Position;
                 Pointer = m.Position;
-                Pointer = m.Position;
                 Pointed?.Invoke(Underground ? null : At(m.Position), Underground ? null : ClosedAt(m.Position));
-                Pointer = null;
                 return;
             case InputEventKey { Pressed: true } k:
                 Vector2? step = k.Keycode switch { Key.Left => Vector2.Left, Key.Right => Vector2.Right, Key.Up => Vector2.Up, Key.Down => Vector2.Down, _ => null };

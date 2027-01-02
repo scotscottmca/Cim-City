@@ -43,7 +43,7 @@ Statement 59 (the ping fails silently) is counted as contradicted only because t
 | 13 | Size changes live, with a crew when it crosses a band | Partial | Floors change live (`index.html:4117-4141`, `5110-5118`); no bands, no crew, `crane()` is empty (`5024`). The rewrite has the bands, keeps counting, and sends a crew (#84): `app/CimCity/Crews.cs` |
 | 14 | Different devices give visibly different cities | Partial | Seeds are name hashes only (`index.html:1322`, `1907-1916`), so same-build machines share a layout. The rewrite's seed has the hashed machine ID in it (#83): `app/CimCity/Dice.cs` |
 | 15 | Same device gives the same city on every launch | Partial | Deterministic (`index.html:1192-1194`), but no machine key, and live growth is laid out differently after a relaunch (`4741-4756`). The rewrite has the key (#83) |
-| 16 | Save and load a city | Missing | Only theme and counts persist: `index.html:3512`, `4164-4171` |
+| 16 | Save and load a city | Missing | Only theme and counts persist: `index.html:3512`, `4164-4171`. The rewrite saves the layout as it stands and opens it as a frozen snapshot (#91): `app/CimCity/Saved.cs` |
 | 17 | Unreadable areas fenced off; failed reads as roadworks; emergency services not used for read errors | Contradicted | Denied namespaces dropped (`Program.cs:974-986`, `index.html:3996-4011`); read errors go to police and ambulances (`index.html:5072`). The rewrite marks them in its list (#82), `app/CimCity/Unreadable.cs`, and with fences, barriers and cones on the map (#84), `app/CimCity/Scenery.cs` |
 
 ### Making it feel alive
