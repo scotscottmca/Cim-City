@@ -39,6 +39,8 @@ public partial class SceneTest
         Main.Hurry = 1;
         Main.Processes = () => [];
         Main.Clock = () => new DateTime(2027, 1, 1, 12, 0, 0);
+        (Main.Counters, Main.Glance, _cpu, _used) = (MadeUp, Meter.Pace, 5, 40);
+        CityView.Hold = 0;
         Main.Away = _ => false;   // a runner's test window may never have the focus
         Main.Restart = (_, args) => { _restarts.Add(string.Join(" ", args)); return true; };
     }
@@ -50,6 +52,7 @@ public partial class SceneTest
         Main.MachineId = Main.ReadMachineId;
         Main.Away = Main.InBackground;
         Main.Clock = Main.WindowsClock;
+        Main.Counters = Meter.Windows;
         Main.Processes = Pulse.Windows;
         Engine.MaxFps = 30;
         Directory.Delete(_dir, true);

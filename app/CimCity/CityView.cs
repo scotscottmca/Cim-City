@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 
-public partial class CityView : TextureRect   // and CityView.Inside.cs, CityView.Shop.cs, CityView.Tour.cs and CityView.Light.cs
+public partial class CityView : TextureRect   // and CityView.Inside.cs, CityView.Shop.cs, CityView.Tour.cs, CityView.Light.cs and CityView.Water.cs
 {
     const int Tile = 96, Shade = 48, Reach = 3, Row = 16;   // as tools/art/bake-app.html lays out top.png and shadows.png
     const int Side = 16;                                    // tiles along a block, which is drawn or skipped as a whole
@@ -62,6 +62,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
     {
         AddChild(_port);
         foreach (var sign in new[] { Sight, Label }) { AddChild(sign); MoveChild(sign, 0); }   // the sign over the city goes in front of them
+        SetUpWeather();
         ExpandMode = ExpandModeEnum.IgnoreSize;
         StretchMode = StretchModeEnum.Scale;
         FocusMode = FocusModeEnum.Click;
@@ -120,6 +121,8 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
         Vector2 low = new(map.Roads.Min(c => c.X), map.Roads.Min(c => c.Y)), high = new(map.Roads.Max(c => c.X), map.Roads.Max(c => c.Y));
         _all = new Rect2(low, high - low);
         _widest = Math.Max(Math.Max(_all.Size.X, _all.Size.Y) * 1.3f, 40);
+
+        FindTower(map);
 
         // One tile of grass, stretched under everything that can come into view.
         _grass = new Piece(Art.Of("grass"), 0, _all.GetCenter().X, _all.GetCenter().Y);
@@ -444,6 +447,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
             _port.CanvasTransform = new Transform2D(0, Vector2.One * zoom, 0, (Vector2)_port.Size / 2 - Middle * Tile * zoom);
             _layers[2].Visible = Wide < 200;   // from further away a shadow is less than a pixel, and still takes time to draw
         }
+        AimWeather();
         PutUpLabel();
         PutUpSight();
         _port.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
@@ -520,6 +524,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
             case InputEventMouseMotion m:
                 if (_pressed is { } from && from.DistanceTo(m.Position) > 5) _pressed = null;   // it's a drag
                 if (_held is { } held) Look(Middle + held - Ground(m.Position), Wide);
+                _pointer = m.Position;
                 Pointed?.Invoke(At(m.Position), ClosedAt(m.Position));
                 return;
             case InputEventKey { Pressed: true } k:

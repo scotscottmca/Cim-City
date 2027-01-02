@@ -69,7 +69,7 @@ public class LightTest
     [TestCase(true)]
     public void TheNightIsDarkAndBlue(bool adds)
     {
-        var (day, night) = (Daylight.Of(1, adds), Daylight.Of(0, adds));
+        var (day, night) = (Daylight.Of(1, 0, adds), Daylight.Of(0, 0, adds));
         AssertThat(night.Sun).IsBetween(day.Sun * .1f, day.Sun * .5f);
         AssertThat(night.Ambient).IsBetween(day.Ambient * .2f, day.Ambient * .8f);
         AssertThat(Grey(night.Tint)).IsBetween(.35f, .65f);
@@ -77,6 +77,6 @@ public class LightTest
         foreach (var t in new[] { night.Tint, night.SunColour, night.AmbientColour }) AssertThat(t.B > t.G && t.G > t.R).IsTrue();
         AssertThat(night.Shadow).IsLess(day.Shadow);
         // Halfway is between the two.
-        AssertThat(Daylight.Of(.5f, adds).Sun).IsBetween(night.Sun, day.Sun);
+        AssertThat(Daylight.Of(.5f, 0, adds).Sun).IsBetween(night.Sun, day.Sun);
     }
 }

@@ -4,7 +4,7 @@ The rewrite on Godot 4 with C# (`docs/intent/INTENT.md`, `docs/intent/engine-cho
 
 | Path | What it is |
 |---|---|
-| `CimCity/` | The Godot project. `Main.cs` is the window, `Wmi.cs` reads WMI, `Region.cs` walks every namespace, `Unreadable.cs` says why something can't be read, `Drawing.cs` chooses 3D or 2D, `Settings.cs` keeps the user's choices, `Search.cs` finds classes by name, `Finder.cs` is the box and its results, `Tour.cs` works out the taxi tour, `Main.Tour.cs` and `CityView.Tour.cs` show it, `Sights.cs` says where the taxi ranks, the districts' boards and the city's own services are, `CityMap.cs` lays the city out with `Streets.cs`, `Subjects.cs` and `Dice.cs`, `CityView.cs` draws it, `Light.cs` says how light it is by day and by night, `CityView.Light.cs` and `Main.Light.cs` put that over the city and follow the clock, `Scenery.cs` says which model stands where, `Art.cs` knows the models, `CityView.Inside.cs` flies into a building and opens it, `House.cs`, `Flats.cs` and `Shop.cs` say what stands in it, `CityView.Shop.cs` draws what's on the shelves, `Crowd.cs` sorts, counts and filters the instances of a big class, `Inside.cs` is the panel and the signs, with `Inside.Crowd.cs` for the shops, `Story.cs` says what's in them, `Resident.cs` is one instance, `Census.cs` counts the instances, `Pulse.cs` lists what runs every 2 seconds, `Crews.cs` drives the crews that change a building's size, `Lanes.cs` is how anything drives on the roads, `Names.cs` gives each class its friendly name, `AppLog.cs` writes the log, `Caches.cs` removes the renderer caches that Godot leaves in `%APPDATA%\CimCity` (#109) |
+| `CimCity/` | The Godot project. `Main.cs` is the window, `Wmi.cs` reads WMI, `Region.cs` walks every namespace, `Unreadable.cs` says why something can't be read, `Drawing.cs` chooses 3D or 2D, `Settings.cs` keeps the user's choices, `Search.cs` finds classes by name, `Finder.cs` is the box and its results, `Tour.cs` works out the taxi tour, `Main.Tour.cs` and `CityView.Tour.cs` show it, `Sights.cs` says where the taxi ranks, the districts' boards and the city's own services are, `CityMap.cs` lays the city out with `Streets.cs`, `Subjects.cs` and `Dice.cs`, `CityView.cs` draws it, `Light.cs` says how light it is by day, by night and under each sky, `CityView.Light.cs` and `Main.Light.cs` put that over the city and follow the clock, `Load.cs` reads the processor and the memory, `Weather.cs` says which sky and how much water that is, `CityView.Water.cs` and `Main.Weather.cs` show it, `Scenery.cs` says which model stands where, `Art.cs` knows the models, `CityView.Inside.cs` flies into a building and opens it, `House.cs`, `Flats.cs` and `Shop.cs` say what stands in it, `CityView.Shop.cs` draws what's on the shelves, `Crowd.cs` sorts, counts and filters the instances of a big class, `Inside.cs` is the panel and the signs, with `Inside.Crowd.cs` for the shops, `Story.cs` says what's in them, `Resident.cs` is one instance, `Census.cs` counts the instances, `Pulse.cs` lists what runs every 2 seconds, `Crews.cs` drives the crews that change a building's size, `Lanes.cs` is how anything drives on the roads, `Names.cs` gives each class its friendly name, `AppLog.cs` writes the log, `Caches.cs` removes the renderer caches that Godot leaves in `%APPDATA%\CimCity` (#109) |
 | `CimCity/art/` | Kenney's models, the free set, and what's recorded about each in `models.json` (#103). `docs/kenney-models.md` is the same record with pictures |
 | `CimCity.Tests/` | The tests, run by GdUnit4Net |
 | `check-app.ps1` | Checks the exported app from outside |
@@ -18,7 +18,7 @@ What can't be read stays in the list and on the map, and hovering over it in eit
 
 Double-click a class, or press Enter, to go to its building, and inside when it has instances. One that isn't counted yet is only checked: the list then says whether it can be read. Counting tries the classes by itself too (see below), but a class it couldn't count is only marked on the map, not in the list. It never reads a Windows Installer class such as `Win32_Product`, because that makes Windows check, and perhaps repair, every installed program.
 
-It writes `%LOCALAPPDATA%\CimCity\app.log`, which holds the last launch only, and `%APPDATA%\CimCity\settings.json`, once you change something in Settings or choose the other way to a class. That file has `view` (`auto`, `3d` or `2d`), `search` (`tour` or `direct`) and `time` (`clock`, `day` or `night`).
+It writes `%LOCALAPPDATA%\CimCity\app.log`, which holds the last launch only, and `%APPDATA%\CimCity\settings.json`, once you change something in Settings or choose the other way to a class. That file has `view` (`auto`, `3d` or `2d`), `search` (`tour` or `direct`), `time` (`clock`, `day` or `night`) and `weather` (`on` or `off`).
 
 ## Search and the taxi tour
 
@@ -38,6 +38,16 @@ The app always starts in Godot's 3D renderer (Forward+) and looks at the graphic
 ## Day and night
 
 The city is light from 07:00 to 19:00 by the device's clock, and dark the rest of the time. It changes while the app is open, in about a second and a half, or at once without a graphics card and where Windows is set to show no animations. **Settings** has **Day and night**: Follow the clock, Always day or Always night. It applies at once, without a restart. Inside a building it's always as light as by day, because a dark room there means something else.
+
+## The weather
+
+The device as a whole shows over the city. It's read every 2 seconds, and not at all while the app is in the background.
+
+- **The sky is how busy the processor is:** clear under 20%, cloudy from 20%, smog from 50%, and a storm from 90% in two readings running. It clears up again when the load is more than 5 points under that, so it does not flicker. The clouds' shadows and the rain move, but stand still without a graphics card and where Windows is set to show no animations. Without a graphics card the sky and the water also change every 10 seconds at most, because the processor has to draw them.
+- **The water in the tower is the free memory.** The tower stands in the biggest city and runs dry as memory fills up. Point at it to see the numbers.
+- **In words:** the line at the bottom of the window, such as "Smog: CPU 82%, memory 71% used (22.7 of 32.0 GB)". When Windows can't be asked, it says so, the sky is clear and the tower shows no water.
+- **Settings** can turn the sky off. The line and the tower stay.
+- **Inside a building** there's no weather.
 
 ## In the background
 
