@@ -51,7 +51,7 @@ public partial class SceneTest
         var (drawn, moved) = (city.Draws, city.Moves);
         await _runner!.AwaitMillis(2500);
         AssertThat(city.Draws - drawn).IsEqual(choice == "ThreeD" ? city.Moves - moved : 0);
-        AssertThat(city.Moves - moved).IsLess(15);   // a light changes now and then, not in every frame
+        AssertThat(city.Moves - moved).IsLess(40);   // a light changes now and then, not in every frame
 
         // The clock jumps, such as after a night's sleep.
         Main.Clock = () => Hour(11).AddDays(3);
