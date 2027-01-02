@@ -90,7 +90,7 @@ static class Scenery
     {
         Cell ahead = Cell.Ways[heading], left = ahead.Turned() * -1;
         var side = .47f - (float)(Art.Models[TrafficLight].Size[2] * Art.Models[TrafficLight].Scale) / 2;
-        return new(TrafficLight, (heading + 3) % 4, c.X + ahead.X * .44f + left.X * side, c.Y + ahead.Y * .44f + left.Y * side, 0, Kerb);
+        return new(TrafficLight, (heading + 3) % 4, c.X + ahead.X * .44f + left.X * side, c.Y + ahead.Y * .44f + left.Y * side);
     }
     public static IEnumerable<Piece> Lights(CityMap map, Cell c) => Traffic.HasLights(map, c) ? Enumerable.Range(0, 4).Select(w => Post(c, w)) : [];
 
@@ -105,7 +105,7 @@ static class Scenery
             var (west, up, south) = m.Size[2] > 1 ? (0f, 4f, .58f - nth * .3f) : (.07f, .44f + nth * -.055f, 0f);
             float scale = (float)m.Scale, ahead = -west * scale, right = south * scale;
             Cell side = heading.Turned();
-            yield return new(light, post.X + heading.X * ahead + side.X * right, post.Y + heading.Y * ahead + side.Y * right, Kerb + up * scale);
+            yield return new(light, post.X + heading.X * ahead + side.X * right, post.Y + heading.Y * ahead + side.Y * right, up * scale);
         }
     }
     static readonly int TrafficLight = Art.Of("traffic-light");

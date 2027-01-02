@@ -101,4 +101,34 @@ public partial class SceneTest
         await _runner.AwaitMillis(500);
         AssertThat(city.Over.Visible).IsTrue();
     }
+
+    // What statement 51 comes to for what moves. The numbers are in the output: they're the test program's, not the app's.
+    [TestCase]
+    public async Task WhatMovesIsCheaperThanDrawingTheCityAgain()
+    {
+        Main.Settings.Save(Choice.TwoD);
+        Work(2, 60e6);
+        var (main, city, home) = await OpenAtWork();
+        city.Look(new Vector2(home.At.X, home.At.Y), 50);
+        for (var i = 0; i < 400 && main.Traffic!.Cars.Count < 20; i++) await _runner!.AwaitMillis(100);
+        async Task<double> Share(Action? each)
+        {
+            using var own = Process.GetCurrentProcess();
+            var (used, time) = (own.TotalProcessorTime, Stopwatch.StartNew());
+            while (time.ElapsedMilliseconds < 5000) { each?.Invoke(); await _runner!.AwaitMillis(100); }
+            own.Refresh();
+            return (own.TotalProcessorTime - used).TotalMilliseconds / time.ElapsedMilliseconds * 100;
+        }
+        var moves = city.Moves;
+        var cars = await Share(null);
+        moves = city.Moves - moves;
+        main.SetProcess(false);   // no cars, and then only the city itself
+        var nothing = await Share(null);
+        var draws = city.Draws;
+        var whole = await Share(() => city.Look(city.Middle, city.Wide));
+        draws = city.Draws - draws;
+        Console.WriteLine($"processor, in % of one core: {nothing:F1} with nothing moving, {cars:F1} with {main.Traffic!.Cars.Count} cars drawn {moves / 5.0:F1} times a second, {whole:F1} with the city drawn {draws / 5.0:F1} times a second");
+        AssertThat(moves).IsGreater(3);
+        if (Drawing.IsSoftware(RenderingServer.GetVideoAdapterName())) AssertThat((cars - nothing) / moves).IsLess((whole - nothing) / draws);
+    }
 }

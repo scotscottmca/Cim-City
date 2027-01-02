@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 // trips a second between the buildings that it's about. CIM City's own work is left out. No Godot here.
 sealed class Activity(CityMap map, int own, int cores)
 {
-    const double Busiest = 1.5;       // cars a second for one flow, however busy it gets
+    const double Busiest = 2.5;       // cars a second for one flow, however busy it gets
     const double Minute = 60, Fades = 15;
     readonly Dictionary<string, Building?> _buildings = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<Building, Settlement> _places = map.Settlements.SelectMany(s => s.Districts.SelectMany(d => d.Buildings).Select(b => (b, s))).ToDictionary(p => p.b, p => p.s);
@@ -119,11 +119,11 @@ sealed class Activity(CityMap map, int own, int cores)
             const string process = "Win32_Process", service = "Win32_Service";
             foreach (var (who, cpu, io) in new[] { (process, _programs, _programsIo), (service, _services, _servicesIo) })
             {
-                Add(who, "Win32_Processor", cpu);
-                Add(who, "Win32_LogicalDisk", io / 30e6, true);
-                Add(who, "Win32_DiskDrive", io / 60e6, true);
+                Add(who, "Win32_Processor", cpu * 2);
+                Add(who, "Win32_LogicalDisk", io / 15e6, true);
+                Add(who, "Win32_DiskDrive", io / 30e6, true);
             }
-            if (Find(process) is { } home) Round(home, _programs / 2 + _came * .3 + _talk / 2);
+            if (Find(process) is { } home) Round(home, _programs * 2 + _came * .3 + _talk / 2);
             var far = (_wires.Tcp ?? []).Where(t => t.Pid != own && !Here(t)).ToList();
             var ofServices = far.Count == 0 ? 0 : far.Count(t => _wires.Services?.Contains(t.Pid) == true) / (double)far.Count;
             Add(process, "Win32_NetworkAdapter", _net / 5e6 * (1 - ofServices));

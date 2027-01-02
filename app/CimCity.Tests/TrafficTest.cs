@@ -67,6 +67,7 @@ public class TrafficTest
         AssertThat(lights.Count).IsGreater(3);
         var before = new Dictionary<Traffic.Car, (Cell at, (float x, float y) where)>();
         var (middles, noses) = (new Dictionary<Traffic.Car, (float x, float y)>(), new Dictionary<Traffic.Car, (float x, float y)>());
+        var begun = new Dictionary<Traffic.Car, Cell>();
         var stood = new HashSet<Traffic.Car>();
         int crossed = 0, waited = 0;
         for (var n = 0; n < 6000; n++)
@@ -74,18 +75,21 @@ public class TrafficTest
             t.Advance(Traffic.Step);
             foreach (var c in t.Cars)
             {
-                // Just behind its nose, which may touch the line.
+                // Just behind its nose, which may be a little over the line.
                 var (x, y) = t.Where(c);
-                if (middles.TryGetValue(c, out var old) && Math.Abs(x - old.x) + Math.Abs(y - old.y) is var far && far > .001f) noses[c] = ((x - old.x) / far * (float)(c.Half - .03), (y - old.y) / far * (float)(c.Half - .03));
+                if (middles.TryGetValue(c, out var old) && Math.Abs(x - old.x) + Math.Abs(y - old.y) is var far && far > .001f) noses[c] = ((x - old.x) / far * (float)(c.Half - .06), (y - old.y) / far * (float)(c.Half - .03));
                 middles[c] = (x, y);
                 if (!noses.TryGetValue(c, out var nose)) continue;
+                // One that had begun to cross and was held up by somebody ahead goes on, whatever the light says by then.
+                var tip = new Cell((int)MathF.Round(x + nose.x * 1.3f), (int)MathF.Round(y + nose.y * 1.3f));
                 (x, y) = (x + nose.x, y + nose.y);
+                if (before.TryGetValue(c, out var on) && tip != on.at && lights.Contains(tip) && t.LightAt(tip, tip - on.at) != Signal.Red) begun[c] = tip;
                 var at = new Cell((int)MathF.Round(x), (int)MathF.Round(y));
                 if (before.TryGetValue(c, out var was))
                 {
                     if (at != was.at && lights.Contains(at))
                     {
-                        if (t.LightAt(at, at - was.at) == Signal.Red) throw new Exception($"at {t.Now:F2} s a car at {x:F2},{y:F2} drove from {was.at} onto {at} on red, at {c.V:F2}, {Tell(c)}");
+                        if (t.LightAt(at, at - was.at) == Signal.Red && begun.GetValueOrDefault(c) != at) throw new Exception($"at {t.Now:F2} s a car at {x:F2},{y:F2} drove from {was.at} onto {at} on red, at {c.V:F2}, {Tell(c)}");
                         crossed++;
                         if (stood.Remove(c)) waited++;
                     }

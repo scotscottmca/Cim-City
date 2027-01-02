@@ -194,7 +194,7 @@ sealed class Traffic(CityMap map, ulong seed = 3)
 
     Car New(Route way, bool goods)
     {
-        var models = goods ? Trucks : Cars_;
+        var models = goods ? Trucks : Ordinary;
         var model = models[_dice.Next(models.Length)];
         return new Car { Way = way, Model = model, End = way.Ends.Length > 0 ? way.Ends[_dice.Next(way.Ends.Length)] : way.Cells.Count - 1, Half = Length(model) / 2 };
     }
@@ -303,7 +303,7 @@ sealed class Traffic(CityMap map, ulong seed = 3)
         for (var n = (int)Math.Round(c.S); n <= c.S + 2 && n < way.Cells.Count; n++)
         {
             var line = n - .5 - c.Half - c.S;   // its nose is where the tile begins
-            if (line < -.001) continue;
+            if (line < -.05) continue;           // or a little over it, where somebody ahead has stopped it
             // The light has changed before it got there, and it can still stop.
             if (c.Holds.Contains(n) && line > c.V * c.V / (2 * Brakes) - .002 && HasLights(map, way.Cells[n]) && LightAt(way.Cells[n], way.From(n)) != Signal.Green) Release(c, n);
             if (c.Holds.Contains(n)) continue;
@@ -443,6 +443,5 @@ sealed class Traffic(CityMap map, ulong seed = 3)
         return new Piece(c.Model, (turn + 4) % 4, x, y, round - turn * MathF.PI / 2);
     });
 
-    static readonly int[] Cars_ = Any(["car-a", "car-b", "car-c", "car-d", "car-e", "car-f"], "taxi"), Trucks = Any(["truck"], "truck");
-    static int[] Any(string[] names, string or) => names.Select(Art.Find).OfType<int>().ToArray() is { Length: > 0 } all ? all : [Art.Of(or)];
+    static readonly int[] Ordinary = [.. new[] { "car-a", "car-b", "car-c", "car-d", "car-e", "car-f", "bus" }.Select(Art.Of)], Trucks = [Art.Of("truck")];
 }

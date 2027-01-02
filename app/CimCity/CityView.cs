@@ -173,7 +173,10 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
         if (Indoors) return;
         var seen = Wide < 150 && pieces.Any(p => Math.Abs(p.X - Middle.X) < Wide && Math.Abs(p.Y - Middle.Y) < Wide * 1.5f);
         if (!seen && !_shown && !LampsChanged() || (_beat += delta) < Beat) return;
+        if (!_riding && seen == _shown && !LampsChanged() && pieces.SequenceEqual(_placed)) return;   // they all stand where they stood
         (_beat, _shown) = (0, seen);
+        _placed.Clear();
+        _placed.AddRange(pieces);
         Moves++;
         if (_threeD)
         {

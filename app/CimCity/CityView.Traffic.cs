@@ -9,6 +9,7 @@ public partial class CityView
     internal int Moves { get; private set; }   // how often what moves was drawn
     internal Node2D? Over { get; private set; }   // in 2D: the sprites over the picture, in the same measures as in it
     readonly Dictionary<bool, MultiMesh> _sprites = [];   // true: for their shadows
+    readonly List<Piece> _placed = [];   // where it all was the last time
     MultiMesh? _lamps;
     IReadOnlyList<Lamp> _shining = [], _put = [];
 

@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 public partial class Main
 {
     internal static Wiring.Sources Wires = Wiring.Windows;   // the tests change it
+    internal static Func<CityView, bool> StandsStill = city => city.Still;   // and this
     internal Traffic? Traffic { get; private set; }
     Activity? _activity;
     readonly System.Collections.Concurrent.ConcurrentQueue<Action<Activity>> _heard = [];
@@ -14,7 +15,7 @@ public partial class Main
     void StartTraffic()
     {
         _activity = new Activity(City!, System.Environment.ProcessId, System.Environment.ProcessorCount);
-        Traffic = new Traffic(City!) { Still = _city.Still, Shut = () => _crews!.Closed };
+        Traffic = new Traffic(City!) { Still = StandsStill(_city), Shut = () => _crews!.Closed };
         _watching.Add(s => { _activity.Take(s); Traffic.Flows = _activity.Flows; });
         var lit = 0.0;
         _moving.Add(delta =>
