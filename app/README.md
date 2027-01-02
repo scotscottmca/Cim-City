@@ -150,11 +150,17 @@ tar --passphrase (Get-Content ~/cim-city-art-password.txt) -xf CimCity.zip
 
 A thing that no ANIMPIC pack has is CIM City's own, scripted and modelled in Blender (#104). Kenney's models are never mixed with ANIMPIC's. They only stand in for them, and no release is built with them. So that both kinds of build work, a new model goes into both sets under the same name:
 
-- **ANIMPIC:** edit `models.json` in `cim-city-art` and run its `bake.mjs`. It also makes up to four simpler versions of each model, for far away. What's inside a building is in this set only: it's marked `room`, is in metres, and ends up in `rooms.json`. Every piece in the house and in the rooms of the flats was placed by hand, in `house.json` and `flats.json`, and nothing in the app arranges furniture. `Flats.cs` only puts the parts of a block together, and chooses which finished room goes in which flat. The shops' layouts are ours too, in `shops.json`, but there a script repeats the shelves, and `Shop.cs` puts the products on them. Push the result there, then put its commit in `ref` in `.github/workflows/app.yml`, because CI builds with exactly that one.
+- **ANIMPIC:** edit `models.json` in `cim-city-art` and run its `bake.mjs`. It also makes up to four simpler versions of each model, for far away. What's inside a building is in this set only: it's marked `room`, is in metres, and ends up in `rooms.json`. Every piece in the house and in the rooms of the flats was placed by hand, in `house.json` and `flats.json`, and nothing in the app arranges furniture. `Flats.cs` only puts the parts of a block together, and chooses which finished room goes in which flat. The shops' layouts are ours too, in `shops.json`, but there a script repeats the shelves, and `Shop.cs` puts the products on them. Rails, stops, the hospital and the other buildings of the city itself, the water tower, scaffolding and hoardings are laid out from their pieces in `civic.json`. Push the result there, then put its commit in `ref` in `.github/workflows/app.yml`, because CI builds with exactly that one.
 - **Kenney:**
-  1. Edit its entry in `CimCity/art/models.json`: the kit, the file, how wide it is on its plot, what it's used for and what it looks like.
+  1. Edit its entry in `CimCity/art/models.json`: the kit, the file, how wide it is on its plot, what it's used for and what it looks like. A model that no file has as it is can be put together from several files of one kit, with `parts` (the top of `tools/art/bake-app.mjs`).
   2. Run `node tools/art/bake-app.mjs` with `KENNEY_PACK` set to the path of Kenney Game Assets All-in-1 3.9.0. It copies the models, measures them, draws the 2D pictures and writes `docs/kenney-models.md`.
   3. Look at the new pictures and check the description against them. A test fails when a model has no complete record.
+
+What a class's building isn't faces **south** in its file: vehicles, stations and the city's own buildings. A few models only work together:
+
+- **Rails and tram tracks** are centred on their tile, so a tile's piece goes where the tile is. `tram-rail-*` and `rail-crossing` go on top of a road tile, at the same height as the road, and reach just over it. Trams keep to the lanes, .17 from the middle, and a bend is an arc round the north-west corner of its tile: .33 and .67 from it for trams, .5 for the railway.
+- **`water`** is what's in `water-tower`. For a level from 0 to 1 in 3D, scale its height by the level, and put its origin `Low × Scale × (1 - level)` over the tower's foot, so that it stays on the tank's floor. In 2D, draw its picture over the tower's, as wide as the level, round the same middle.
+- **`scaffold`** goes round a building of up to .84 of a plot, and the next lift stands on the one below, its own height further up.
 
 ## Build and test
 
