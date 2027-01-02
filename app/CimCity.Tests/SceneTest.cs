@@ -698,7 +698,7 @@ public partial class SceneTest
         AssertThat(Yellow(before)).IsTrue();
         await Search("logicaldisk");
         TourOf(Finder.Rows.Single()).EmitSignal(BaseButton.SignalName.Pressed);
-        await Until(() => main.Riding > Tour.Pick + .6);   // it's off the rank, and the view isn't fast yet: one slow frame later the rank can be out of sight
+        await Until(() => main.Riding > Tour.Pick + 1.2);
         Main.Hurry = 0;   // it stops the clock
         await _runner.AwaitMillis(300);
         using (var gone = Shot(city, $"rank-gone-{choice}"))
