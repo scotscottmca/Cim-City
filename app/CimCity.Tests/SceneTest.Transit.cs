@@ -114,8 +114,7 @@ public partial class SceneTest
         button.ButtonPressed = true;
         await _runner.AwaitMillis(800);
         AssertThat(city.Underground && city.ShownLines.Count == metro.Lines.Count).IsTrue();
-        GD.Print(string.Join(" | ", metro.Lines.Select(l => $"{l.Provider.Name} {l.Serves.Count} {l.Point(0)} {city.On(new((float)l.Point(0).x, (float)l.Point(0).y))} of {city.Size}")), string.Join(" | ", city.StationNames.Select(n => $"{n.Text} {n.GetRect()}")));
-        AssertThat(string.Join(" ", city.StationNames.Select(n => n.Text).Order())).Contains("CIMWin32").Contains("WmiPerfInst");
+        AssertThat(string.Join(" ", city.StationNames.Select(n => n.Text).Order())).IsEqual("CIMWin32 DFSProvider MSIProv WmiPerfInst");   // two of them are beside each other
         AssertThat(city.Riding).IsBetween(1, metro.Lines.Count);
         var below = Shot(city, $"metro-{choice}");
         static float Bright(Image img) => Enumerable.Range(0, 400).Average(n => img.GetPixel(n * 37 % img.GetWidth(), n * 91 % img.GetHeight()).Luminance);

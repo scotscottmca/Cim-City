@@ -180,6 +180,7 @@ public partial class CityView
     void PutUpNames(bool on)
     {
         var (used, placed) = (0, new List<Rect2>());
+        var stations = on ? _shownLines.Select(l => On(Flat(l.Point(0)))).ToList() : [];
         if (on)
             foreach (var l in _shownLines.OrderByDescending(l => l.Serves.Count))
             {
@@ -197,10 +198,10 @@ public partial class CityView
                 var name = _names[used];
                 name.Text = l.Provider.Name;
                 var size = name.GetCombinedMinimumSize();
-                // Beside it, or above or below when something is there.
+                // Beside it, or above or below when something is there, and a row further when that's the name of a station right beside this one.
                 var off = Math.Max(10, _thick * 2.6f * Size.X / Wide);
-                Vector2[] sides = [new(off, -size.Y / 2), new(-off - size.X, -size.Y / 2), new(-size.X / 2, -off - size.Y), new(-size.X / 2, off)];
-                var free = sides.Select(s => new Rect2(at + s, size)).Where(b => !placed.Any(p => p.Grow(2).Intersects(b))).ToList();
+                Vector2[] sides = [new(off, -size.Y / 2), new(-off - size.X, -size.Y / 2), new(-size.X / 2, -off - size.Y), new(-size.X / 2, off), new(-size.X / 2, -off - size.Y * 2), new(-size.X / 2, off + size.Y)];
+                var free = sides.Select(s => new Rect2(at + s, size)).Where(b => !placed.Any(p => p.Grow(2).Intersects(b))).OrderBy(b => stations.Count(b.HasPoint)).ToList();   // rather not over another station
                 if (free.Count == 0) continue;
                 var box = free[0];
                 placed.Add(box);
