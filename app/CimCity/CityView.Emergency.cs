@@ -36,6 +36,7 @@ public partial class CityView
 
     const double Blink = .6;   // seconds on, and then off: slow enough for everyone
     IReadOnlyList<Piece> _lights = [], _last = [];
+    IReadOnlyList<Color> _colours = [];
     readonly List<Node> _lamps = [];
     double _blinking;
     bool _on, _wasOn;
@@ -44,9 +45,16 @@ public partial class CityView
     // These drive or stand with their lights on. Where the processor draws, the lights don't blink: each time would draw the whole city again.
     internal void Flash(IReadOnlyList<(Piece at, Color colour)> vehicles, double delta)
     {
+        _colours = [.. vehicles.Select(v => v.colour)];
         _lights = [.. vehicles.Select(v => v.at)];
         _blinking = (_blinking + delta) % (Blink * 2);
         _on = Still || _half || _blinking < Blink;
+    }
+
+    // Only for a picture that's drawn anyway: a light that changes makes Godot draw the whole window again, even when this view isn't.
+    void Light()
+    {
+        var vehicles = _lights.Zip(_colours, (at, colour) => (at, colour)).ToList();
         while (_lamps.Count < vehicles.Count)
         {
             Node lamp = _threeD ? new OmniLight3D { OmniRange = .9f, LightEnergy = .9f, LightSpecular = 0 } : new PointLight2D { Texture = Glow(), Energy = .9f };
