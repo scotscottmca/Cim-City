@@ -68,6 +68,7 @@ public partial class Main
         {
             _city.Raise(b);
             _census!.Add(place.Town.Path, b);
+            _log.Write($"{ns}:{name} has its building");
         }
     }
 

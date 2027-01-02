@@ -129,10 +129,11 @@ sealed class CityMap
     }
 
     // Room for a few more classes than there are, in steps: a class or two more or less leaves every street where it is.
+    // Three at least: a plot for a taxi rank, one for a building of the city's own, and one for a class that's new.
     static int Room(int classes)
     {
         var room = 4;
-        while (room < classes + 1) room += Math.Max(2, room / 8);
+        while (room < classes + 3) room += Math.Max(2, room / 8);
         return room;
     }
 

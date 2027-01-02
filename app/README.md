@@ -9,6 +9,7 @@ The rewrite on Godot 4 with C# (`docs/intent/INTENT.md`, `docs/intent/engine-cho
 | `CimCity.Tests/` | The tests, run by GdUnit4Net |
 | `check-app.ps1` | Checks the exported app from outside |
 | `measure.ps1` | Measures the exported app's processor time and memory against statement 51, and fails above a ceiling |
+| `check-classes.ps1` | Makes a real WMI class and deletes it while the exported app runs, and checks that the app notices. Only in CI |
 | `walk-namespaces.ps1` | Finds every namespace with PowerShell, for `check-app.ps1` to compare the app with |
 
 What can't be read stays in the list and on the map, and hovering over it in either place shows the full reason:
@@ -46,7 +47,7 @@ Once every namespace has been read, `CityMap.Lay` places all of it on a grid of 
 - **Settlements:** a namespace with 500 classes or more is a city, one with 50 or more is a town, and any other is a village. The name doesn't matter. The biggest is in the middle, and each of the others is placed near the namespace it's inside.
 - **Districts:** each class goes to a district by subject, worked out from its name: hardware, networking, processes, services, security, storage, printing, software, system, events and performance. What fits none of them is in the Civic Centre, and so are subjects with fewer than four classes.
 - **Streets:** they grow out from the centre one at a time. Each leaves an existing street and runs until it meets another, turns a corner or ends. Every plot is next to a street, and roads join all the settlements.
-- **Room to grow:** each district has a few spare plots, which are parks. A new class takes one, and almost nothing else moves. Windows' own classes get their plots before those of other programs, so that a class that came while the app was running is usually in the same place after the next launch. It isn't when a taxi rank or one of the city's own buildings stood where it belongs, or when Windows' own class needs the plot. A district that outgrows its room is laid out again.
+- **Room to grow:** each district has at least three spare plots, which are parks: for a taxi rank, for a building of the city's own, and one for a new class. That takes one, and almost nothing else moves. Windows' own classes get their plots before those of other programs, so that a class that came while the app was running is usually in the same place after the next launch. It isn't when a taxi rank or one of the city's own buildings stood where it belongs, or when Windows' own class needs the plot. A district that outgrows its room is laid out again.
 - **The same city every time:** everything comes from the namespaces, the classes and a seed made from Windows' `MachineGuid`. The ID is hashed with a salt before it's used, and only a fingerprint of the whole plan goes in the log. Reinstalling Windows changes the ID, and cloned machines that skipped sysprep share it.
 
 ## The city
