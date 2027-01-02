@@ -12,7 +12,7 @@ using Godot;
 using Microsoft.Win32;
 using Env = System.Environment;
 
-public partial class Main : Control   // and Main.Tour.cs and Main.Traffic.cs
+public partial class Main : Control   // and Main.Tour.cs, Main.Light.cs and Main.Weather.cs and Main.Traffic.cs
 {
     static readonly TimeSpan NamespaceLimit = TimeSpan.FromSeconds(60), ClassLimit = TimeSpan.FromSeconds(30);
     internal static TimeSpan CrowdLimit = TimeSpan.FromSeconds(45);   // to read all of a big class: the tests change it
@@ -146,6 +146,7 @@ public partial class Main : Control   // and Main.Tour.cs and Main.Traffic.cs
         {
             time.Restart();
             var slow = Drawing.IsSoftware(RenderingServer.GetVideoAdapterName());
+            LookAtClock();   // so that it's there in the right light
             _city.Build(city, _threeD, slow);
             var biggest = city.Settlements.MaxBy(s => s.Town.Classes.Count)!;
             _city.Look(new Vector2(biggest.Centre.X, biggest.Centre.Y), 50);
@@ -170,6 +171,7 @@ public partial class Main : Control   // and Main.Tour.cs and Main.Traffic.cs
         StartTraffic();
         Follow();
         _ = Task.Run(() => _pulse.Run(_snapshots.Enqueue, _stop.Token));
+        StartWeather();
         try
         {
             // On a thread of its own: on this one, every class would wait for the next frames.
@@ -209,6 +211,8 @@ public partial class Main : Control   // and Main.Tour.cs and Main.Traffic.cs
     {
         if (_census == null || _crews == null) { TakeCounts(); return; }
         if (Pause(Away(this))) return;
+        WatchClock(delta);
+        TakeReadings();
         TakeCounts();
         while (_snapshots.TryDequeue(out var s)) foreach (var watch in _watching) watch(s);
         _crews.Advance(delta, _city.Resize);
@@ -230,7 +234,8 @@ public partial class Main : Control   // and Main.Tour.cs and Main.Traffic.cs
     bool Pause(bool away)
     {
         if (away == _census!.Paused) return away;
-        (_census.Paused, _pulse.Paused, _city.Paused, Engine.MaxFps) = (away, away, away, away ? 4 : _pace);
+        (_census.Paused, _pulse.Paused, _meter.Paused, _city.Paused, Engine.MaxFps) = (away, away, away, away, away ? 4 : _pace);
+        if (!away) WaitForWeather();
         _log.Write((away ? "paused: minimised or in the background" : "goes on") + $" ({Frames()})");
         return away;
     }
@@ -549,6 +554,8 @@ public partial class Main : Control   // and Main.Tour.cs and Main.Traffic.cs
         foreach (var name in new[] { "Automatic", "3D", "2D" }) _view.AddItem(name);   // in the order of Choice
         _view.ItemSelected += _ => Explain(adapter);
         _dialog.Confirmed += SaveAndRestart;
+        SetUpLight();
+        SetUpWeather();
         GetNode<Button>("%Settings").Pressed += () =>
         {
             _view.Select((int)Settings.Choice);

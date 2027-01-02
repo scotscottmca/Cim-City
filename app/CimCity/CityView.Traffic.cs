@@ -7,10 +7,10 @@ using Godot;
 public partial class CityView
 {
     internal int Moves { get; private set; }   // how often what moves was drawn
-    internal Node2D? Over { get; private set; }   // in 2D: the sprites over the picture, in the same measures as in it
+    internal Node2D? Sprites { get; private set; }   // in 2D: the sprites over the picture, in the same measures as in it
     readonly Dictionary<bool, MultiMesh> _sprites = [];   // true: for their shadows
     readonly List<Piece> _placed = [];   // where it all was the last time
-    MultiMesh? _lamps;
+    MultiMesh? _signals;
     IReadOnlyList<Lamp> _shining = [], _put = [];
 
     // The colours the traffic lights show now. They're drawn with what moves.
@@ -22,11 +22,11 @@ public partial class CityView
     {
         if (!_threeD)
         {
-            Over = new Node2D();
-            AddChild(Over);
-            MoveChild(Over, 0);   // the signs stay in front
+            Sprites = new Node2D();
+            AddChild(Sprites);
+            MoveChild(Sprites, 0);   // the signs stay in front
             ClipContents = true;
-            foreach (var shadow in new[] { true, false }) Over.AddChild(In2D(shadow, _sprites[shadow] = Many2D(Room)));
+            foreach (var shadow in new[] { true, false }) Sprites.AddChild(In2D(shadow, _sprites[shadow] = Many2D(Room)));
             foreach (var many in _sprites.Values) many.VisibleInstanceCount = 0;
             // What stands over the road is over the cars too.
             var gates = map.Settlements.SelectMany(s => s.Gates).Select(c => Scenery.Gate(map, c)).ToList();
@@ -34,11 +34,11 @@ public partial class CityView
             {
                 var many = Many2D(gates.Count);
                 for (var n = 0; n < gates.Count; n++) Put2D(many, n, gates[n], false, 1);
-                Over.AddChild(In2D(false, many));
+                Sprites.AddChild(In2D(false, many));
             }
         }
         // A lamp is light, so the engine makes it: a bright spot with a glow round it, with its colour for each.
-        _lamps = new MultiMesh
+        _signals = new MultiMesh
         {
             TransformFormat = _threeD ? MultiMesh.TransformFormatEnum.Transform3D : MultiMesh.TransformFormatEnum.Transform2D, UseColors = true,
             Mesh = new QuadMesh { Size = Vector2.One * (_threeD ? .17f : .2f * Tile) }, InstanceCount = Room, VisibleInstanceCount = 0
@@ -61,8 +61,8 @@ public partial class CityView
                         """
             }
         };
-        if (_threeD) _port.AddChild(new MultiMeshInstance3D { Multimesh = _lamps, MaterialOverride = paint, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-        else Over!.AddChild(new MultiMeshInstance2D { Multimesh = _lamps, Material = paint });
+        if (_threeD) _port.AddChild(new MultiMeshInstance3D { Multimesh = _signals, MaterialOverride = paint, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        else Sprites!.AddChild(new MultiMeshInstance2D { Multimesh = _signals, Material = paint });
     }
 
     void MoveOver(IReadOnlyList<Piece> pieces)
@@ -79,14 +79,14 @@ public partial class CityView
     {
         if (!LampsChanged()) return;
         _put = Wide < Readable ? _shining : [];
-        if (_lamps!.InstanceCount < _put.Count) _lamps.InstanceCount = _put.Count * 2;
-        _lamps.VisibleInstanceCount = _put.Count;
+        if (_signals!.InstanceCount < _put.Count) _signals.InstanceCount = _put.Count * 2;
+        _signals.VisibleInstanceCount = _put.Count;
         for (var n = 0; n < _put.Count; n++)
         {
             var l = _put[n];
-            if (_threeD) _lamps.SetInstanceTransform(n, new Transform3D(Basis.Identity, new Vector3(l.X, l.Up, l.Y)));
-            else _lamps.SetInstanceTransform2D(n, new Transform2D(0, new Vector2(l.X, l.Y) * Tile));
-            _lamps.SetInstanceColor(n, l.Signal switch { Signal.Red => Red, Signal.Amber => Yellow, _ => Green });
+            if (_threeD) _signals.SetInstanceTransform(n, new Transform3D(Basis.Identity, new Vector3(l.X, l.Up, l.Y)));
+            else _signals.SetInstanceTransform2D(n, new Transform2D(0, new Vector2(l.X, l.Y) * Tile));
+            _signals.SetInstanceColor(n, l.Signal switch { Signal.Red => Red, Signal.Amber => Yellow, _ => Green });
         }
     }
     static readonly Color Red = new("#ff2d1f"), Yellow = new("#ffb300"), Green = new("#19e05a");
@@ -94,9 +94,9 @@ public partial class CityView
     // As the view of the map moves, so do they.
     void PutOver()
     {
-        if (Over == null) return;
-        Over.Visible = !Indoors;
+        if (Sprites == null) return;
+        Sprites.Visible = !Indoors;
         var scale = Size.X / (Wide * Tile);
-        (Over.Scale, Over.Position) = (Vector2.One * scale, Size / 2 - Middle * Tile * scale);
+        (Sprites.Scale, Sprites.Position) = (Vector2.One * scale, Size / 2 - Middle * Tile * scale);
     }
 }

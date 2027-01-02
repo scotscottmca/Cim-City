@@ -38,6 +38,9 @@ public partial class SceneTest
         Census.Limit = TimeSpan.FromSeconds(5);
         Main.Hurry = 1;
         Main.Processes = () => [];
+        Main.Clock = () => new DateTime(2027, 1, 1, 12, 0, 0);
+        (Main.Counters, Main.Glance, _cpu, _used) = (MadeUp, Meter.Pace, 5, 40);
+        CityView.Hold = 0;
         Main.StandsStill = _ => false;   // Windows Server shows no animations by default
         Main.Wires = new(() => [], () => 0, () => 0, () => new HashSet<int>(), _ => new MemoryStream());
         Main.Away = _ => false;   // a runner's test window may never have the focus
@@ -50,6 +53,8 @@ public partial class SceneTest
         Main.Reader = Wmi.Reader;
         Main.MachineId = Main.ReadMachineId;
         Main.Away = Main.InBackground;
+        Main.Clock = Main.WindowsClock;
+        Main.Counters = Meter.Windows;
         Main.Processes = Pulse.Windows;
         Main.Wires = Wiring.Windows;
         Main.StandsStill = city => city.Still;

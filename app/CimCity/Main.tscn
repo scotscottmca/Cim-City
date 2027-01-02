@@ -352,6 +352,14 @@ text = "Show more"
 [node name="Bar" type="HBoxContainer" parent="Margin/Column"]
 layout_mode = 2
 
+[node name="Weather" type="Label" parent="Margin/Column/Bar"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 1.6
+mouse_filter = 1
+text_overrun_behavior = 3
+
 [node name="Drawing" type="Label" parent="Margin/Column/Bar"]
 unique_name_in_owner = true
 layout_mode = 2
@@ -367,12 +375,37 @@ text = "Settings"
 [node name="SettingsDialog" type="ConfirmationDialog" parent="."]
 unique_name_in_owner = true
 title = "Settings"
-size = Vector2i(460, 200)
+size = Vector2i(460, 290)
 exclusive = false
 ok_button_text = "Save and restart"
+cancel_button_text = "Close"
 dialog_hide_on_ok = false
 
 [node name="Rows" type="VBoxContainer" parent="SettingsDialog"]
+
+[node name="Time" type="HBoxContainer" parent="SettingsDialog/Rows"]
+layout_mode = 2
+
+[node name="Name" type="Label" parent="SettingsDialog/Rows/Time"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Day and night"
+
+[node name="Hours" type="OptionButton" parent="SettingsDialog/Rows/Time"]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="Sky" type="HBoxContainer" parent="SettingsDialog/Rows"]
+layout_mode = 2
+
+[node name="Name" type="Label" parent="SettingsDialog/Rows/Sky"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Show the weather: how busy the processor is"
+
+[node name="WeatherOn" type="CheckButton" parent="SettingsDialog/Rows/Sky"]
+unique_name_in_owner = true
+layout_mode = 2
 
 [node name="Row" type="HBoxContainer" parent="SettingsDialog/Rows"]
 layout_mode = 2
