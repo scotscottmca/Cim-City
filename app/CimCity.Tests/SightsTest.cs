@@ -20,11 +20,26 @@ public class SightsTest
         AssertThat(Map.Sights.Services.Any(s => s.Place.Kind == Kind.Village || s.Place.Town.Problem != null)).IsFalse();
     }
 
-    // With no spare plot left there are none. Whoever drives then comes from the middle of the place, as the crews do.
+    // A class that's new needs a plot in the district of its subject. On a small device the city's own buildings took them all.
     [TestCase]
-    public void ADeviceWithNoRoomHasNone()
+    public void ADistrictWithTwoParksKeepsOneForANewClass()
     {
-        var map = CityMap.Lay([Town("root", 3)], 3);
+        string[] about = ["Service", "Disk", "Network", "Printer", "Process"];
+        foreach (var n in new[] { 40, 90, 150, 300, 900, 2000 })
+        {
+            var map = CityMap.Lay([Town("root", 12), new(@"root\cimv2", [.. Enumerable.Range(0, n).Select(c => $"Win32_{about[c % 5]}{c}")], null, null)], 7);
+            var used = map.Sights.Ranks.Select(r => r.Plot).Concat(map.Sights.Services.Select(s => s.Plot)).ToHashSet();
+            Console.WriteLine($"{n} classes: {string.Join(" ", map.Sights.Services.Select(s => s.Duty))}; parks {string.Join(" ", map.Settlements.SelectMany(s => s.Districts).Select(d => $"{d.Name} {d.Parks.Count(c => !used.Contains(c))}/{d.Parks.Count}"))}");
+            if (n >= 150) AssertThat(map.Sights.Services.Count(s => s.Place.Town.Path == @"root\cimv2")).IsEqual(6);   // statements 23 to 27 need them all
+            foreach (var d in map.Settlements.SelectMany(s => s.Districts)) if (d.Parks.Count > 1) AssertThat(d.Parks.Any(map.Sights.Free.Contains)).IsTrue();
+        }
+    }
+
+    // Where nothing can be read there are none. Whoever drives then comes from the middle of the place, as the crews do.
+    [TestCase]
+    public void ADeviceThatCantBeReadHasNone()
+    {
+        var map = CityMap.Lay([new Town("root", [], new Unreadable(Mark.Fence, "Fenced off", "no entry"), null)], 3);
         AssertThat(map.Sights.Services.Count).IsEqual(0);
         AssertThat(map.Sights.Nearest(Duty.Hospital, new Cell(0, 0))).IsNull();
     }

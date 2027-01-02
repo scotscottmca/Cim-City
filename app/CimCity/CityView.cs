@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 
-public partial class CityView : TextureRect   // and the CityView.*.cs files: one for each thing it shows besides the city itself
+public partial class CityView : TextureRect   // and the CityView.*.cs files
 {
     const int Tile = 96, Shade = 48, Reach = 3, Row = 16;   // as tools/art/bake-app.html lays out top.png and shadows.png
     const int Side = 16;                                    // tiles along a block, which is drawn or skipped as a whole
@@ -465,8 +465,8 @@ public partial class CityView : TextureRect   // and the CityView.*.cs files: on
         AimWeather();
         PutUpLabel();
         PutUpSight();
-        PutUpUnderground();
         PutUpSites();
+        PutUpUnderground();
         _port.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
         Draws++;
         QueueRedraw();
@@ -541,8 +541,8 @@ public partial class CityView : TextureRect   // and the CityView.*.cs files: on
             case InputEventMouseMotion m:
                 if (_pressed is { } from && from.DistanceTo(m.Position) > 5) _pressed = null;   // it's a drag
                 if (_held is { } held) Look(Middle + held - Ground(m.Position), Wide);
-                _pointer = m.Position;
                 Pointer = m.Position;
+                _pointer = m.Position;
                 Pointed?.Invoke(Underground ? null : At(m.Position), Underground ? null : ClosedAt(m.Position));
                 return;
             case InputEventKey { Pressed: true } k:

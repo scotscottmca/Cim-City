@@ -12,7 +12,7 @@ using Godot;
 using Microsoft.Win32;
 using Env = System.Environment;
 
-public partial class Main : Control   // and the Main.*.cs files: one for each thing the window does besides the city and the list
+public partial class Main : Control   // and the Main.*.cs files
 {
     static readonly TimeSpan NamespaceLimit = TimeSpan.FromSeconds(60), ClassLimit = TimeSpan.FromSeconds(30);
     internal static TimeSpan CrowdLimit = TimeSpan.FromSeconds(45);   // to read all of a big class: the tests change it
@@ -174,9 +174,9 @@ public partial class Main : Control   // and the Main.*.cs files: one for each t
     {
         _census = new Census(_reader, _homes.Select(h => (h.Value.place.Town.Path, h.Key)).ToList()) { Fresh = Fresh, Often = Often };
         _crews = new Crews(City!, _city.Still);
-        StartTraffic();
-        StartTransit();
         Construct();
+        StartTransit();
+        StartTraffic();
         Follow();
         _ = Task.Run(() => _pulse.Run(_snapshots.Enqueue, _stop.Token));
         StartWeather();
@@ -253,16 +253,6 @@ public partial class Main : Control   // and the Main.*.cs files: one for each t
         _log.Write((away ? "paused: minimised or in the background" : "goes on") + $" ({Frames()})");
         return away;
     }
-    // Every frame is the whole window, which without a graphics card the processor draws (statement 51).
-    string Frames()
-    {
-        var (frames, city, at) = (Engine.GetFramesDrawn(), _city.Draws, Time.GetTicksMsec() / 1e3);
-        var said = $"{frames - _frames.all} frames drawn in {at - _frames.at:0} s, {city - _frames.city} of them for the city";
-        _frames = (frames, city, at);
-        return said;
-    }
-    (int all, int city, double at) _frames;
-    readonly int _pace = Engine.MaxFps;
     // Everything that reads the device stops, or goes on: in the background, and while a saved city is open.
     void Rest(bool still)
     {
@@ -274,6 +264,17 @@ public partial class Main : Control   // and the Main.*.cs files: one for each t
         WaitForWeather();
     }
 
+    // Every frame is the whole window, which without a graphics card the processor draws (statement 51).
+    string Frames()
+    {
+        var (frames, city, moves, at) = (Engine.GetFramesDrawn(), _city.Draws, _city.Moves, Time.GetTicksMsec() / 1e3);
+        var said = $"{frames - _frames.all} frames drawn in {at - _frames.at:0} s, {city - _frames.city} of them for the city, and what moves was put {moves - _frames.moves} times";
+        _frames = (frames, city, moves, at);
+        return said;
+    }
+    (int all, int city, int moves, double at) _frames;
+    readonly int _pace = Engine.MaxFps;
+
     // The sign over the city: the class whose building is under the pointer, or the namespace whose ground is closed off.
     void PutUpSign(Building? b, Settlement? closed)
     {
@@ -281,7 +282,7 @@ public partial class Main : Control   // and the Main.*.cs files: one for each t
         var transit = TransitSign(b, closed);
         sign.Visible = b != null || closed != null || transit != null;
         if (transit != null) sign.GetNode<Label>("Text").Text = transit;
-        else if (b != null) sign.GetNode<Label>("Text").Text = $"{Named(b.Class)}\n{_homes[b].place.Town.Path}, {_homes[b].district.Name}\n{Residents(b)}{Busy(b)}{Facts(b)}{Work(b)}{(_saved != null ? $"\nThat was {Then}" : !CanGoIn(b) ? "" : !Opens(b) ? "\nClick to see its properties" : "\nClick to go inside")}{Wrong(b)}";
+        else if (b != null) sign.GetNode<Label>("Text").Text = $"{Named(b.Class)}\n{_homes[b].place.Town.Path}, {_homes[b].district.Name}\n{Residents(b)}{Work(b)}{Facts(b)}{Busy(b)}{(_saved != null ? $"\nThat was {Then}" : !CanGoIn(b) ? "" : !Opens(b) ? "\nClick to see its properties" : "\nClick to go inside")}{Wrong(b)}";
         else if (closed?.Town.Problem is { } p) sign.GetNode<Label>("Text").Text = $"{closed.Town.Path}\n{Whole(p)}";
     }
 
@@ -303,8 +304,8 @@ public partial class Main : Control   // and the Main.*.cs files: one for each t
         _awaited = null;
         if (_saved != null) { GoInSaved(b, atOnce); return; }
         EndTour();
-        _alarms?.Close();   // its panel goes there
         LeaveMetro();
+        _alarms?.Close();   // its panel goes there
         // A crew may change the building's size while it's read: the user is in the one that they chose.
         var (visit, ns, size) = (++_visits, _homes[b].place.Town.Path, _city.SizeOf(b));
         var most = Art.Holds(size);

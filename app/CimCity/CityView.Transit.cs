@@ -86,13 +86,14 @@ public partial class CityView
     {
         if (!_threeD)
         {
-            _below = new Node2D { Visible = false, ZIndex = 2, Modulate = Untinted };   // over all of the city, the water too
+            _below = new Node2D { Visible = false, ZIndex = 2 };   // over all of the city, the water too
             _port.AddChild(_below);
+            Shine();
             _below.Draw += DrawLines;
             return;
         }
         static StandardMaterial3D Plain(Color colour) => new() { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = colour, VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, DisableFog = true };
-        var dark = Plain(new Color("#0b1020b8"));
+        var dark = Plain(new Color("#0b1020") with { A = AsItLooks ? .72f : .93f });
         (dark.Transparency, dark.CullMode) = (BaseMaterial3D.TransparencyEnum.Alpha, BaseMaterial3D.CullModeEnum.Disabled);
         _night = new MeshInstance3D { Mesh = new QuadMesh { Size = Vector2.One * 4, Material = dark }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false };
         _camera!.AddChild(_night);
@@ -181,6 +182,7 @@ public partial class CityView
     void PutUpNames(bool on)
     {
         var (used, placed) = (0, new List<Rect2>());
+        var stations = on ? _shownLines.Select(l => On(Flat(l.Point(0)))).ToList() : [];
         if (on)
             foreach (var l in _shownLines.OrderByDescending(l => l.Serves.Count))
             {
@@ -198,10 +200,10 @@ public partial class CityView
                 var name = _names[used];
                 name.Text = l.Provider.Name;
                 var size = name.GetCombinedMinimumSize();
-                // Beside it, or above or below when something is there, or else a little further away.
+                // Beside it, or above or below when something is there, and a row further when that's the name of a station right beside this one.
                 var off = Math.Max(10, _thick * 2.6f * Size.X / Wide);
-                var sides = new[] { off, off * 2.2f }.SelectMany(o => new Vector2[] { new(o, -size.Y / 2), new(-o - size.X, -size.Y / 2), new(-size.X / 2, -o - size.Y), new(-size.X / 2, o) });
-                var free = sides.Select(s => new Rect2(at + s, size)).Where(b => !placed.Any(p => p.Grow(2).Intersects(b))).ToList();
+                Vector2[] sides = [new(off, -size.Y / 2), new(-off - size.X, -size.Y / 2), new(-size.X / 2, -off - size.Y), new(-size.X / 2, off), new(-size.X / 2, -off - size.Y * 2), new(-size.X / 2, off + size.Y)];
+                var free = sides.Select(s => new Rect2(at + s, size)).Where(b => !placed.Any(p => p.Grow(2).Intersects(b))).OrderBy(b => stations.Count(b.HasPoint)).ToList();   // rather not over another station
                 if (free.Count == 0) continue;
                 var box = free[0];
                 placed.Add(box);

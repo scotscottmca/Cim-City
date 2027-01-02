@@ -96,6 +96,25 @@ public class SavedTest
         AssertThat(Saved.All(_dir).Single().Head!.Classes).IsEqual(Buildings(map).Count - 2);
     }
 
+    // Each district has at least three spare plots: for a taxi rank, for a building of the city's own, and for a new class (#89). After a class has taken one,
+    // the city opens with what is where as it was, and not as the longer list of classes would be laid out.
+    [TestCase]
+    public void TheSparePlotsAreAsTheyWereAfterGrowth()
+    {
+        string[] about = ["Service", "Disk", "Network", "Printer", "Process"];
+        var map = CityMap.Lay([new("root", ["A", "B"], null, null), new(@"root\cimv2", [CityMap.Computer, .. Enumerable.Range(0, 150).Select(c => $"Win32_{about[c % 5]}{c}")], null, null)], Device);
+        foreach (var d in map.Settlements.SelectMany(s => s.Districts)) AssertThat(d.Parks.Count).IsGreaterEqual(3);
+        var free = map.Sights.Free.Count;
+        var grown = about.Select(n => map.Grow(@"root\cimv2", $"Contoso_{n}New")).OfType<Building>().ToList();
+        AssertThat(grown.Count).IsEqual(5);   // every district had one for it
+        var now = Saved.Read(Write(Of(map))).Map;
+        static string Plots(CityMap m) => string.Join("\n", m.Settlements.SelectMany(s => s.Districts).Select(d => $"{d.Name}: {string.Join(" ", d.Buildings.Select(b => $"{b.Class} {b.At}"))}; {string.Join(" ", d.Parks.Order())}"))
+            + $"\n{string.Join(" ", m.Sights.Ranks.Select(r => r.Plot))}\n{string.Join(" ", m.Sights.Services.Select(s => $"{s.Duty} {s.Plot} {s.Front}"))}\n{string.Join(" ", m.Sights.Free.Order())}";
+        AssertThat(Plots(now)).IsEqual(Plots(map));
+        AssertThat(now.Sights.Free.Count).IsEqual(free - 5);
+        AssertThat(grown.All(b => now.Of(@"root\cimv2", b.Class) == b)).IsTrue();
+    }
+
     static List<Building> Buildings(CityMap map) => [.. map.Settlements.SelectMany(s => s.Districts).SelectMany(d => d.Buildings)];
 
     static CityMap Lay(params int[] sizes) => CityMap.Lay([.. sizes.Select((n, i) => new Town(i == 0 ? @"root" : i == 1 ? @"root\cimv2" : $@"root\ns{i}",

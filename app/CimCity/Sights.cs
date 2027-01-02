@@ -20,8 +20,8 @@ sealed class Sights
     // The road tile whose kerb the board stands on, in the middle of the district.
     public IReadOnlyDictionary<District, Cell> Boards { get; }
 
-    // On spare plots nearest the centre: all of them in the biggest place, and all but the water tower in every other city and town that has room. They take
-    // half of those plots at most, because a new class needs one too.
+    // On spare plots nearest the centre: all of them in the biggest place, and all but the water tower in every other city and town that has room. A new class
+    // needs a plot too: they take half of them at most outside the biggest place, and everywhere they leave one in each district that has two or more.
     public IReadOnlyList<Service> Services { get; }
 
     // The one that serves a place on the map, or null where the whole map has none.
@@ -64,7 +64,8 @@ sealed class Sights
         foreach (var s in map.Settlements.Where(s => s.Town.Problem == null && (s == biggest || s.Kind != Kind.Village)))
         {
             var free = s.Districts.SelectMany(d => d.Parks).Where(c => !used.Contains(c)).OrderBy(c => Far(c, (s.Centre.X, s.Centre.Y))).ThenBy(c => c).ToList();
-            foreach (var (duty, plot) in Enum.GetValues<Duty>().Where(d => d != Duty.Water || s == biggest).Zip(free.Take(s == biggest ? free.Count : (free.Count + 1) / 2)))
+            var kept = s.Districts.Where(d => d.Parks.Count > 1).Select(d => free.FindLast(d.Parks.Contains)).ToHashSet();
+            foreach (var (duty, plot) in Enum.GetValues<Duty>().Where(d => d != Duty.Water || s == biggest).Zip(free.Where(c => !kept.Contains(c)).Take(s == biggest ? free.Count : (free.Count + 1) / 2)))
             {
                 services.Add(new Service(duty, s, plot, Facing(plot)));
                 used.Add(plot);

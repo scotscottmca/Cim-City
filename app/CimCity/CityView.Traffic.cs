@@ -8,7 +8,7 @@ public partial class CityView
 {
     internal int Moves { get; private set; }   // how often what moves was drawn
     internal Node2D? Sprites { get; private set; }   // in 2D: the sprites over the picture, in the same measures as in it
-    Node2D? _dimmed;
+    Node2D? _dimmed;   // those of them that the night and the weather darken: all but the lamps
     readonly Dictionary<bool, MultiMesh> _sprites = [];   // true: for their shadows
     readonly List<Piece> _placed = [];   // where it all was the last time
     MultiMesh? _signals;
@@ -27,7 +27,7 @@ public partial class CityView
             AddChild(Sprites);
             MoveChild(Sprites, 0);   // the signs stay in front
             ClipContents = true;
-            Sprites.AddChild(_dimmed = new Node2D { Modulate = Tint });   // the vehicles get dark at night, and their lights and the lamps don't
+            Sprites.AddChild(_dimmed = new Node2D { Modulate = Tint });
             foreach (var shadow in new[] { true, false }) _dimmed.AddChild(In2D(shadow, _sprites[shadow] = Many2D(Room)));
             foreach (var many in _sprites.Values) many.VisibleInstanceCount = 0;
             // What stands over the road is over the cars too.

@@ -22,11 +22,10 @@ public partial class CityView
     internal bool Fading => _day != _dayGoal || _sky != _skyGoal;
     internal int Blows { get; private set; }   // how often the clouds or the rain have moved
     internal bool WeatherShows => _weather.Visible && _weather.Size == Size;
-    // What the 2D city is tinted with now. Whatever is drawn over the finished picture needs the same.
+    // What the 2D city is tinted with now. What moves is over the finished picture, and gets the same.
     internal Color Tint => Of(Daylight.Of(_day, _sky, AsItLooks).Tint);
 
     static Color Of(Tone t) => new(t.R, t.G, t.B);
-    Color Untinted => Tint is var t ? new Color(1 / t.R, 1 / t.G, 1 / t.B) : default;   // for the metro, which is as bright at night: the tint is over all of the city
     internal bool InSteps => _half || Still;   // nothing fades
     bool Built => _camera != null || _above;
 
@@ -80,7 +79,7 @@ public partial class CityView
     {
         if (_tint != null) _tint.Color = Tint;
         _dimmed?.Modulate = Tint;
-        _below?.Modulate = Untinted;
+        _below?.Modulate = new Color(1 / Tint.R, 1 / Tint.G, 1 / Tint.B);   // under the ground there's no night: the lines keep their colours
         Cover();
         if (_light == null) return;
         var now = Daylight.Of(Daylight.Between(_day, 1, Within), _sky * (1 - Within), AsItLooks);

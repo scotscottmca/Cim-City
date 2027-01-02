@@ -9,6 +9,7 @@ The rewrite on Godot 4 with C# (`docs/intent/INTENT.md`, `docs/intent/engine-cho
 | `CimCity.Tests/` | The tests, run by GdUnit4Net |
 | `check-app.ps1` | Checks the exported app from outside |
 | `measure.ps1` | Measures the exported app's processor time and memory against statement 51, and fails above a ceiling |
+| `check-classes.ps1` | Makes a real WMI class and deletes it while the exported app runs, and checks that the app notices. Only in CI |
 | `check-troubles.ps1` | In CI only: makes real trouble on the runner, and checks that the emergency services come for it |
 | `walk-namespaces.ps1` | Finds every namespace with PowerShell, for `check-app.ps1` to compare the app with |
 
@@ -79,7 +80,7 @@ The city is light from 07:00 to 19:00 by the device's clock, and dark the rest o
 
 The device as a whole shows over the city. It's read every 2 seconds, and not at all while the app is in the background.
 
-- **The sky is how busy the processor is:** clear under 20%, cloudy from 20%, smog from 50%, and a storm from 90% in two readings running. The clouds' shadows and the rain move, but stand still without a graphics card and where Windows is set to show no animations. Without a graphics card the sky and the water also change every 10 seconds at most, because the processor has to draw them.
+- **The sky is how busy the processor is:** clear under 20%, cloudy from 20%, smog from 50%, and a storm from 90% in two readings running. It clears up again when the load is more than 5 points under that, so it does not flicker. The clouds' shadows and the rain move, but stand still without a graphics card and where Windows is set to show no animations. Without a graphics card the sky and the water also change every 10 seconds at most, because the processor has to draw them.
 - **The water in the tower is the free memory.** The tower stands in the biggest city and runs dry as memory fills up. Point at it to see the numbers.
 - **In words:** the line at the bottom of the window, such as "Smog: CPU 82%, memory 71% used (22.7 of 32.0 GB)". When Windows can't be asked, it says so, the sky is clear and the tower shows no water.
 - **Settings** can turn the sky off. The line and the tower stay.
@@ -97,7 +98,7 @@ Once every namespace has been read, `CityMap.Lay` places all of it on a grid of 
 - **Districts:** each class goes to a district by subject, worked out from its name: hardware, networking, processes, services, security, storage, printing, software, system, events and performance. What fits none of them is in the Civic Centre, and so are subjects with fewer than four classes.
 - **Streets:** they grow out from the centre one at a time. Each leaves an existing street and runs until it meets another, turns a corner or ends. Every plot is next to a street, and roads join all the settlements.
 - **Railway:** each settlement has a station outside one of its gates, and the tracks between them are laid after the roads (see below).
-- **Room to grow:** each district has a few spare plots, which are parks. A new class takes one, and almost nothing else moves. Windows' own classes get their plots before those of other programs, so that a class that came while the app was running is usually in the same place after the next launch. It isn't when a taxi rank or one of the city's own buildings stood where it belongs, or when Windows' own class needs the plot. A district that outgrows its room is laid out again.
+- **Room to grow:** each district has at least three spare plots, which are parks: for a taxi rank, for a building of the city's own, and one for a new class. That takes one, and almost nothing else moves. Windows' own classes get their plots before those of other programs, so that a class that came while the app was running is usually in the same place after the next launch. It isn't when a taxi rank or one of the city's own buildings stood where it belongs, or when Windows' own class needs the plot. A district that outgrows its room is laid out again.
 - **The same city every time:** everything comes from the namespaces, the classes and a seed made from Windows' `MachineGuid`. The ID is hashed with a salt before it's used, and only a fingerprint of the whole plan goes in the log. Reinstalling Windows changes the ID, and cloned machines that skipped sysprep share it.
 
 ## The city

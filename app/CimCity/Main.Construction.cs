@@ -65,6 +65,7 @@ public partial class Main
         if (City!.Removed.Contains(b)) return;   // its class was deleted before it stood there
         _city.Raise(b);
         _census!.Add(_homes[b].place.Town.Path, b);
+        _log.Write($"{_homes[b].place.Town.Path}:{b.Class} has its building");   // check-classes.ps1 looks for it
     }
 
     // A class that was deleted is back, on the same plot. Its building is still there, or it's built again.

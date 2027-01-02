@@ -138,6 +138,18 @@ jobs:
           foreach ($c in 'every namespace is listed with every class, or fenced off', 'it adds no keys for controllers to the registry') { if ($c -notin $failed) { throw "'$c' didn't fail, only: $($failed -join '; ')" } }
           exit 0
 
+      # Windows Server shows no animations, and then the cars stand still: what has to stay within the limits is a city where they drive.
+      - name: Turn on this runner's animations
+        if: ${{ !cancelled() }}
+        run: |
+          Add-Type -Name User -Namespace Win -MemberDefinition @'
+          [DllImport("user32.dll", EntryPoint="SystemParametersInfoW")] public static extern bool Set(uint what, uint n, IntPtr value, uint how);
+          [DllImport("user32.dll", EntryPoint="SystemParametersInfoW")] public static extern bool Ask(uint what, uint n, out int value, uint how);
+          '@
+          [void][Win.User]::Set(0x1043, 0, [IntPtr]1, 3)
+          $on = 0; [void][Win.User]::Ask(0x1042, 0, [ref]$on, 0)
+          if (-not $on) { throw 'the animations are still off' }
+
       - name: Measure it against the limits of statement 51 (over a ceiling fails)
         if: ${{ !cancelled() }}
         run: |
@@ -151,6 +163,21 @@ jobs:
           if (-not $LASTEXITCODE) { throw 'nothing was over a thousandth of the limits' }
           $failed = (Get-Content app-results/measure-tight/measure.json | ConvertFrom-Json).results | Where-Object verdict -eq 'FAIL' | ForEach-Object what
           foreach ($w in 'the app in view', 'memory') { if ($w -notin $failed) { throw "'$w' didn't fail, only: $($failed -join '; ')" } }
+          exit 0
+
+      # After the measurements, because it changes the runner: it makes a WMI class. The script refuses to run anywhere else.
+      - name: Make a real class and delete it, and check that the app builds for it and notices (#89)
+        if: ${{ !cancelled() }}
+        run: |
+          pwsh -NoProfile -File app/check-classes.ps1 -Exe build/CimCity/CimCity.exe -Out app-results/classes
+          exit $LASTEXITCODE
+
+      - name: Counter-check, the same without a class (has to fail on all three)
+        if: ${{ !cancelled() }}
+        run: |
+          pwsh -NoProfile -File app/check-classes.ps1 -Exe build/CimCity/CimCity.exe -Out app-results/no-classes -MakeNothing -TimeoutSec 15
+          $failed = @(Get-Content app-results/no-classes/classes.json | ConvertFrom-Json | Where-Object { -not $_.ok })
+          if ($failed.Count -ne 3) { throw "without a class, only these failed: $($failed.what -join '; ')" }
           exit 0
 
       # Last, because it makes services and crashes programs on the runner.

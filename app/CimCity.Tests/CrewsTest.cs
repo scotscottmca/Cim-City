@@ -24,7 +24,7 @@ public class CrewsTest
     public void ACrewDrivesThereChangesTheBuildingAndDrivesBack()
     {
         var crews = new Crews(Map);
-        var home = Map.Settlements[0].Centre;   // this town has no room for a yard. SitesTest has one that does
+        var home = Map.Sights.Services.Single(s => s.Duty == Duty.Yard).Front;
         var b = All.MaxBy(b => Math.Abs(b.Front.X - home.X) + Math.Abs(b.Front.Y - home.Y))!;
         crews.Call(b, 0, 4);
         var way = new List<Piece>();

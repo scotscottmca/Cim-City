@@ -114,10 +114,10 @@ public partial class SceneTest
         button.ButtonPressed = true;
         await _runner.AwaitMillis(800);
         AssertThat(city.Underground && city.ShownLines.Count == metro.Lines.Count).IsTrue();
-        GD.Print(string.Join(" | ", metro.Lines.Select(l => $"{l.Provider.Name} {l.Serves.Count} {l.Point(0)} {city.On(new((float)l.Point(0).x, (float)l.Point(0).y))} of {city.Size}")), string.Join(" | ", city.StationNames.Select(n => $"{n.Text} {n.GetRect()}")));
-        AssertThat(string.Join(" ", city.StationNames.Select(n => n.Text).Order())).Contains("CIMWin32").Contains("WmiPerfInst");
+        AssertThat(string.Join(" ", city.StationNames.Select(n => n.Text).Order())).IsEqual("CIMWin32 DFSProvider MSIProv WmiPerfInst");   // two of them are beside each other
         AssertThat(city.Riding).IsBetween(1, metro.Lines.Count);
         var below = Shot(city, $"metro-{choice}");
+        ShotOfAll($"metro-names-{choice}");   // the names are over the picture of the city
         static float Bright(Image img) => Enumerable.Range(0, 400).Average(n => img.GetPixel(n * 37 % img.GetWidth(), n * 91 % img.GetHeight()).Luminance);
         AssertThat(Bright(below)).IsLess(Bright(above) * .75f);
         AssertThat(await SignAt(city, door)).StartsWith("CIMWin32\ncimwin32.dll\n").Contains("Runs now in WmiPrvSE.exe, process 4711");
@@ -140,6 +140,27 @@ public partial class SceneTest
         AssertThat(city.Underground || button.ButtonPressed).IsFalse();
         await _runner.AwaitMillis(300);
         AssertThat(Math.Abs(Bright(Shot(city, $"metro-back-{choice}")) - Bright(above))).IsLess(.15f);
+    }
+
+    // The night (#144) is over the city and not under it: the lines are told apart by their colours.
+    [TestCase("TwoD")]
+    [TestCase("ThreeD")]
+    public async Task TheMetrosLinesKeepTheirColoursAtNight(string choice)
+    {
+        var (main, city) = await OpenTransit(choice);
+        var line = main.Metro!.Lines.Single(l => l.Provider.Name == "CIMWin32");
+        var (x, y) = line.Point(0);
+        Vector2 door = new((float)x, (float)y);
+        city.Look(door, 12);
+        main.ShowMetro(line);
+        async Task<Color> Seen(string name) { await _runner!.AwaitMillis(500); return Shot(city, name).GetPixelv((Vector2I)(city.On(door) * city.Texture.GetSize() / city.Size)); }
+        var day = await Seen($"metro-day-{choice}");
+        Main.Clock = () => new DateTime(2027, 1, 1, 23, 0, 0);
+        for (var i = 0; i < 100 && (city.Day > 0 || city.Fading); i++) await _runner!.AwaitMillis(100);
+        AssertThat(city.Day).IsEqual(0f);
+        var night = await Seen($"metro-night-{choice}");
+        AssertThat(Math.Max(Math.Abs(day.R - night.R), Math.Max(Math.Abs(day.G - night.G), Math.Abs(day.B - night.B)))).IsLess(.06f);
+        AssertThat(day.Luminance).IsGreater(.2f);   // on the line, and not beside it
     }
 
     // The city is there without it, and the log says why.

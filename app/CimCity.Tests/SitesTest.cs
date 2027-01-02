@@ -191,7 +191,7 @@ public class SitesTest
             same++;
             AssertThat(next.Fingerprint()).IsEqual(map.Fingerprint());   // and so is everything else
         }
-        Console.WriteLine($"{same} of {all} in the same place");
+        Console.WriteLine($"{all} of 40 get a plot, {same} of them the same one after a relaunch");
         AssertThat(same * 10).IsGreater(all * 6);
     }
 }

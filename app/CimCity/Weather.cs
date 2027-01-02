@@ -6,6 +6,7 @@ enum Sky { Clear, Cloudy, Smog, Storm }
 sealed class Weather
 {
     public const int Dry = 90;   // in percent: from here on the water tower runs dry
+    const int Stays = 5;         // in percent: a sky clears up only when the load is this far under where it began, so it doesn't flicker
 
     public Sky Sky { get; private set; }
     public Load? Load { get; private set; }
@@ -22,8 +23,10 @@ sealed class Weather
         (Load, _problem) = (load, problem);
         var cpu = Percent(load?.Cpu ?? 0);   // as it's written, so that the words and the sky agree
         _high = cpu >= 90 ? _high + 1 : 0;
-        Sky = cpu switch { >= 90 when _high > 1 => Sky.Storm, >= 50 => Sky.Smog, >= 20 => Sky.Cloudy, _ => Sky.Clear };
+        var (now, then) = (Of(cpu, _high > 1), Of(cpu + Stays, Sky == Sky.Storm));
+        Sky = load == null ? Sky.Clear : now > Sky ? now : then < Sky ? then : Sky;
     }
+    static Sky Of(int cpu, bool storms) => cpu switch { >= 90 when storms => Sky.Storm, >= 50 => Sky.Smog, >= 20 => Sky.Cloudy, _ => Sky.Clear };
 
     // Back from the background: until the next reading the words would be old. The sky and the water stay for that moment.
     public void Wait() => (Load, _problem, _high) = (null, null, 0);
