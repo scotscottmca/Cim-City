@@ -231,9 +231,18 @@ public partial class Main : Control   // and Main.Tour.cs and Main.Light.cs
     {
         if (away == _census!.Paused) return away;
         (_census.Paused, _pulse.Paused, _city.Paused, Engine.MaxFps) = (away, away, away, away ? 4 : _pace);
-        _log.Write(away ? "paused: minimised or in the background" : "goes on");
+        _log.Write((away ? "paused: minimised or in the background" : "goes on") + $" ({Frames()})");
         return away;
     }
+    // Every frame is the whole window, which without a graphics card the processor draws (statement 51).
+    string Frames()
+    {
+        var (frames, city, at) = (Engine.GetFramesDrawn(), _city.Draws, Time.GetTicksMsec() / 1e3);
+        var said = $"{frames - _frames.all} frames drawn in {at - _frames.at:0} s, {city - _frames.city} of them for the city";
+        _frames = (frames, city, at);
+        return said;
+    }
+    (int all, int city, double at) _frames;
     readonly int _pace = Engine.MaxFps;
 
     // The sign over the city: the class whose building is under the pointer, or the namespace whose ground is closed off.
@@ -649,6 +658,7 @@ public partial class Main : Control   // and Main.Tour.cs and Main.Light.cs
 
     public override void _ExitTree()
     {
+        if (_census != null) _log.Write($"closed ({Frames()})");
         _stop.Cancel();
         Caches.Remove(OS.GetUserDataDir());
     }

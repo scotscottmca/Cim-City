@@ -15,7 +15,7 @@ public partial class CityView
     internal Color Tint => Of(Daylight.Of(_day, AsItLooks).Tint);
 
     internal bool InSteps => _half || Still;   // nothing fades
-    bool Built => _camera != null || _above != null;
+    bool Built => _camera != null || _above;
 
     static Color Of(Tone t) => new(t.R, t.G, t.B);
 

@@ -41,7 +41,7 @@ The city is light from 07:00 to 19:00 by the device's clock, and dark the rest o
 
 ## In the background
 
-While the window is minimised, or another program is in use, the city stands still: nothing is drawn, no class is counted and no crew moves. It goes on where it was when you come back. `app/measure.ps1` holds the app to the limits in statement 51 of the intent, in CI and on any PC.
+While the window is minimised, or another program is in use, the city stands still: nothing is drawn, no class is counted and no crew moves. It goes on where it was when you come back. Without a graphics card the processor draws the city, and a crew on the road would take a fifth of four cores at ten pictures a second. So the app watches its own share and draws what moves by itself less often, down to one picture every 2 seconds (`Pace.cs`). Dragging and zooming don't wait for that. `app/measure.ps1` holds the app to the limits in statement 51 of the intent, in CI and on any PC.
 
 ## The layout
 
