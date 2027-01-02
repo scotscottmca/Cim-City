@@ -208,10 +208,11 @@ public partial class SceneTest
         AssertThat(city.Moving).IsGreater(0);   // a crew is on its way, so there's something to draw
         Main.Away = _ => true;
         await _runner!.AwaitMillis(1500);       // what had begun is finished
-        var (drawn, moved, read) = (city.Draws, city.Moves, counts);
+        var (drawn, moved, read, frames) = (city.Draws, city.Moves, counts, Engine.GetFramesDrawn());
         await _runner.AwaitMillis(3000);
         AssertThat(city.Draws).IsEqual(drawn);
         AssertThat(city.Moves).IsEqual(moved);
+        AssertThat(Engine.GetFramesDrawn() - frames).IsLessEqual(1);   // the window isn't either
         AssertThat(counts).IsEqual(read);
         AssertThat(Engine.MaxFps).IsLessEqual(5);
         Main.Away = _ => false;

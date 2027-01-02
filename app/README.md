@@ -37,7 +37,7 @@ The app always starts in Godot's 3D renderer (Forward+) and looks at the graphic
 
 ## In the background
 
-While the window is minimised, or another program is in use, the city stands still: nothing is drawn, no class is counted and no crew moves. It goes on where it was when you come back. `app/measure.ps1` holds the app to the limits in statement 51 of the intent, in CI and on any PC.
+While the window is minimised, or another program is in use, the city stands still: nothing is drawn, no class is counted and no crew moves. It goes on where it was when you come back. Without a graphics card the processor draws the city, and a crew on the road would take a fifth of four cores at ten pictures a second. So the app watches its own share and draws what moves by itself less often, down to one picture every 2 seconds (`Pace.cs`). Dragging and zooming don't wait for that. `app/measure.ps1` holds the app to the limits in statement 51 of the intent, in CI and on any PC.
 
 ## The layout
 
@@ -191,7 +191,7 @@ CIM City's own processor time, connections and queries are left out. A source th
 
 **Where Windows is set to show no animations,** the cars stand still in the streets, as many as there would be, and are put there anew every 30 seconds.
 
-**In 2D** the cars, crews and taxis are drawn over the finished picture of the city, so that the city isn't drawn again when they move. Without a graphics card they move 10 times a second. In 3D the city is drawn again each time, at most 30 times a second. In 3D without a graphics card that's once every 2 seconds, except on a taxi tour.
+**In 2D** the cars, crews and taxis are drawn over the finished picture of the city, so that the city isn't drawn again when they move. In 3D the city is drawn again each time, at most 30 times a second. Without a graphics card, what moves is drawn as often as the app's limit for the processor allows (`Pace.cs`), from 10 times a second down to once every 2 seconds, and then a car jumps.
 
 ## Build and test
 

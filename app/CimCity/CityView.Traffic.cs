@@ -18,9 +18,6 @@ public partial class CityView
     bool LampsChanged() => Wide < Readable && !_shining.SequenceEqual(_put) || _put.Count > 0 && Wide >= Readable;
     const float Readable = 60;   // from higher up a lamp is less than a few pixels
 
-    // The seconds between two times that what moves is drawn. Where the processor draws the city in 3D, each time takes about as long as a third of a second.
-    double Beat => !_half ? 0 : _riding ? .04 : _threeD ? 2 : .1;
-
     void SetUpTraffic(CityMap map)
     {
         if (!_threeD)

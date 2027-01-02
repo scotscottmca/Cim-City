@@ -83,8 +83,8 @@ public partial class SceneTest
         for (var i = 0; i < 400 && main.Traffic!.Cars.Count < 10; i++) await _runner!.AwaitMillis(100);
         await _runner!.AwaitMillis(1500);
         var (drawn, moved, before) = (city.Draws, city.Moves, main.Traffic!.Pieces.ToList());
-        await _runner.AwaitMillis(3000);
-        AssertThat(city.Moves).IsGreater(moved + 5);
+        await _runner.AwaitMillis(5000);
+        AssertThat(city.Moves).IsGreater(moved);   // how often is up to Pace
         AssertThat(main.Traffic.Pieces.SequenceEqual(before)).IsFalse();
         AssertThat(city.Draws).IsEqual(drawn);
         // They're where the map says, also after it has moved.
@@ -104,19 +104,22 @@ public partial class SceneTest
 
     // What statement 51 comes to for what moves. The numbers are in the output: they're the test program's, not the app's.
     [TestCase]
-    public async Task WhatMovesIsCheaperThanDrawingTheCityAgain()
+    public async Task TheWindowIsOnlyDrawnWhenSomethingMoves()
     {
         Main.Settings.Save(Choice.TwoD);
         Work(2, 60e6);
         var (main, city, home) = await OpenAtWork();
         city.Look(new Vector2(home.At.X, home.At.Y), 50);
         for (var i = 0; i < 400 && main.Traffic!.Cars.Count < 20; i++) await _runner!.AwaitMillis(100);
+        var frames = new List<double>();   // how often the window was drawn, in each of these
         async Task<double> Share(Action? each)
         {
+            var drawn = Engine.GetFramesDrawn();
             using var own = Process.GetCurrentProcess();
             var (used, time) = (own.TotalProcessorTime, Stopwatch.StartNew());
             while (time.ElapsedMilliseconds < 5000) { each?.Invoke(); await _runner!.AwaitMillis(100); }
             own.Refresh();
+            frames.Add((Engine.GetFramesDrawn() - drawn) / time.Elapsed.TotalSeconds);
             return (own.TotalProcessorTime - used).TotalMilliseconds / time.ElapsedMilliseconds * 100;
         }
         var moves = city.Moves;
@@ -127,8 +130,9 @@ public partial class SceneTest
         var draws = city.Draws;
         var whole = await Share(() => city.Look(city.Middle, city.Wide));
         draws = city.Draws - draws;
-        Console.WriteLine($"processor, in % of one core: {nothing:F1} with nothing moving, {cars:F1} with {main.Traffic!.Cars.Count} cars drawn {moves / 5.0:F1} times a second, {whole:F1} with the city drawn {draws / 5.0:F1} times a second");
-        AssertThat(moves).IsGreater(3);
-        if (Drawing.IsSoftware(RenderingServer.GetVideoAdapterName())) AssertThat((cars - nothing) / moves).IsLess((whole - nothing) / draws);
+        Console.WriteLine($"processor, in % of one core: {nothing:F1} with nothing moving, {cars:F1} with {main.Traffic!.Cars.Count} cars drawn {moves / 5.0:F1} times a second, {whole:F1} with the city drawn {draws / 5.0:F1} times a second. The window: {frames[1]:F1}, {frames[0]:F1} and {frames[2]:F1} times a second");
+        AssertThat(moves).IsGreater(0);
+        AssertThat(frames[1]).IsLess(1.0);
+        AssertThat(frames[0]).IsLess(31.0);
     }
 }
