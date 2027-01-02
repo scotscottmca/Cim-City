@@ -237,12 +237,12 @@ public partial class Main : Control   // and Main.Tour.cs and Main.Traffic.cs
     // Every frame is the whole window, which without a graphics card the processor draws (statement 51).
     string Frames()
     {
-        var (frames, city, at) = (Engine.GetFramesDrawn(), _city.Draws, Time.GetTicksMsec() / 1e3);
-        var said = $"{frames - _frames.all} frames drawn in {at - _frames.at:0} s, {city - _frames.city} of them for the city";
-        _frames = (frames, city, at);
+        var (frames, city, moves, at) = (Engine.GetFramesDrawn(), _city.Draws, _city.Moves, Time.GetTicksMsec() / 1e3);
+        var said = $"{frames - _frames.all} frames drawn in {at - _frames.at:0} s, {city - _frames.city} of them for the city, and what moves was put {moves - _frames.moves} times";
+        _frames = (frames, city, moves, at);
         return said;
     }
-    (int all, int city, double at) _frames;
+    (int all, int city, int moves, double at) _frames;
     readonly int _pace = Engine.MaxFps;
 
     // The sign over the city: the class whose building is under the pointer, or the namespace whose ground is closed off.
