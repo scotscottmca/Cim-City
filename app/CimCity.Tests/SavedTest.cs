@@ -22,6 +22,80 @@ public class SavedTest
     static readonly Unreadable Denied = new(Mark.Fence, "Fenced off: you don't have permission", "no entry"), Failed = new(Mark.Roadworks, "Couldn't read: an error", "\"quoted\"\nand ünïcode");
     static readonly DateTimeOffset When = new(2027, 1, 2, 15, 30, 0, TimeSpan.FromHours(1));
 
+    // What the other features add to a city: lines that follow from its classes, classes that came and went, the weather and the night.
+    static List<Fact> Facts(CityMap map) => [.. map.Settlements[1].Town.Classes.Select((c, n) => new Fact(c, n > 2 && n % 3 > 0 ? "CIM_Thing" + n % 2 : null, n % 4 == 0 ? "Prov" + n % 3 : null))];
+    static Saved Full(CityMap map)
+    {
+        var (place, facts, trams, metro) = (map.Settlements[1], Facts(map), new Trams(map), new Metro(map));
+        trams.Add(place, facts);
+        metro.Add(place, facts, trams.Stops);
+        var homes = Buildings(map).Where(b => place.Districts.Any(d => d.Buildings.Contains(b))).ToDictionary(b => b.Class);
+        var s = Of(map);
+        return s with { Trams = trams.Lines, Metro = metro.Lines, Facts = facts.Where(f => homes.ContainsKey(f.Class) && (f.Parent ?? f.Provider) != null).ToDictionary(f => homes[f.Class]), Weather = new(Sky.Storm, new(95, 1000, 290)), Stood = s.Stood with { Day = false } };
+    }
+    static CityMap Linked(int classes = 90) => CityMap.Lay([new(@"root", ["A", "B"], null, null) { Providers = [new("Shared", "{1}", "shared.dll"), new("Own")] },
+        new(@"root\cimv2", [CityMap.Computer, "CIM_Thing0", "CIM_Thing1", .. Enumerable.Range(0, classes).Select(n => "Win32_Thing" + n)], null, null) { Providers = [new("Shared", "{1}", "shared.dll"), new("Prov0", "{2}", "prov0.dll", "NetworkServiceHost")] }], Device);
+
+    [TestCase]
+    public void TheLinesTheWeatherAndTheNightComeBack()
+    {
+        var was = Full(Linked());
+        AssertThat(was.Trams.Count > 1 && was.Metro.Count == 3 && was.Map.Rails.Lines.Any(l => !l.Main)).IsTrue();
+        var now = Saved.Read(Write(was));
+        AssertThat(now.Map.Fingerprint()).IsEqual(was.Map.Fingerprint());
+        static string Named(Provider p) => $"{p.Name} {p.Id} {p.File} {p.Host}";
+        static string Trains(Rails r) => string.Join("\n", r.Stations) + string.Join("\n", r.Lines.Select(l => $"{string.Join(",", l.Places)} {string.Join(",", l.Providers.Select(Named))} {string.Join("|", l.Runs.Select(w => $"{w.Home} {w.To} {string.Concat(w.Way)}"))}"));
+        AssertThat(Trains(now.Map.Rails)).IsEqual(Trains(was.Map.Rails));
+        foreach (var c in was.Map.Rails.Track.Keys) AssertThat(now.Map.Rails.LinesAt(c).Count()).IsEqual(was.Map.Rails.LinesAt(c).Count());
+        static string Lines(Saved s) => string.Join("\n", s.Trams.Select(t => $"{t.Place.Town.Path} {t.Ancestor} {string.Join(",", t.Family)} {string.Join(",", t.Served)} {string.Concat(t.Stops)} {string.Join("|", t.Legs.Select(l => string.Concat(l)))}"))
+            + string.Join("\n", s.Metro.Select(m => $"{m.Place.Town.Path} {Named(m.Provider)} {m.Street} {m.Side} {string.Join(",", m.Serves)} {string.Join(",", m.Ways)} {m.Colour}")) + string.Join("\n", s.Facts.OrderBy(f => f.Key.Class).Select(f => f.Value));
+        AssertThat(Lines(now)).IsEqual(Lines(was));
+        AssertThat(string.Join("|", now.Map.Settlements.SelectMany(s => s.Town.Providers).Select(Named))).IsEqual(string.Join("|", was.Map.Settlements.SelectMany(s => s.Town.Providers).Select(Named)));
+        // The same rails in the streets, and each building's own lines.
+        var (a, b) = (new Trams(was.Map), new Trams(now.Map));
+        a.Add(was.Map.Settlements[1], Facts(was.Map));
+        foreach (var t in now.Trams) b.Put(t);
+        AssertThat(string.Join("|", b.Track.OrderBy(t => t.Key))).IsEqual(string.Join("|", a.Track.OrderBy(t => t.Key)));
+        foreach (var h in Buildings(was.Map)) AssertThat(string.Join(",", b.LinesOf(h).Select(l => l.Ancestor))).IsEqual(string.Join(",", a.LinesOf(h).Select(l => l.Ancestor)));
+        AssertThat($"{now.Weather.Text} {now.Weather.Water} {now.Stood.Water} {now.Stood.Day}").IsEqual($"{was.Weather.Text} {was.Weather.Water} {was.Weather.Water} False");
+        // None of it is in a file from before, and then none of it is there.
+        var lines = Text(Write(was)).Split('\n');
+        var city = JsonNode.Parse(lines[1])!.AsObject();
+        foreach (var k in new[] { "stations", "rails", "night", "air" }) AssertThat(city.Remove(k)).IsTrue();
+        foreach (var k in new[] { "trams", "metro", "providers" }) AssertThat(city["places"]![1]!.AsObject().Remove(k)).IsTrue();
+        var old = Saved.Read(Pack(lines[0] + "\n" + city));
+        AssertThat(old.Trams.Count + old.Metro.Count + old.Map.Rails.Track.Count).IsEqual(0);
+        AssertThat($"{old.Weather.Sky} {old.Weather.Load} {old.Stood.Day}").IsEqual("Clear  True");
+    }
+
+    // A new class on a former park, one that has no plot, one that's boarded up, and one that the garbage truck has taken away.
+    [TestCase]
+    public void WhatCameAndWentComesBack()
+    {
+        var map = Linked();
+        var place = map.Settlements[1];
+        var (first, free) = (map.Grow(@"root\cimv2", "Win32_Newcomer")!, map.Sights.Free.Count);
+        while (place.Districts.Any(d => d.Parks.Any(map.Sights.Free.Contains)) && map.Grow(@"root\cimv2", "Win32_More" + free) != null) free++;
+        for (var n = 0; n < 200 && map.Grow(@"root\cimv2", "Contoso_More" + n) != null; n++) { }
+        var unhoused = place.Town.Classes.Except(Buildings(map).Select(b => b.Class)).Order().ToList();
+        AssertThat(unhoused.Count).IsGreater(0);
+        var (boarded, taken) = (map.Of(@"root\cimv2", "Win32_Thing5")!, map.Of(@"root\cimv2", "Win32_Thing6")!);
+        map.Removed.UnionWith([boarded, taken]);
+        var was = Full(map);
+        foreach (var b in map.Removed) { ((Dictionary<Building, Tally>)was.Tallies).Remove(b); ((Dictionary<Building, Mark>)was.Stood.Marks).Remove(b); }
+        was = was with { Stood = was.Stood with { Boarded = new HashSet<Building> { boarded } } };
+        var file = Write(was);
+        var now = Saved.Read(file);
+        AssertThat(now.Map.Fingerprint()).IsEqual(map.Fingerprint());
+        AssertThat(Buildings(now.Map).Contains(first)).IsTrue();
+        AssertThat(now.Map.Sights.Free.SetEquals(map.Sights.Free)).IsTrue();
+        AssertThat(now.Map.Removed.SetEquals([boarded, taken])).IsTrue();
+        AssertThat(now.Stood.Boarded.Single() == boarded).IsTrue();
+        // The list has what was in it.
+        AssertThat(string.Join(" ", now.Map.Settlements[1].Town.Classes.Order())).IsEqual(string.Join(" ", place.Town.Classes.Where(c => c != boarded.Class && c != taken.Class).Order()));
+        AssertThat(Saved.All(_dir).Single().Head!.Classes).IsEqual(Buildings(map).Count - 2);
+    }
+
     static List<Building> Buildings(CityMap map) => [.. map.Settlements.SelectMany(s => s.Districts).SelectMany(d => d.Buildings)];
 
     static CityMap Lay(params int[] sizes) => CityMap.Lay([.. sizes.Select((n, i) => new Town(i == 0 ? @"root" : i == 1 ? @"root\cimv2" : $@"root\ns{i}",
@@ -36,7 +110,7 @@ public class SavedTest
         var now = new District(d.Name, [.. d.Buildings.Where(b => b != gone), new Building("New_Class", at, Cell.Ways.Select(w => at + w).First(map.Roads.Contains))], [.. d.Parks.Where(p => p != at), gone.At]);
         var boards = map.Sights.Boards.ToDictionary(b => b.Key == d ? now : b.Key, b => b.Value);
         var towns = map.Settlements.Select(x => x != s ? x : s with { Districts = [.. s.Districts.Select(o => o == d ? now : o)] }).ToList();
-        return new() { Settlements = towns, Roads = map.Roads, Sights = new Sights(towns, map.Sights.Ranks, boards, map.Sights.Services) };
+        return new() { Settlements = towns, Roads = map.Roads, Sights = new Sights(towns, map.Sights.Ranks, boards, map.Sights.Services), Rails = map.Rails };
     }
 
     // Every kind of tally, mark and size.
@@ -178,7 +252,7 @@ public class SavedTest
         AssertThat(Saved.All(_dir).Single(e => e.File == file).Problem).StartsWith("A newer version");
         // What a later version adds without a new format is left out.
         var city = JsonNode.Parse(lines[1])!;
-        city["rails"] = new JsonArray(1, 2);
+        city["canals"] = new JsonArray(1, 2);
         city["places"]![0]!["districts"]![0]!["buildings"]![0]!["boarded"] = true;
         city["services"]!.AsArray().Add(new JsonObject { ["duty"] = "Library", ["place"] = 0, ["x"] = 0, ["y"] = 0, ["way"] = 0 });
         AssertThat(Why(Pack(lines[0] + "\n" + city))).IsEqual("");
@@ -188,7 +262,7 @@ public class SavedTest
     [TestCase]
     public void AHostileFileIsTurnedAway()
     {
-        var lines = Text(Write(Of(Lay(12, 60)))).Split('\n');
+        var lines = Text(Write(Full(Linked()))).Split('\n');
         void Bad(string what, Action<JsonNode> change)
         {
             var city = JsonNode.Parse(lines[1])!;
@@ -215,6 +289,22 @@ public class SavedTest
         Bad("a service of no place", c => c["services"]![0]!["place"] = 99);
         Bad("a rank on no street", c => c["ranks"] = new JsonArray(15000, 15000, 0));
         Bad("text", c => c["roads"] = "roads");
+        Bad("half a station", c => c["stations"]!.AsArray().RemoveAt(0));
+        Bad("one station too few", c => { for (var n = 0; n < 4; n++) c["stations"]!.AsArray().RemoveAt(0); });
+        Bad("a station on a road", c => c["stations"]![3] = ((int)c["stations"]![3]! + 1) % 4);
+        Bad("a line to nowhere", c => c["rails"]![0]!["places"]![0] = 2);
+        Bad("a run from nowhere", c => c["rails"]![0]!["runs"]![0]!["home"] = -1);
+        Bad("a way off the compass", c => c["rails"]![0]!["runs"]![0]!["way"]!["to"] = "0192");
+        Bad("a way off the map", c => c["rails"]![0]!["runs"]![0]!["way"]!["to"] = new string('1', 30_000));
+        Bad("a way without an end", c => c["rails"]![0]!["runs"]![0]!["way"]!["to"] = string.Concat(Enumerable.Repeat("13", 600_000)));
+        Bad("a tram on the grass", c => c["places"]![1]!["trams"]![0]!["legs"]![0]!["to"] = "0000000000000000000000000000000000000000000000");
+        Bad("a tram for nobody", c => c["places"]![1]!["trams"]![0]!["family"]![0] = 9999);
+        Bad("a tram without a way", c => c["places"]![1]!["trams"]![0]!["legs"] = new JsonArray());
+        Bad("a metro line to nobody", c => c["places"]![1]!["metro"]![0]!["ways"]![1] = 9999);
+        Bad("a metro line in a circle", c => c["places"]![1]!["metro"]![0]!["ways"] = new JsonArray(1, 2, 2, 1));
+        Bad("a metro line without a colour", c => c["places"]![1]!["metro"]![0]!["colour"] = 12);
+        Bad("more free memory than there is", c => c["air"]!["load"]!["free"] = 5000);
+        Bad("weather that there isn't", c => c["air"]!["sky"] = "frogs");
         AssertThat(Why(Pack(lines[0] + "\n" + string.Concat(Enumerable.Repeat("[", 100000))))).IsEqual("The file is damaged.");
         AssertThat(Why(Pack(new string(' ', 200 << 20)))).IsEqual("The file is damaged.");   // 200 MB in a small file
         AssertThat(Why(Pack(""))).IsEqual("The file is damaged.");

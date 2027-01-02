@@ -58,14 +58,23 @@ sealed class Trams(CityMap map)
             if (family.Count < Least || straight.Count == 0 || !homes.TryGetValue(ancestor, out var first)) continue;
             if (Lay(place, ancestor, first, family, straight) is { } line) made.Add(line);
         }
-        foreach (var l in made)
-        {
-            _lines.Add(l);
-            _stops.UnionWith(l.Stops);
-            foreach (var c in l.Legs.SelectMany(w => w).Distinct()) { if (_users.TryGetValue(c, out var all)) all.Add(l); else _users[c] = [l]; }
-            foreach (var b in l.Family.Append(homes[l.Ancestor])) { if (_of.TryGetValue(b, out var all)) all.Add(l); else _of[b] = [l]; }
-        }
+        foreach (var l in made) Note(l, homes[l.Ancestor]);
         return made;
+    }
+
+    // A line as it lay before (#91), wherever this version would lay it.
+    public void Put(TramLine line)
+    {
+        foreach (var l in line.Legs) _track.Lay(l);
+        Note(line, line.Place.Districts.SelectMany(d => d.Buildings).FirstOrDefault(b => b.Class.Equals(line.Ancestor, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    void Note(TramLine l, Building? first)
+    {
+        _lines.Add(l);
+        _stops.UnionWith(l.Stops);
+        foreach (var c in l.Legs.SelectMany(w => w).Distinct()) { if (_users.TryGetValue(c, out var all)) all.Add(l); else _users[c] = [l]; }
+        foreach (var b in first == null ? l.Family : l.Family.Append(first)) { if (_of.TryGetValue(b, out var all)) all.Add(l); else _of[b] = [l]; }
     }
 
     static int Far(Cell a, Cell b) => Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y));

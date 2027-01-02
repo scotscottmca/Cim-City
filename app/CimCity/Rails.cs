@@ -30,6 +30,16 @@ sealed class Rails
     readonly Dictionary<(Cell, int pair), int> _owners = [];   // which line laid it first
     const int Extra = -1;
 
+    // A railway that was laid before (#91), wherever this version would lay it.
+    public static Rails Of(IReadOnlyList<Station> stations, IReadOnlyList<RailLine> lines)
+    {
+        if (stations.Count == 0) return None;
+        var rails = new Rails { Stations = stations, Lines = lines };
+        foreach (var r in lines.SelectMany(l => l.Runs)) rails._track.Lay(r.Way);
+        rails.Note();
+        return rails;
+    }
+
     // The lines that use a tile, for the sign over it.
     public IEnumerable<RailLine> LinesAt(Cell c) => _users.TryGetValue(c, out var lines) ? lines : [];
     readonly Dictionary<Cell, List<RailLine>> _users = [];
@@ -191,7 +201,12 @@ sealed class Rails
             }
             lines.Add(new RailLine(places, providers, runs));
         }
-        foreach (var l in lines)
+        Note();
+    }
+
+    void Note()
+    {
+        foreach (var l in Lines)
             foreach (var c in l.Runs.SelectMany(r => r.Way).Distinct())
                 if (_users.TryGetValue(c, out var all)) all.Add(l); else _users[c] = [l];
     }

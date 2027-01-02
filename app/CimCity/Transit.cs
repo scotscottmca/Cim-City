@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
+// What comes onto the map when a place's classes are known.
+sealed record Laid(IReadOnlyList<Piece> Rails, IReadOnlyList<Piece> Standing, IReadOnlyList<MetroLine> Stations);
+
 // What stands and lies where for the railway, the trams and the metro, in 3D and 2D alike. No Godot here.
 static class Transit
 {
@@ -21,6 +24,11 @@ static class Transit
 
     // On the pavement at the north or the east side of the street, open towards it.
     public static Piece Stop(CityMap map, Cell c) => map.Runs(c) == 0 ? new(TramStop, 1, c.X + .44f, c.Y, 0, Kerb) : new(TramStop, 0, c.X, c.Y - .44f, 0, Kerb);
+
+    // All of these lines: what lies in the streets and what stands beside them.
+    public static Laid Lay(CityMap map, IReadOnlyDictionary<Cell, int> track, IReadOnlyList<TramLine> trams, IReadOnlyList<MetroLine> metro) => new(
+        [.. trams.SelectMany(t => t.Legs).SelectMany(w => w).Distinct().SelectMany(c => TramRails(c, track.GetValueOrDefault(c)))],
+        [.. trams.SelectMany(t => t.Stops).Distinct().Select(c => Stop(map, c)), .. metro.Select(Of)], metro);
 
     // Beside the kerb, along the street.
     public static Piece Of(MetroLine l) => Metro.Over(l.Street, l.Side) is var at ? new(Entrance, l.Side % 2 == 0 ? 1 : 0, (float)at.x, (float)at.y, 0, Kerb) : default;

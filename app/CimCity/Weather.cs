@@ -9,6 +9,8 @@ sealed class Weather
 
     public Sky Sky { get; private set; }
     public Load? Load { get; private set; }
+    public Weather() { }
+    public Weather(Sky sky, Load? load) => (Sky, Load) = (sky, load);   // as it was (#91)
     string? _problem;
     int _high;   // how many readings in a row were high enough for a storm
 
