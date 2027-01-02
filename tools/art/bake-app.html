@@ -21,7 +21,8 @@ function scene(o, turn) {
 }
 function shot(s, cam, w, h, over = 2) {
   renderer.setSize(w * over, h * over); renderer.render(s, cam);
-  const c = canvas(w, h), x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(renderer.domElement, 0, 0, w, h); return c;
+  const c = canvas(w, h), x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(renderer.domElement, 0, 0, w, h);
+  s.traverse(o => o.shadow?.dispose()); return c;   // each light has a shadow map of its own, and hundreds of them stop the browser
 }
 // Straight down on the ground from west to east and north to south.
 function above(west, east, north, south) {
@@ -77,6 +78,7 @@ window.BAKE = async models => {
     }
     const s = made(-Math.PI / 2 - .0001), shown = size.map(v => v * scale);
     out[m.name] = { facts, picture: shot(s, look(shown), 320, 320).toDataURL('image/webp', .92) };
+    for (const q of parts) { q.geometry.dispose(); q.material.dispose(); }
   }
   return { top: top.toDataURL('image/png'), shadows: shade.toDataURL('image/png'), models: out };
 };
