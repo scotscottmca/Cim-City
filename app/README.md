@@ -43,7 +43,7 @@ The city is light from 07:00 to 19:00 by the device's clock, and dark the rest o
 
 The device as a whole shows over the city. It's read every 2 seconds, and not at all while the app is in the background.
 
-- **The sky is how busy the processor is:** clear under 20%, cloudy from 20%, smog from 50%, and a storm from 90% in two readings running. The clouds' shadows and the rain move, but stand still without a graphics card and where Windows is set to show no animations. Without a graphics card the sky and the water also change every 10 seconds at most, because the processor has to draw them.
+- **The sky is how busy the processor is:** clear under 20%, cloudy from 20%, smog from 50%, and a storm from 90% in two readings running. It clears up again when the load is more than 5 points under that, so it does not flicker. The clouds' shadows and the rain move, but stand still without a graphics card and where Windows is set to show no animations. Without a graphics card the sky and the water also change every 10 seconds at most, because the processor has to draw them.
 - **The water in the tower is the free memory.** The tower stands in the biggest city and runs dry as memory fills up. Point at it to see the numbers.
 - **In words:** the line at the bottom of the window, such as "Smog: CPU 82%, memory 71% used (22.7 of 32.0 GB)". When Windows can't be asked, it says so, the sky is clear and the tower shows no water.
 - **Settings** can turn the sky off. The line and the tower stay.
