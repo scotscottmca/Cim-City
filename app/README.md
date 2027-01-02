@@ -36,7 +36,7 @@ Enter takes the first result the way you chose last. The first time, that's the 
 - **What's saved:** the layout itself with everything that grew, and each building's size, count and reason when it couldn't be read. It doesn't save who lives there. A later version that lays cities out in another way still shows the same one.
 - **What you see:** a frozen snapshot. A banner has its name and date for as long as it's open, and nothing is read from the device. Pointing at a building, the search and the taxi tour work as always. Every building stays shut, and its panel says what was known then.
 - **Back to the live city:** it's where you left it, nothing is read again to draw it, and counting goes on.
-- **The file:** gzip with two lines of JSON, about 120 KB for 8,500 classes. It holds the names of the classes and of the computer, and the hash of the machine ID, never the ID. A file that's damaged, or from a newer version, says so and changes nothing. `Saved.cs` says how a new feature adds to it.
+- **The file:** a checksum and gzip with two lines of JSON, about 120 KB for 8,500 classes. It holds the names of the classes and of the computer, and the hash of the machine ID, never the ID. A file that's damaged, or from a newer version, says so and changes nothing. `Saved.cs` says how a new feature adds to it.
 - **Deleting** asks first, and is for good.
 
 ## 3D or 2D

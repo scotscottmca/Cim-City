@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using GdUnit4;
@@ -130,7 +131,7 @@ public class SavedTest
 
     static string Text(string file)
     {
-        using var zip = new GZipStream(File.OpenRead(file), CompressionMode.Decompress);
+        using var zip = new GZipStream(new MemoryStream(File.ReadAllBytes(file)[32..]), CompressionMode.Decompress);
         using var all = new StreamReader(zip);
         return all.ReadToEnd();
     }
@@ -138,8 +139,9 @@ public class SavedTest
     string Pack(string text, string name = "changed.cimcity")
     {
         var file = Path.Combine(_dir, name);
-        using var zip = new GZipStream(File.Create(file), CompressionLevel.Fastest);
-        zip.Write(Encoding.UTF8.GetBytes(text));
+        using var all = new MemoryStream();
+        using (var zip = new GZipStream(all, CompressionLevel.Fastest, true)) zip.Write(Encoding.UTF8.GetBytes(text));
+        File.WriteAllBytes(file, [.. SHA256.HashData(all.ToArray()), .. all.ToArray()]);
         return file;
     }
 
@@ -154,14 +156,14 @@ public class SavedTest
     {
         var bytes = File.ReadAllBytes(Write(Of(Lay(12, 60))));
         var file = Path.Combine(_dir, "broken.cimcity");
-        for (var n = 0; n < bytes.Length; n += Math.Max(1, bytes.Length / 60))
+        for (var n = 0; n < bytes.Length; n = n < bytes.Length - 10 ? Math.Min(n + bytes.Length / 60, bytes.Length - 10) : n + 1)   // and each of the last ones
         {
             File.WriteAllBytes(file, bytes[..n]);
             AssertThat($"{n} of {bytes.Length}: {Why(file)}").IsEqual($"{n} of {bytes.Length}: The file is damaged.");
             var other = bytes.ToArray();
             other[n] ^= 0x55;
             File.WriteAllBytes(file, other);
-            if (n > 10 && n < bytes.Length - 4) AssertThat($"{n} of {bytes.Length}: {Why(file)}").IsEqual($"{n} of {bytes.Length}: The file is damaged.");   // outside that, some bytes say nothing about the city
+            AssertThat($"{n} of {bytes.Length}: {Why(file)}").IsEqual($"{n} of {bytes.Length}: The file is damaged.");
             Saved.All(_dir);
         }
         AssertThat(Why(Path.Combine(_dir, "gone.cimcity"))).StartsWith("The file can't be read: ");

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -16,7 +17,7 @@ sealed class BadCityException(string message) : Exception(message);
 // shows the same one. Device is Dice.Device's hash, never the machine ID. What's read from WMI is in it, so it's only ever written to %LOCALAPPDATA%, which
 // doesn't roam (statement 54). No Godot here.
 //
-// The file is gzip with two lines of JSON: the head, which is all that the list of cities needs, and the city. What a feature adds to the map goes in the
+// The file is the SHA-256 of the rest, because gzip doesn't notice every change, and then gzip with two lines of JSON: the head, which is all that the list of cities needs, and the city. What a feature adds to the map goes in the
 // second line as an optional property of City, Spot, Area or Home below: null when an older file doesn't have it, and ignored by an older app that doesn't
 // know it. Only a change that an older app would show wrongly needs a new Format.
 sealed record Saved(string Name, DateTimeOffset When, string App, string Device, CityMap Map, IReadOnlyDictionary<Building, Tally> Tallies, Stood Stood)
@@ -24,7 +25,7 @@ sealed record Saved(string Name, DateTimeOffset When, string App, string Device,
     public const int Format = 1, LongestName = 80;
     const string Ending = ".cimcity", Damaged = "The file is damaged.";
     // Far above any real city. 8,500 classes take under 2 MB unpacked.
-    const int Packed = 16 << 20, Unpacked = 32 << 20, HeadSize = 16 << 10, Classes = 100_000, Roads = 1_000_000, Edge = 20_000, Longest = 10_000;
+    const int Packed = 16 << 20, Unpacked = 32 << 20, HeadSize = 16 << 10, Classes = 100_000, Roads = 1_000_000, Edge = 20_000, Longest = 10_000, Sum = SHA256.HashSizeInBytes;
 
     internal sealed record Head(int Format, string App, string Name, DateTimeOffset When, string Device, int Classes);
     // Places on the map are x and y after each other, and a plot's way to its street is one of Cell.Ways.
@@ -78,12 +79,15 @@ sealed record Saved(string Name, DateTimeOffset When, string App, string Device,
         var part = file + ".new";
         try
         {
-            using (var zip = new GZipStream(File.Create(part), CompressionLevel.Optimal))
+            using var all = new MemoryStream();
+            using (var zip = new GZipStream(all, CompressionLevel.Optimal, true))
             {
                 JsonSerializer.Serialize(zip, copy.head, Json);
                 zip.WriteByte((byte)'\n');
                 JsonSerializer.Serialize(zip, copy.city, Json);
             }
+            var packed = all.ToArray();
+            File.WriteAllBytes(part, [.. SHA256.HashData(packed), .. packed]);
             File.Move(part, file);
         }
         catch { try { File.Delete(part); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } throw; }
@@ -118,14 +122,17 @@ sealed record Saved(string Name, DateTimeOffset When, string App, string Device,
 
     public static void Delete(string file) => File.Delete(file);
 
-    // At most this much of it.
+    // At most this much of it, once the whole file is as it was written.
     static byte[] Unpack(string file, int most)
     {
         try
         {
             using var from = File.OpenRead(file);
             if (from.Length > Packed) throw new BadCityException(Damaged);
-            using var zip = new GZipStream(from, CompressionMode.Decompress);
+            var bytes = new byte[from.Length];
+            from.ReadExactly(bytes);
+            if (bytes.Length <= Sum || !SHA256.HashData(bytes.AsSpan(Sum)).AsSpan().SequenceEqual(bytes.AsSpan(0, Sum))) throw new BadCityException(Damaged);
+            using var zip = new GZipStream(new MemoryStream(bytes, Sum, bytes.Length - Sum), CompressionMode.Decompress);
             using var all = new MemoryStream();
             var part = new byte[Math.Min(most, 64 << 10)];
             while (all.Length < most && zip.Read(part, 0, (int)Math.Min(part.Length, most - all.Length)) is var n and > 0) all.Write(part, 0, n);
