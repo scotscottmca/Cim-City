@@ -73,6 +73,7 @@ public partial class Main : Control   // and the Main.*.cs files
 
     public override async void _Ready()
     {
+        Cleanup.Start(GetTree());
         Caches.Remove(OS.GetUserDataDir());   // a run that crashed left them
         GetWindow().ContentScaleFactor = DisplayServer.ScreenGetDpi() / 96f;
         var version = typeof(Main).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
