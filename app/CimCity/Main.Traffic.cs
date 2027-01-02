@@ -37,5 +37,5 @@ public partial class Main
     }
 
     // A line for the sign of a building with much traffic.
-    string Busy(Building b) => _activity?.Why(b) is { } why ? $"\n{why}" : "";
+    string Busy(Building b) => _saved == null && _activity?.Why(b) is { } why ? $"\n{why}" : "";
 }

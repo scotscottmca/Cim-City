@@ -48,10 +48,16 @@ sealed class Metro(CityMap map)
             var line = new MetroLine(place, g.provider, street, map.Runs(street) == 0 ? 3 : 0, g.serves, [], made.Count % Colours.Length);
             line = line with { Ways = Joined([.. Enumerable.Range(0, g.serves.Count + 1).Select(line.Point)]) };
             made.Add(line);
-            foreach (var b in g.serves) _of[b] = line;
+            Put(line);
         }
-        _lines.AddRange(made);
         return made;
+    }
+
+    // Also for a line as it was before (#91).
+    public void Put(MetroLine line)
+    {
+        _lines.Add(line);
+        foreach (var b in line.Serves) _of[b] = line;
     }
 
     // The shortest line that reaches every point, from the first one outwards.

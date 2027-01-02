@@ -2072,7 +2072,7 @@ public partial class SceneTest
         Main.Reader = Fake;
         await Open(10);
         var how = _runner!.Scene().GetNode<Label>("%Drawing").Text;
-        AssertThat(how.StartsWith(Method == "gl_compatibility" ? "2D (automatic)" : "3D (chosen in Settings)")).IsTrue();
+        AssertThat(how).StartsWith(Method != "gl_compatibility" ? "3D (chosen in Settings)" : Drawing.IsSoftware(RenderingServer.GetVideoAdapterName()) ? "2D (automatic)" : "3D (automatic)");
         AssertThat(how.Contains(RenderingServer.GetVideoAdapterName())).IsTrue();
         AssertThat(_restarts.Count).IsEqual(0);
     }

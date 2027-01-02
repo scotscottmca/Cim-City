@@ -14,7 +14,7 @@ public partial class Main
     Garbage _garbage = null!;
     Patrol? _patrol;
     Alarms? _alarms;
-    Button _summary = null!;
+    Button? _summary;
     readonly Looks _looks = Looks;
     readonly Troubles _troubles = new();
     readonly System.Collections.Concurrent.ConcurrentQueue<Action<Troubles>> _reports = [];
@@ -42,7 +42,7 @@ public partial class Main
         _alarms = new Alarms { Name = "Alarms" };
         GetNode("%Under").GetParent().AddChild(_alarms);
         _summary.Pressed += () => { if (_alarms.Visible) _alarms.Close(); else { _finder.Close(); _alarms.Open(); } };
-        _alarms.Closed += () => _summary.GrabFocus();
+        _alarms.Closed += () => _summary!.GrabFocus();
         _alarms.Chosen += t =>
         {
             if (_emergency.BuildingOf(t) is not { } b) return;
@@ -82,7 +82,7 @@ public partial class Main
         (_listed, _state) = (now, state);
         _emergency.Attend(now);
         int Of(Duty duty) => now.Count(t => t.Duty == duty);
-        _summary.Text = now.Count > 0 ? string.Join(" · ", Alarms.Services.Select(s => $"{s.Value.name} {Of(s.Key):N0}")) : _troubles.Looked ? "No emergencies" : "Looking for emergencies...";
+        _summary!.Text = now.Count > 0 ? string.Join(" · ", Alarms.Services.Select(s => $"{s.Value.name} {Of(s.Key):N0}")) : _troubles.Looked ? "No emergencies" : "Looking for emergencies...";
         foreach (var t in now)
             if (_logged.Add((t.Kind, t.Who, t.Service, t.Since))) _log.Write($"emergency: {Alarms.Services[t.Duty].name}: {t.Kind}: {t.Who}: {t.Says}");
         _alarms!.List(now, _troubles.Unseen, t => _emergency.BuildingOf(t) is not { } b ? ("This city has no building for it.", false)
@@ -90,7 +90,7 @@ public partial class Main
     }
 
     // What a sign says about a building where something is wrong.
-    string Wrong(Building b) => _emergency == null ? "" : Wrong(_emergency.At(b));
+    string Wrong(Building b) => _emergency == null || _saved != null ? "" : Wrong(_emergency.At(b));
     static string Wrong(IReadOnlyList<Trouble> all)
     {
         const int most = 3;
@@ -101,10 +101,10 @@ public partial class Main
     // A vehicle, a building that's boarded up, or one of the services' own. False when the pointer is on none of those.
     bool PutUpOwnSign(Building? b)
     {
-        if (_emergency == null || _city.Pointer is not { } on) return false;
+        if (_emergency == null && _saved == null || _city.Pointer is not { } on) return false;
         string? text = null;
-        if (b != null && City!.Removed.Contains(b)) text = $"{Named(b.Class)}\nThis class was deleted. A garbage truck takes its building away.";
-        else if (_city.VehicleAt(on) is var n and >= 0 && n < _emergency.Out.Count)
+        if (b != null && City!.Removed.Contains(b)) text = $"{Named(b.Class)}\nThis class was deleted. {(_saved == null ? "A garbage truck takes its building away." : $"Its building was still there {Then}")}";
+        else if (_saved == null && _city.VehicleAt(on) is var n and >= 0 && n < _emergency!.Out.Count)
         {
             var call = _emergency.Out[n];
             var there = _emergency.At(call.Building, call.Duty);
@@ -117,7 +117,7 @@ public partial class Main
                 Duty.Police => "Police station\nFor what's stuck: programs that don't respond, and services that stay in starting or stopping",
                 Duty.Fire => "Fire station\nFor trouble with hardware: devices, disks, heat and batteries",
                 Duty.Garbage => "Garbage depot\nFor the buildings of classes that were deleted",
-                Duty.Hospital => $"Hospital\nFor services and programs that failed\n{Count(_emergency.Patients.Count, "patient", "patients")}{Wrong(_emergency.Patients)}",
+                Duty.Hospital => $"Hospital\nFor services and programs that failed{(_saved != null ? "" : $"\n{Count(_emergency!.Patients.Count, "patient", "patients")}{Wrong(_emergency.Patients)}")}",
                 _ => null
             };
         if (text == null) return false;
@@ -147,6 +147,7 @@ public partial class Main
             row.Free();
             if (town.GetText(1).StartsWith(before, StringComparison.Ordinal)) town.SetText(1, Count(town.GetChildCount(), "class", "classes") + town.GetText(1)[before.Length..]);
         }
+        CountAgain();
         _city.Board(b);
         _garbage.Call(b);
         _emergency.Attend(_listed);

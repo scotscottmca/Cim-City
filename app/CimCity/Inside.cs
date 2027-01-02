@@ -174,7 +174,7 @@ public partial class Inside : PanelContainer
     // An ordinary button, with an edge so that it can be told from the panel.
     internal static Button Edged(Button b)
     {
-        foreach (var (state, c) in new[] { ("normal", "#232527"), ("hover", "#333a42"), ("pressed", "#1b64be") })
+        foreach (var (state, c) in new[] { ("normal", "#232527"), ("hover", "#333a42"), ("pressed", "#1b64be"), ("disabled", "#232527") })   // one that's off keeps its size
         {
             var box = Box(c, 6);
             box.SetBorderWidthAll(1);

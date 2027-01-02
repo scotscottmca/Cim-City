@@ -77,14 +77,15 @@ public partial class CityView : TextureRect   // and the CityView.*.cs files
         return sign;
     }
 
-    // half draws a quarter of the pixels, for when the processor has to draw.
-    internal void Build(CityMap map, bool threeD, bool half)
+    // half draws a quarter of the pixels, for when the processor has to draw. was is how the city stood before, if it did. To build another one, Clear comes first.
+    internal void Build(CityMap map, bool threeD, bool half, Stood? was = null)
     {
         (_half, _threeD) = (half, threeD);
         Still = DisplayServer.AccessibilityShouldReduceAnimation() == 1;
         Flies = threeD && !half && !Still;
         _sharp = GetWindow().ContentScaleFactor / (half ? 2 : 1);
-        if (threeD) SetUp3D(); else SetUp2D();
+        if (!threeD && !_above) SetUp2D(); else if (threeD && _camera == null) SetUp3D();
+        _computer = was?.Computer ?? System.Environment.MachineName;
         SetUpTraffic(map);
 
         Block Of(float x, float y) { var at = BlockAt(x, y); if (!_blocks.TryGetValue(at, out var b)) _blocks[at] = b = new(); return b; }
@@ -113,26 +114,34 @@ public partial class CityView : TextureRect   // and the CityView.*.cs files
             foreach (var c in d.Parks) if (map.Sights.Free.Contains(c)) foreach (var p in Scenery.Park(c)) Put(p);
             foreach (var b in d.Buildings)
             {
-                Of(b.At.X, b.At.Y).Buildings.Add(b);
+                if (map.Removed.Contains(b))
+                {
+                    if (was?.Boarded.Contains(b) != true) { foreach (var p in Scenery.Park(b.At)) Put(p); continue; }   // the garbage truck has been
+                    _boarded.Add(b);
+                }
+                if (was?.Bare.Contains(b) != true) Of(b.At.X, b.At.Y).Buildings.Add(b);
                 _plots[b.At] = b;
-                _sizes[b] = 0;
-                if (b.Tower && Art.Computer != null) (Landmark, Label.Text) = (b, $"The computer\n{System.Environment.MachineName}");
+                _sizes[b] = was?.Sizes.GetValueOrDefault(b) ?? 0;
+                if (was != null && was.Marks.TryGetValue(b, out var mark)) _marks[b] = mark;
+                if (b.Tower && Art.Computer != null) (Landmark, Label.Text) = (b, $"The computer\n{_computer}");
             }
         }
         PutDownRails(map);
+        foreach (var l in was?.Laid ?? []) this.Put(l);
         var ways = map.Roads.Concat(map.Rails.Track.Keys).ToList();
         Vector2 low = new(ways.Min(c => c.X), ways.Min(c => c.Y)), high = new(ways.Max(c => c.X), ways.Max(c => c.Y));
         _all = new Rect2(low, high - low);
         _widest = Math.Max(Math.Max(_all.Size.X, _all.Size.Y) * 1.3f, 40);
 
         FindTower(map);
+        Fill(was?.Water);
 
         // One tile of grass, stretched under everything that can come into view.
         _grass = new Piece(Art.Of("grass"), 0, _all.GetCenter().X, _all.GetCenter().Y);
-        Stand([_grass], 0, Math.Max(_all.Size.X, _all.Size.Y) + _widest * 4);
+        _ground.AddRange(Stand([_grass], 0, Math.Max(_all.Size.X, _all.Size.Y) + _widest * 4));
         foreach (var block in _blocks.Values)
         {
-            Stand(block.Roads, 0);
+            _ground.AddRange(Stand(block.Roads, 0));
             DrawBlock(block);
         }
         Texture = _port.GetTexture();   // not before: until something is drawn, it's black

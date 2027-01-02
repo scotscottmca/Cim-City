@@ -11,6 +11,7 @@ description: "Where CimCity stands as of January 2, 2027: what's shipped, what's
 ## Shipped
 
 January 2:
+- **Save and load a city in the rewrite** (#91, closed): **Saved cities** saves the city as it is now, with everything that grew or went while the app was open, and opens it again as a frozen snapshot. A banner shows its name and date, nothing is read from the device meanwhile, and the live city is where it was afterwards. The layout itself is in the file, so a later version shows the same city. The railway, the trams, the metro, the weather and the night are in it too. Who lives in the buildings isn't, so they stay shut and say what was known. The files stay on the device, in `%LOCALAPPDATA%\CimCity\cities`, about 150 KB for 8,500 classes.
 - **Construction for everything new in the rewrite** (#89, closed): a process that starts, instances that are added and a class that's new each get a building site with a crew, and a new class gets its building too. Every district keeps a plot for one. In CI a real class is made and deleted while the app runs: noticed in 0.5 s, its building up after 4.6 s, and its deletion noticed in 6.1 s. The layout of the city has changed once for this.
 - **The railway, the trams and the metro in the rewrite** (#87, closed): the main line follows the namespaces, and extra lines join those that have a provider in common. Tram lines run from a `CIM_*` class to the classes that inherit from it. Each provider has a metro station, and **Metro** (Ctrl+M) shows its line under the city. Cars don't wait at level crossings yet.
 - **Emergency services and garbage in the rewrite** (#90, closed): police come for what's stuck, ambulances for services and programs that failed, and fire crews for hardware. A button counts them, and its list says what's wrong, since when, and what you could do. They only show it: nothing changes the device. A deleted class's building is boarded up, and a garbage truck takes it away. In CI, six real troubles made on the runner were all noticed. Hardware trouble is only tested with made-up readings.
@@ -123,7 +124,7 @@ The machine this is developed on is a ConfigMgr site server with the client inst
 
 The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`, statement 42). Today's app gets fixes only. New features go into the rewrite, using the drift report as its checklist.
 
-1. **Finish phase 2's features:** save and load (#91) is built and lands next.
+1. **The rest of version 1:** every feature of the living city is there now. What's left can start, side by side: the sample city (#145), which can use the saved cities' file, relaunch as admin (#93), what's carried over from today's app (#95), the Services desk (#142), an open building that follows its class (#141) and the usage ping (#94).
 2. **Polish the city's new look (#96):** the smallest size, which most classes have, has only two houses, so streets repeat. From far away the crossings look busy, and trees, fences and roadworks are hard to see.
 3. **On today's app:** decide on the browser opening after a script navigation (#111). Fixes only.
 4. **Before version 1 ships:** check 3D or 2D in a session that gets no graphics card on a server that has one (#140). The steps are in `docs/intent/smoke-rounds.md`.
@@ -137,7 +138,6 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 | # | Priority | Milestone | Issue | Left |
 |---|---|---|---|---|
 | #6 | P3 | v1 | Desktop: packaging and signing for Windows 11 | The signing choice and its secrets. No installer. |
-| #91 | P3 | v1 | Rewrite: save and load a city | Being built. |
 | #93 | P3 | v1 | Rewrite: relaunch as admin | Can start. |
 | #94 | P3 | v1 | Rewrite: usage ping | The Worker, the ping and the privacy page. |
 | #95 | P3 | v1 | Rewrite: carry over what's kept | Can start. |
@@ -145,7 +145,7 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 | #104 | P3 | v1 | Rewrite: Blender models for what ANIMPIC's packs lack | People. |
 | #141 | P3 | v1 | Rewrite: an open building follows its class in real time | Can start. |
 | #142 | P3 | v1 | Rewrite: the Services desk | Can start. |
-| #145 | P3 | v1 | Rewrite: the sample city | After save and load (#91). |
+| #145 | P3 | v1 | Rewrite: the sample city | Can start. |
 | #140 | P4 | v1 | Rewrite: check 3D or 2D in a Session Host session before version 1 ships | Round 2 in `docs/intent/smoke-rounds.md`, with the build that's going to ship. |
 | #97 | P4 | v1 | Retire the browser viewer, export script and site | Blocked until the rewrite catches up. |
 | #105 | P3 | v1.5 | Rewrite: ConfigMgr city | After version 1. |
@@ -158,4 +158,4 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 | #101 | P4 |  | Device testing: run rounds unattended when device testing starts again | Parked until device testing starts again. |
 | #102 | P4 |  | Usage ping: consider a hosted analytics service | An idea for later. |
 
-21 open. Closed since the move: #89 (construction for everything new), #87 (transit), #90 (emergency services and garbage), #88 (real traffic), #143 (the weather), #144 (day and night), #92 (the resource budget and the pause in the background), #81 (3D or 2D from the graphics adapter), #110 (the registry keys for controllers), #85 (the interiors), #84 (buildings, size and names), #86 (search, go direct and the taxi tour), #103 (the record of Kenney models), #83 (the city layout), #106 (going public), #79 (engine smoke test), #82 (every namespace), #80 (the app skeleton), #100 (the real app tested in CI), #109 (renderer caches) and #113 (the flaky check and the site deploy), #98 and #99 (the desktop app tested in CI, with real input), #5, #13, #14, #16, #19, #24, #50, #51 and #53 (built, or carried into the rewrite by #92, #95, #101 and #105), #78 (relabel as 0.9.0), #55, #61, #10, #7, #74, #75, #58, #62, #64 and #8 (replaced by rewrite issues #86, #88, #90, #92 and #96), #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).
+20 open. Closed since the move: #91 (save and load), #89 (construction for everything new), #87 (transit), #90 (emergency services and garbage), #88 (real traffic), #143 (the weather), #144 (day and night), #92 (the resource budget and the pause in the background), #81 (3D or 2D from the graphics adapter), #110 (the registry keys for controllers), #85 (the interiors), #84 (buildings, size and names), #86 (search, go direct and the taxi tour), #103 (the record of Kenney models), #83 (the city layout), #106 (going public), #79 (engine smoke test), #82 (every namespace), #80 (the app skeleton), #100 (the real app tested in CI), #109 (renderer caches) and #113 (the flaky check and the site deploy), #98 and #99 (the desktop app tested in CI, with real input), #5, #13, #14, #16, #19, #24, #50, #51 and #53 (built, or carried into the rewrite by #92, #95, #101 and #105), #78 (relabel as 0.9.0), #55, #61, #10, #7, #74, #75, #58, #62, #64 and #8 (replaced by rewrite issues #86, #88, #90, #92 and #96), #70 (rail), #71 (port), #59 (tree sprites), #60 (ground props), #4 (remote machines), #15 (ConfigMgr client side), #17 (win-arm64 zip), #48 (town layout), #49 (client notification control), #18 (OpenStreetMap investigation, not planned).

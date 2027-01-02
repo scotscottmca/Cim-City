@@ -10,6 +10,7 @@ public partial class CityView
     const float Deep = .3f;   // the underground is drawn this much nearer to the camera and as much smaller: it looks the same, and nothing of the city is in front of it
 
     readonly List<MetroLine> _stations = [];
+    readonly List<Laid> _laid = [];
     IReadOnlyList<MetroLine> _shownLines = [];
     float _thick;                      // how wide the lines are now, in tiles
     Node3D? _under;
@@ -44,16 +45,19 @@ public partial class CityView
     static void Rooted(List<Node> nodes) { foreach (var n in nodes.OfType<GeometryInstance3D>()) n.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off; }
 
     // What's known once the classes of a place have been read: rails in its streets, and what stands beside them.
-    internal void Add(IEnumerable<Piece> rails, IEnumerable<Piece> standing, IEnumerable<MetroLine> stations)
+    internal void Add(Laid lines)
     {
-        foreach (var block in rails.GroupBy(p => BlockAt(p.X, p.Y))) Rooted(Stand(block, 1));
-        foreach (var p in standing)
-        {
-            BlockOf(p.X, p.Y).Others.Add(p);
-            _changed.Add(BlockAt(p.X, p.Y));
-        }
-        _stations.AddRange(stations);
+        Put(lines);
+        foreach (var p in lines.Standing) _changed.Add(BlockAt(p.X, p.Y));
         if (Underground) Dig(Chosen); else Redraw();
+    }
+
+    void Put(Laid lines)
+    {
+        foreach (var block in lines.Rails.GroupBy(p => BlockAt(p.X, p.Y))) Rooted(Stand(block, 1));
+        foreach (var p in lines.Standing) BlockOf(p.X, p.Y).Others.Add(p);
+        _stations.AddRange(lines.Stations);
+        _laid.Add(lines);
     }
 
     // ---------- the underground view ----------

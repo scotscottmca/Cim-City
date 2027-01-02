@@ -57,11 +57,11 @@ sealed class CityMap
     }
 
     // The taxi ranks and the districts' boards.
-    public Sights Sights => _sights ??= new Sights(this);
+    public Sights Sights { get => _sights ??= new Sights(this); init => _sights = value; }   // a saved city brings its own
     Sights? _sights;
 
     // The railway between the settlements (#87).
-    public Rails Rails { get; private init; } = Rails.None;
+    public Rails Rails { get; init; } = Rails.None;
 
     // The way a straight piece of road runs, north to south (0) or west to east (1), or null for a bend, a crossing or an end.
     public int? Runs(Cell c) => Runs(Roads, c);
