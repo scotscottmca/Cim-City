@@ -12,7 +12,7 @@ using static GdUnit4.Assertions;
 
 [TestSuite]
 [RequireGodotRuntime]
-public class SceneTest
+public partial class SceneTest
 {
     ISceneRunner? _runner;
 
@@ -37,6 +37,8 @@ public class SceneTest
         Main.Often = TimeSpan.FromSeconds(10);
         Census.Limit = TimeSpan.FromSeconds(5);
         Main.Hurry = 1;
+        Main.Processes = () => [];
+        Main.Away = _ => false;   // a runner's test window may never have the focus
         Main.Restart = (_, args) => { _restarts.Add(string.Join(" ", args)); return true; };
     }
 
@@ -45,6 +47,9 @@ public class SceneTest
     {
         Main.Reader = Wmi.Reader;
         Main.MachineId = Main.ReadMachineId;
+        Main.Away = Main.InBackground;
+        Main.Processes = Pulse.Windows;
+        Engine.MaxFps = 30;
         Directory.Delete(_dir, true);
     }
 
@@ -181,6 +186,35 @@ public class SceneTest
         AssertThat(city.Moving).IsEqual(0);
         AssertThat(city.SizeOf(fine)).IsEqual(Art.Size(3000));
         Shot(city, $"after-crew-{choice}");
+    }
+
+    // Statement 52: minimised or in the background, nothing is drawn, nothing is read and nothing moves. Back again, it all goes on.
+    [TestCase("TwoD")]
+    [TestCase("ThreeD")]
+    public async Task InTheBackgroundNothingIsDrawnOrRead(string choice)
+    {
+        Main.Settings.Save(Enum.Parse<Choice>(choice));
+        (Main.Fresh, Census.Limit) = (TimeSpan.FromMilliseconds(200), TimeSpan.FromSeconds(5));
+        var counts = 0;
+        var (main, city) = await OpenCityOf(Fake with { Count = (ns, name, most, stop) => { Interlocked.Increment(ref counts); return Fake.Count(ns, name, most, stop); } });
+        var fine = Homes(main).First(b => b.Class == "Fine");
+        city.Look(new Vector2(fine.At.X, fine.At.Y), 10);
+        _fine = 3000;
+        for (var i = 0; i < 400 && city.Moving == 0; i++) await _runner!.AwaitMillis(100);
+        AssertThat(city.Moving).IsGreater(0);   // a crew is on its way, so there's something to draw
+        Main.Away = _ => true;
+        await _runner!.AwaitMillis(1500);       // what had begun is finished
+        var (drawn, read, frames) = (city.Draws, counts, Engine.GetFramesDrawn());
+        await _runner.AwaitMillis(3000);
+        AssertThat(city.Draws).IsEqual(drawn);
+        AssertThat(Engine.GetFramesDrawn() - frames).IsLessEqual(1);   // the window isn't either
+        AssertThat(counts).IsEqual(read);
+        AssertThat(Engine.MaxFps).IsLessEqual(5);
+        Main.Away = _ => false;
+        await _runner.AwaitMillis(2000);
+        AssertThat(city.Draws).IsGreater(drawn);
+        AssertThat(counts).IsGreater(read);
+        AssertThat(Engine.MaxFps).IsEqual(30);
     }
 
     // Statement 17: a fence or roadworks on the map, and the reason under the pointer.

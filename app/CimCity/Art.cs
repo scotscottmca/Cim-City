@@ -42,6 +42,7 @@ static class Art
     }
 
     public static int Of(string name) => Index[name];
+    public static int? Find(string name) => Index.TryGetValue(name, out var n) ? n : null;
     static readonly Dictionary<string, int> Index = Models.Select((m, n) => (m.Name, n)).ToDictionary(m => m.Name, m => m.n);
 
     // Only the licensed models have rooms: a build without them shows a class's residents in the panel alone.

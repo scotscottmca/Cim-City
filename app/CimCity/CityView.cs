@@ -25,13 +25,14 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
     readonly Dictionary<int, MultiMesh> _movers = [];
     readonly Dictionary<bool, MultiMesh> _sprites = [];
     bool _shown, _half, _threeD;
-    double _beat;
+    double _beat, _told;
+    readonly Pace _pace = new();
     // 3D
     Camera3D? _camera;
     DirectionalLight3D? _light;
     readonly Dictionary<int, Mesh> _meshes = [];
     // 2D: what lies lower is drawn first
-    Camera2D? _above;
+    bool _above;   // no Camera2D: it sets its place again in every frame, and then the whole window is drawn again
     Node2D[] _layers = [];
     ArrayMesh? _quad;
     ShaderMaterial? _top, _shadows;
@@ -48,6 +49,8 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
     public float Wide { get; private set; } = 60;
     internal int Pieces { get; private set; }
     internal int Moving { get; private set; }
+    internal int Draws { get; private set; }   // how often the city has been drawn
+    internal bool Paused;                      // the app is in the background
     internal int Drawn => _movers.Values.Sum(m => m.VisibleInstanceCount);   // of those, in 3D
     internal Building? Landmark { get; private set; }   // the computer's tower, with its label. Null where there's none
     internal readonly Label Label = BlueSign(), Sight = BlueSign();   // the second is for where the taxi tour is
@@ -94,16 +97,18 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
             foreach (var p in Scenery.Around(ground, problem.Mark)) Put(p);
         }
         foreach (var c in map.Settlements.SelectMany(s => s.Gates)) Put(Scenery.Gate(map, c));
-        var ranks = map.Sights.Ranks.Select(r => r.Plot).ToHashSet();
+        foreach (var s in map.Sights.Services)
+            if (Scenery.Of(s) is { } service) { Of(s.Plot.X, s.Plot.Y).Paving.Add(Scenery.Paved(s.Plot)); Put(service); }
+            else foreach (var p in Scenery.Park(s.Plot)) Put(p);
         foreach (var r in map.Sights.Ranks)
         {
-            Of(r.Plot.X, r.Plot.Y).Paving.Add(Scenery.Under(r));
+            Of(r.Plot.X, r.Plot.Y).Paving.Add(Scenery.Paved(r.Plot));
             foreach (var p in Scenery.Rank(r)) Of(r.Plot.X, r.Plot.Y).Others.Add(p);
         }
         foreach (var d in map.Settlements.SelectMany(s => s.Districts))
         {
             if (map.Sights.Boards.TryGetValue(d, out var board)) Put(Scenery.Board(map, board));
-            foreach (var c in d.Parks) if (!ranks.Contains(c)) foreach (var p in Scenery.Park(c)) Put(p);
+            foreach (var c in d.Parks) if (map.Sights.Free.Contains(c)) foreach (var p in Scenery.Park(c)) Put(p);
             foreach (var b in d.Buildings)
             {
                 Of(b.At.X, b.At.Y).Buildings.Add(b);
@@ -161,38 +166,48 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
         _changed.Add(BlockAt(b.At.X, b.At.Y));
     }
 
-    // Where the crews are now. It's drawn only when there's one in view, and less often when the processor has to draw.
+    // Where everything that moves is now. It's drawn only when there's one in view, and less often when the processor has to draw.
     internal void Move(IReadOnlyList<Piece> pieces, double delta)
     {
         Moving = pieces.Count;
         if (Indoors) return;
         var seen = Wide < 150 && pieces.Any(p => Math.Abs(p.X - Middle.X) < Wide && Math.Abs(p.Y - Middle.Y) < Wide * 1.5f);
-        if (!seen && !_shown || (_beat += delta) < (_half ? _riding ? .04 : .1 : 0)) return;
+        if (!seen && !_shown || (_beat += delta) < (_half ? _pace.Gap(_riding ? .04 : .1) : 0)) return;
         (_beat, _shown) = (0, seen);
         if (_threeD)
         {
             foreach (var many in _movers.Values) many.VisibleInstanceCount = 0;
             foreach (var g in pieces.GroupBy(p => p.Model))
             {
-                if (!_movers.TryGetValue(g.Key, out var many)) _port.AddChild(In3D(g.Key, _movers[g.Key] = many = Many3D(g.Key, Most)));
-                if (many.VisibleInstanceCount < 0) many.VisibleInstanceCount = 0;   // a new one starts at -1, for all of them
-                foreach (var p in g.Take(Most)) Put3D(many, many.VisibleInstanceCount++, p, 1);
+                if (!_movers.TryGetValue(g.Key, out var many)) _port.AddChild(In3D(g.Key, _movers[g.Key] = many = Many3D(g.Key, Room)));
+                var n = g.Count();
+                if (many.InstanceCount < n) many.InstanceCount = n * 2;
+                many.VisibleInstanceCount = n;
+                n = 0;
+                foreach (var p in g) Put3D(many, n++, p, 1);
             }
         }
         else
             foreach (var shadow in new[] { false, true })
             {
-                if (!_sprites.TryGetValue(shadow, out var many)) _layers[shadow ? 2 : 4].AddChild(In2D(shadow, _sprites[shadow] = many = Many2D(Most * 5)));
-                many.VisibleInstanceCount = Math.Min(pieces.Count, Most * 5);
+                if (!_sprites.TryGetValue(shadow, out var many)) _layers[shadow ? 2 : 4].AddChild(In2D(shadow, _sprites[shadow] = many = Many2D(Room)));
+                if (many.InstanceCount < pieces.Count) many.InstanceCount = pieces.Count * 2;
+                many.VisibleInstanceCount = pieces.Count;
                 for (var n = 0; n < many.VisibleInstanceCount; n++) Put2D(many, n, pieces[n], shadow, 1);
             }
         Redraw();
     }
-    const int Most = Crews.AtOnce * 3;   // of one model: a crew puts out three cones
+    const int Room = 32;   // at first, in the MultiMesh for what moves
 
     // Not for every building that changes: counting goes on for minutes.
     public override void _Process(double delta)
     {
+        if (Paused) { _pace.Forget(); return; }
+        if (_half && (_told += delta) >= 1)
+        {
+            _told = 0;
+            _pace.Told(Time.GetTicksMsec() / 1e3, System.Environment.CpuUsage.TotalTime.TotalSeconds / System.Environment.ProcessorCount);
+        }
         if (Indoors) Walk((float)delta);
         if ((_since += delta) < 1 || _changed.Count == 0 || Indoors || !IsVisibleInTree()) return;
         _since = 0;
@@ -303,8 +318,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
         parts[(int)Mesh.ArrayType.Index] = new[] { 0, 1, 2, 0, 2, 3 };
         _quad = new ArrayMesh();
         _quad.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, parts);
-        _above = new Camera2D();
-        _port.AddChild(_above);
+        _above = true;
         _layers = Enumerable.Range(0, 5).Select(_ => new Node2D()).ToArray();
         foreach (var l in _layers) _port.AddChild(l);
     }
@@ -400,7 +414,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
 
     void Fit()
     {
-        if (_camera == null && _above == null) return;
+        if (_camera == null && !_above) return;
         if (Indoors) FitHouse();
         _port.Size = new Vector2I(Math.Max(2, (int)(Size.X * _sharp)), Math.Max(2, (int)(Size.Y * _sharp)));
         Redraw();
@@ -426,14 +440,16 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
             _camera.LookAtFromPosition(v.Middle + v.Back * v.Far, v.Middle);
             _light!.DirectionalShadowMaxDistance = v.Far * 1.6f;
         }
-        else if (_above != null)
+        else if (_above)
         {
-            (_above.Position, _above.Zoom) = (Middle * Tile, Vector2.One * _port.Size.X / (Wide * Tile));
+            var zoom = _port.Size.X / (Wide * Tile);
+            _port.CanvasTransform = new Transform2D(0, Vector2.One * zoom, 0, (Vector2)_port.Size / 2 - Middle * Tile * zoom);
             _layers[2].Visible = Wide < 200;   // from further away a shadow is less than a pixel, and still takes time to draw
         }
         PutUpLabel();
         PutUpSight();
         _port.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+        Draws++;
         QueueRedraw();
     }
 
@@ -484,7 +500,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
 
     public override void _GuiInput(InputEvent e)
     {
-        if (_camera == null && _above == null) return;
+        if (_camera == null && !_above) return;
         if (Indoors)   // only the rooms can be clicked
         {
             if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } c && RoomAt(c.Position) is { } room) RoomClicked?.Invoke(room);
