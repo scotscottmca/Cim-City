@@ -98,8 +98,11 @@ public partial class Main
         c.SetMetadata(0, name);
         string was = Count(row.GetChildCount() - 1, "class", "classes"), says = row.GetText(1);   // of those in the list: a class that was deleted isn't in it
         if (says.StartsWith(was)) row.SetText(1, Count(row.GetChildCount(), "class", "classes") + says[was.Length..]);
-        _heading.Text = Summary([.. City!.Settlements.Select(s => s.Town)]);
+        CountAgain();
     }
+
+    // A town's list keeps the classes that were deleted.
+    void CountAgain() => _heading.Text = Summary([.. City!.Settlements.Select(s => s.Town)], City.Removed.Count);
 
     // What's being built there, for the sign under the pointer.
     string Work(Building b) => _saved == null && Sites?.On(b) is { } site ? $"\nUnder construction. {Lines(site.Says)}" : "";

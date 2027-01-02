@@ -207,9 +207,10 @@ public partial class SceneTest
         await Weather(city, 30, 40, Sky.Cloudy);
         CityView.Hold = 3;
         await _runner!.AwaitMillis(500);
-        var drawn = city.Draws;
+        int Drawn() => city.Draws - (city.Sprites == null ? city.Moves : 0);   // in 3D what moves draws the city too
+        var drawn = Drawn();
         for (var i = 0; i < 20; i++) { (_cpu, _used) = (i % 2 == 0 ? 60 : 30, 30 + i * 2); await _runner.AwaitMillis(250); }
-        AssertThat(city.Draws - drawn).IsBetween(1, 3);
+        AssertThat(Drawn() - drawn).IsBetween(1, 3);
     }
 
     [TestCase]

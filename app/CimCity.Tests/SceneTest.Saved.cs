@@ -259,6 +259,10 @@ public partial class SceneTest
         AssertThat(city.Underground && city.ShownLines.Count == metro.Lines.Count && !ReferenceEquals(main.Metro, metro)).IsTrue();
         AssertThat(await SignAt(city, door)).Contains(@"classes in root\cimv2").NotContains("Runs now");
         ShotOfAll($"saved-metro-{choice}");
+        // The night is over the streets and not over the lines.
+        var (below, red) = (city.Texture.GetImage(), new Color(Metro.Colours[metro.Lines[0].Colour]));
+        AssertThat(Enumerable.Range(0, below.GetWidth() * below.GetHeight()).Select(n => below.GetPixel(n % below.GetWidth(), n / below.GetWidth()))
+            .Min(p => Math.Abs(p.R - red.R) + Math.Abs(p.G - red.G) + Math.Abs(p.B - red.B))).IsLess(.3f);
         AssertThat(hosts).IsEqual(0);
 
         Push(main.GetNode("%GoLive"));
@@ -289,8 +293,11 @@ public partial class SceneTest
         await Wait(() => main.City!.Added.Count == 1, 20);
         var (live, came, went) = (main.City!, main.City!.Added.Single().Building, main.City.Removed.Single());
         AssertThat(main.Sites!.On(came) is { Bare: true }).IsTrue();
+        var heading = main.GetNode<Label>("%Heading");
+        AssertThat(heading.Text).IsEqual("152 classes in 2 namespaces");   // one more and one less
         await SaveAs("In between");
         await OpenSaved();
+        AssertThat(heading.Text).IsEqual("152 classes in 2 namespaces");
         AssertThat(ReferenceEquals(main.City, live)).IsFalse();
         AssertThat(Homes(main).Contains(came) && main.City!.Removed.Single() == went).IsTrue();
         city.Look(Tile(went.At), 9);

@@ -694,11 +694,11 @@ public partial class Main : Control   // and the Main.*.cs files: one for each t
 
     static string Count(int n, string one, string many) => $"{n:N0} {(n == 1 ? one : many)}";
 
-    static string Summary(IReadOnlyList<Town> towns)
+    static string Summary(IReadOnlyList<Town> towns, int gone = 0)
     {
         int Marked(Mark m) => towns.Count(t => t.Problem?.Mark == m);
         var marked = string.Join(", ", new[] { (n: Marked(Mark.Fence), t: "fenced off"), (n: Marked(Mark.Roadworks), t: "under roadworks") }.Where(x => x.n > 0).Select(x => $"{x.n:N0} {x.t}"));
-        return $"{Count(towns.Sum(t => t.Classes.Count), "class", "classes")} in {Count(towns.Count, "namespace", "namespaces")}{(marked == "" ? "" : $". {marked}.")}";
+        return $"{Count(towns.Sum(t => t.Classes.Count) - gone, "class", "classes")} in {Count(towns.Count, "namespace", "namespaces")}{(marked == "" ? "" : $". {marked}.")}";
     }
 
     public override void _ExitTree()

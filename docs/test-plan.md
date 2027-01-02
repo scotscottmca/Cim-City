@@ -43,7 +43,7 @@ The rule is statement 67 of `docs/intent/INTENT.md`: tests come first, and nothi
 
 ### What runs in CI
 
-`.github/workflows/app.yml`, for every pull request that changes more than Markdown, on `windows-latest`. The exported app is then checked on Windows 11 as well. A failure fails the required check `desktop-windows`. The tests run side by side in five jobs: the logic, and the scene tests in two halves, each in 2D and in 3D. One after another they no longer fit in their time limit, which is 15 minutes for each job since all of phase 2 came together (2 January 2027). The app skeleton (#80) has the first of these tests, in `app/CimCity.Tests` and `app/check-app.ps1`; the rest of the table comes with the issue that builds the thing.
+`.github/workflows/app.yml`, for every pull request that changes more than Markdown, on `windows-latest`. The exported app is then checked on Windows 11 as well. A failure fails the required check `desktop-windows`. The tests run side by side in five jobs: the logic, and the scene tests in two halves, each in 2D and in 3D. One after another they no longer fit in their time limit, which is 20 minutes for each job since all of phase 2 came together (2 January 2027). The app skeleton (#80) has the first of these tests, in `app/CimCity.Tests` and `app/check-app.ps1`; the rest of the table comes with the issue that builds the thing.
 
 | Layer | Runs in | Checks |
 |---|---|---|

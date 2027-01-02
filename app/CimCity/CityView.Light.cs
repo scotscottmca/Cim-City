@@ -26,6 +26,7 @@ public partial class CityView
     internal Color Tint => Of(Daylight.Of(_day, _sky, AsItLooks).Tint);
 
     static Color Of(Tone t) => new(t.R, t.G, t.B);
+    Color Untinted => Tint is var t ? new Color(1 / t.R, 1 / t.G, 1 / t.B) : default;   // for the metro, which is as bright at night: the tint is over all of the city
     internal bool InSteps => _half || Still;   // nothing fades
     bool Built => _camera != null || _above;
 
@@ -79,6 +80,7 @@ public partial class CityView
     {
         if (_tint != null) _tint.Color = Tint;
         _dimmed?.Modulate = Tint;
+        _below?.Modulate = Untinted;
         Cover();
         if (_light == null) return;
         var now = Daylight.Of(Daylight.Between(_day, 1, Within), _sky * (1 - Within), AsItLooks);

@@ -147,6 +147,7 @@ public partial class Main
             row.Free();
             if (town.GetText(1).StartsWith(before, StringComparison.Ordinal)) town.SetText(1, Count(town.GetChildCount(), "class", "classes") + town.GetText(1)[before.Length..]);
         }
+        CountAgain();
         _city.Board(b);
         _garbage.Call(b);
         _emergency.Attend(_listed);

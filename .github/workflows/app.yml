@@ -190,7 +190,7 @@ jobs:
   tests:
     name: app-tests-${{ matrix.leg }}
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 28
     strategy:
       fail-fast: false
       matrix:

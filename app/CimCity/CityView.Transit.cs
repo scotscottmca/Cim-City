@@ -86,7 +86,7 @@ public partial class CityView
     {
         if (!_threeD)
         {
-            _below = new Node2D { Visible = false, ZIndex = 2 };   // over all of the city, the water too
+            _below = new Node2D { Visible = false, ZIndex = 2, Modulate = Untinted };   // over all of the city, the water too
             _port.AddChild(_below);
             _below.Draw += DrawLines;
             return;
