@@ -209,7 +209,8 @@ public partial class SceneTest
         await Until(() => city.Level == .6f);
         var (rails, line, live, metro) = (main.City!.Rails, main.Trams!.Lines[0], main.City, main.Metro!);
         var station = rails.Stations[1];
-        var on = main.Trams.Track.Keys.First(c => main.Trams.LinesAt(c).Count == 1 && !metro.Lines.Any(l => l.Street == c));
+        var plots = main.City.Settlements.SelectMany(s => s.Districts).SelectMany(d => d.Buildings).Select(b => b.At).ToHashSet();
+        var on = main.Trams.Track.Keys.First(c => main.Trams.LinesAt(c).Count == 1 && !metro.Lines.Any(l => l.Street == c) && !Enumerable.Range(1, 3).Any(n => plots.Contains(new Cell(c.X, c.Y + n))));   // in 3D a tall building would be in front of it
         var b = line.Family.First(b => metro.Of(b) != null);
         var (x, y) = metro.Lines[0].Point(0);
         Vector2 door = new((float)x, (float)y), tower = city.Tower!.Value;
