@@ -33,7 +33,7 @@ public partial class CityView
         PutUpSites();
     }
 
-    // Over the buildings. From higher up they'd only be in the way, and so they'd be during a tour.
+    // Over the buildings and their cranes. From higher up they'd only be in the way, and so they'd be during a tour.
     void PutUpSites()
     {
         var near = Indoors || _riding || Wide > 40 || _sites.Count == 0 ? [] : _sites.Where(s => new Rect2(Vector2.Zero, Size).HasPoint(Over(s.building)))
@@ -60,5 +60,5 @@ public partial class CityView
         }
     }
 
-    Vector2 Over(Building b) => _threeD ? On(new(b.At.X, b.At.Y), System.Math.Max(Art.Models[Scenery.House(b, _sizes[b]).Model].Height, .6f)) : On(new Vector2(b.At.X, b.At.Y - .5f));
+    Vector2 Over(Building b) => _threeD ? On(new(b.At.X, b.At.Y), System.Math.Max(Art.Models[Scenery.House(b, _sizes[b]).Model].Height, Art.Models[Art.Of("crane")].Height)) : On(new Vector2(b.At.X, b.At.Y - .55f));
 }

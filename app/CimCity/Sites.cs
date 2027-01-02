@@ -31,7 +31,7 @@ sealed class Site(Building building, bool bare)
     string? _says;
     string Say()
     {
-        const int Most = 4;
+        const int Most = 3;
         var what = string.Join(", ", _names.Take(Most).Select(x => (x.name.Length > 24 ? x.name[..23] + "…" : x.name) + (x.n > 1 ? $" ({x.n:N0})" : "")));
         var news = _count == 0 ? "" : _names.Count == 0 ? $"{_count:N0} new {(_count == 1 ? "instance" : "instances")}"
             : $"{_count:N0} new: {what}{(_names.Count > Most ? $" and {_names.Count - Most:N0} more" : "")}";
