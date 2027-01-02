@@ -47,7 +47,7 @@ public partial class CityView
         }
         if (_above)
         {
-            if (_wide == null) _layers[4].AddChild(_wide = (MultiMeshInstance2D)In2D(false, Many2D(1)));
+            if (_wide == null) { _layers[^1].AddChild(_wide = In2D(false, Many2D(1))); _wide.ZIndex = 1; }   // over the tower, also when its block is drawn again
             _wide.Visible = u > 0;
             Put2D(_wide.Multimesh, 0, at with { Model = model }, false, u);
         }

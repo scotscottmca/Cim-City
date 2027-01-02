@@ -138,6 +138,18 @@ jobs:
           foreach ($c in 'every namespace is listed with every class, or fenced off', 'it adds no keys for controllers to the registry') { if ($c -notin $failed) { throw "'$c' didn't fail, only: $($failed -join '; ')" } }
           exit 0
 
+      # Windows Server shows no animations, and then the cars stand still: what has to stay within the limits is a city where they drive.
+      - name: Turn on this runner's animations
+        if: ${{ !cancelled() }}
+        run: |
+          Add-Type -Name User -Namespace Win -MemberDefinition @'
+          [DllImport("user32.dll", EntryPoint="SystemParametersInfoW")] public static extern bool Set(uint what, uint n, IntPtr value, uint how);
+          [DllImport("user32.dll", EntryPoint="SystemParametersInfoW")] public static extern bool Ask(uint what, uint n, out int value, uint how);
+          '@
+          [void][Win.User]::Set(0x1043, 0, [IntPtr]1, 3)
+          $on = 0; [void][Win.User]::Ask(0x1042, 0, [ref]$on, 0)
+          if (-not $on) { throw 'the animations are still off' }
+
       - name: Measure it against the limits of statement 51 (over a ceiling fails)
         if: ${{ !cancelled() }}
         run: |
@@ -178,8 +190,8 @@ jobs:
             app/CimCity.Tests/**/*.trx
             app/CimCity.Tests/out/*
 
-  # The tests run side by side, because one after another they take longer than the time limit in their .runsettings files. The scene tests are in two
-  # halves, by the first letter of their names, so a new one is always in one of them.
+  # The tests run side by side, because one after another they take longer than the time limit in their .runsettings files. The scene tests are in three
+  # parts, by how their names begin, so a new one is always in one of them.
   tests:
     name: app-tests-${{ matrix.leg }}
     runs-on: windows-latest
@@ -190,9 +202,11 @@ jobs:
         include:
           - { leg: logic, settings: tests, filter: 'FullyQualifiedName!~SceneTest' }
           - { leg: 2d-a, settings: tests, filter: 'FullyQualifiedName~SceneTest.A' }
-          - { leg: 2d-rest, settings: tests, filter: 'FullyQualifiedName~SceneTest&FullyQualifiedName!~SceneTest.A' }
+          - { leg: 2d-the, settings: tests, filter: 'FullyQualifiedName~SceneTest.The' }
+          - { leg: 2d-rest, settings: tests, filter: 'FullyQualifiedName~SceneTest&FullyQualifiedName!~SceneTest.A&FullyQualifiedName!~SceneTest.The' }
           - { leg: 3d-a, settings: tests-3d, filter: 'FullyQualifiedName~SceneTest.A' }
-          - { leg: 3d-rest, settings: tests-3d, filter: 'FullyQualifiedName~SceneTest&FullyQualifiedName!~SceneTest.A' }
+          - { leg: 3d-the, settings: tests-3d, filter: 'FullyQualifiedName~SceneTest.The' }
+          - { leg: 3d-rest, settings: tests-3d, filter: 'FullyQualifiedName~SceneTest&FullyQualifiedName!~SceneTest.A&FullyQualifiedName!~SceneTest.The' }
     env:
       GODOT: '4.8-stable'
       LICENSED: ${{ secrets.ART_KEY != '' }}

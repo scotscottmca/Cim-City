@@ -22,7 +22,7 @@ public partial class CityView
     internal bool Fading => _day != _dayGoal || _sky != _skyGoal;
     internal int Blows { get; private set; }   // how often the clouds or the rain have moved
     internal bool WeatherShows => _weather.Visible && _weather.Size == Size;
-    // What the 2D city is tinted with now. Whatever is drawn over the finished picture needs the same.
+    // What the 2D city is tinted with now. What moves is over the finished picture, and gets the same.
     internal Color Tint => Of(Daylight.Of(_day, _sky, AsItLooks).Tint);
 
     static Color Of(Tone t) => new(t.R, t.G, t.B);
@@ -78,6 +78,7 @@ public partial class CityView
     void Shine()
     {
         if (_tint != null) _tint.Color = Tint;
+        _dimmed?.Modulate = Tint;
         Cover();
         if (_light == null) return;
         var now = Daylight.Of(Daylight.Between(_day, 1, Within), _sky * (1 - Within), AsItLooks);
