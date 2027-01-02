@@ -111,6 +111,7 @@ public partial class CityView
     {
         var (x, y) = (_home!.At.X, _home.At.Y);
         foreach (var at in new[] { -4, 4 }.SelectMany(i => new[] { -4, 4 }.Select(j => BlockAt(x + i, y + j))).Distinct()) if (_blocks.TryGetValue(at, out var block)) DrawBlock(block);
+        Pour();
     }
 
     // Who lives there is known: the windows light up, and once the camera has arrived, the building opens.
