@@ -12,8 +12,8 @@ Don't edit this page: `tools/art/bake-app.mjs` writes it from `app/CimCity/art/m
 
 - **Scale:** one unit is one tile of the map, which is a road tile or one building's plot. "As drawn" is the size after the app has scaled the model evenly to its width on the plot.
 - **Origin:** on the ground, in the middle of the plot. Up is Y, and south on the map is Z.
-- **Front:** buildings face north (-Z) in the file. The app turns them to face their street.
-- **Parts:** each is one still mesh, with no moving parts, no animation and no bones, so a whole district of one model can be drawn at once.
+- **Front:** a class's building faces north (-Z) in the file, and everything else that has a front, such as a vehicle, a station or the hospital, faces south (Z). The app turns them to face their street.
+- **Parts:** each is one still mesh, some of them put together from several of a kit's files, with no moving parts, no animation and no bones, so a whole district of one model can be drawn at once.
 - **Size bands:** a class's number of instances chooses the band, and its name chooses between the two models. Each band is taller and wider than the one before.
 - **2D:** the same models drawn from straight above, so the roof has to say what the building is.
 - **Colours:** the share of the model's surface. City kit models take them from one texture for the whole kit, and Nature Kit models from their materials.
@@ -669,4 +669,582 @@ All of them are CC0, by Kenney (kenney.nl), from Kenney Game Assets All-in-1 3.9
 | Triangles | 154 |
 | Materials | colormap, texture `roads.png` |
 | Colours in the file | `#949BB9` 52%, `#47B07E` 28%, `#666B80` 10%, `#BDC6EE` 4%, `#A7AFD2` 3%, `#8086A0` 2% |
+| Moving parts | None |
+
+## car-a
+
+![car-a](kenney-models/car-a.webp)
+
+| | |
+|---|---|
+| Kit and file | Car Kit 3.1, `sedan.glb` |
+| Used for | Traffic |
+| Look | An orange-red saloon with pale windows and dark sills. |
+| Fit | Keeps to its own half of a road tile. It faces south (Z) in the file. |
+| Size in the file (X, Y, Z) | 1.5 × 1.3 × 2.55 |
+| As drawn (X, Y, Z) | 0.16 × 0.14 × 0.27 tiles, scaled by 0.11 |
+| Triangles | 2,032 |
+| Materials | colormap, texture `car.png` |
+| Colours in the file | `#43434B` 33%, `#6B6D82` 31%, `#E76047` 25%, `#DDDDE9` 4%, `#848AA6` 2%, `#F0F8FF` 2%, `#9DA4C4` 1%, `#B0B8DC` 1% |
+| Moving parts | None as drawn. In Kenney's file the wheels are separate from the body, and here they are joined to it. |
+
+## car-b
+
+![car-b](kenney-models/car-b.webp)
+
+| | |
+|---|---|
+| Kit and file | Car Kit 3.1, `hatchback-sports.glb` |
+| Used for | Traffic |
+| Look | A low green hatchback with pale windows. |
+| Fit | Keeps to its own half of a road tile. It faces south (Z) in the file. |
+| Size in the file (X, Y, Z) | 1.3 × 1.1 × 2.85 |
+| As drawn (X, Y, Z) | 0.12 × 0.1 × 0.27 tiles, scaled by 0.09 |
+| Triangles | 2,088 |
+| Materials | colormap, texture `car.png` |
+| Colours in the file | `#43434B` 31%, `#43AD7C` 29%, `#6D6E83` 28%, `#848AA6` 5%, `#E3E3ED` 3%, `#238C6D` 2%, `#9DA4C4` 1% |
+| Moving parts | None as drawn. In Kenney's file the wheels are separate from the body, and here they are joined to it. |
+
+## car-c
+
+![car-c](kenney-models/car-c.webp)
+
+| | |
+|---|---|
+| Kit and file | Car Kit 3.1, `suv.glb` |
+| Used for | Traffic |
+| Look | A green and grey off-road car with a spare wheel at the back. |
+| Fit | Keeps to its own half of a road tile. It faces south (Z) in the file. |
+| Size in the file (X, Y, Z) | 1.5 × 1.3 × 2.7 |
+| As drawn (X, Y, Z) | 0.15 × 0.13 × 0.27 tiles, scaled by 0.1 |
+| Triangles | 2,474 |
+| Materials | colormap, texture `car.png` |
+| Colours in the file | `#3A3A40` 34%, `#6B6C81` 33%, `#40AA7B` 14%, `#82879D` 10%, `#DEDEEA` 5%, `#C6C6DB` 1%, `#F0F9FF` 1%, `#9DA4C4` 1% |
+| Moving parts | None as drawn. In Kenney's file the wheels are separate from the body, and here they are joined to it. |
+
+## car-d
+
+![car-d](kenney-models/car-d.webp)
+
+| | |
+|---|---|
+| Kit and file | Car Kit 3.1, `van.glb` |
+| Used for | Traffic |
+| Look | A blue people carrier with a dark roof. |
+| Fit | Keeps to its own half of a road tile. It faces south (Z) in the file. |
+| Size in the file (X, Y, Z) | 1.5 × 1.35 × 2.75 |
+| As drawn (X, Y, Z) | 0.15 × 0.14 × 0.28 tiles, scaled by 0.1 |
+| Triangles | 2,082 |
+| Materials | colormap, texture `car.png` |
+| Colours in the file | `#617ECF` 31%, `#43434B` 30%, `#6A6B80` 29%, `#DDDDEA` 4%, `#848AA6` 2%, `#F0F9FF` 2%, `#9DA4C4` 1% |
+| Moving parts | None as drawn. In Kenney's file the wheels are separate from the body, and here they are joined to it. |
+
+## car-e
+
+![car-e](kenney-models/car-e.webp)
+
+| | |
+|---|---|
+| Kit and file | Car Kit 3.1, `truck.glb` |
+| Used for | Traffic |
+| Look | A green pickup with an open bed. |
+| Fit | Keeps to its own half of a road tile. It faces south (Z) in the file. |
+| Size in the file (X, Y, Z) | 1.5 × 1.3 × 2.95 |
+| As drawn (X, Y, Z) | 0.15 × 0.13 × 0.29 tiles, scaled by 0.1 |
+| Triangles | 2,082 |
+| Materials | colormap, texture `car.png` |
+| Colours in the file | `#6D6E83` 38%, `#3A3A40` 29%, `#3DA679` 20%, `#DDDDE9` 4%, `#5AC487` 3%, `#82879D` 2%, `#ECF7FF` 2%, `#9DA4C4` 1% |
+| Moving parts | None as drawn. In Kenney's file the wheels are separate from the body, and here they are joined to it. |
+
+## car-f
+
+![car-f](kenney-models/car-f.webp)
+
+| | |
+|---|---|
+| Kit and file | Car Kit 3.1, `sedan-sports.glb` |
+| Used for | Traffic |
+| Look | A low orange saloon with a spoiler. |
+| Fit | Keeps to its own half of a road tile. It faces south (Z) in the file. |
+| Size in the file (X, Y, Z) | 1.3 × 1.1 × 2.55 |
+| As drawn (X, Y, Z) | 0.14 × 0.12 × 0.27 tiles, scaled by 0.11 |
+| Triangles | 2,088 |
+| Materials | colormap, texture `car.png` |
+| Colours in the file | `#43434B` 32%, `#6D6E83` 27%, `#EB6346` 24%, `#E3E3ED` 12%, `#848AA6` 3%, `#9DA4C4` 1% |
+| Moving parts | None as drawn. In Kenney's file the wheels are separate from the body, and here they are joined to it. |
+
+## bus
+
+![bus](kenney-models/bus.webp)
+
+| | |
+|---|---|
+| Kit and file | Car Kit 3.1, `delivery.glb` |
+| Used for | A bus. None of the kits has one, so a van stands in for it |
+| Look | A tall green delivery van with a white cab. |
+| Fit | Keeps to its own half of a road tile. It faces south (Z) in the file. |
+| Size in the file (X, Y, Z) | 1.5 × 1.65 × 3.25 |
+| As drawn (X, Y, Z) | 0.17 × 0.18 × 0.36 tiles, scaled by 0.11 |
+| Triangles | 2,476 |
+| Materials | colormap, texture `car.png` |
+| Colours in the file | `#65657A` 34%, `#3C3C42` 17%, `#49B27F` 17%, `#7E849F` 13%, `#DCDCE9` 8%, `#2B9471` 8%, `#F8F8FB` 2% |
+| Moving parts | None as drawn. In Kenney's file the wheels are separate from the body, and here they are joined to it. |
+
+## police
+
+![police](kenney-models/police.webp)
+
+| | |
+|---|---|
+| Kit and file | Car Kit 3.1, `police.glb` |
+| Used for | A police car |
+| Look | A white and dark grey saloon with a blue and red light bar. |
+| Fit | Keeps to its own half of a road tile. It faces south (Z) in the file. |
+| Size in the file (X, Y, Z) | 1.5 × 1.3 × 3.1 |
+| As drawn (X, Y, Z) | 0.14 × 0.12 × 0.29 tiles, scaled by 0.09 |
+| Triangles | 2,304 |
+| Materials | colormap, texture `car.png` |
+| Colours in the file | `#65657A` 37%, `#44444E` 23%, `#CBCBDE` 21%, `#787B90` 9%, `#EAEAF2` 8%, `#ED573F` 1% |
+| Moving parts | None as drawn. In Kenney's file the wheels are separate from the body, and here they are joined to it. |
+
+## ambulance
+
+![ambulance](kenney-models/ambulance.webp)
+
+| | |
+|---|---|
+| Kit and file | Car Kit 3.1, `ambulance.glb` |
+| Used for | An ambulance |
+| Look | A white van with red stripes and blue lights. |
+| Fit | Keeps to its own half of a road tile. It faces south (Z) in the file. |
+| Size in the file (X, Y, Z) | 1.5 × 1.8 × 3.25 |
+| As drawn (X, Y, Z) | 0.15 × 0.18 × 0.33 tiles, scaled by 0.1 |
+| Triangles | 2,804 |
+| Materials | colormap, texture `car.png` |
+| Colours in the file | `#67687D` 37%, `#D9D9E7` 18%, `#3A3A3F` 15%, `#F2F2F7` 12%, `#EE6445` 9%, `#7C8096` 7%, `#4863C9` 1% |
+| Moving parts | None as drawn. In Kenney's file the wheels are separate from the body, and here they are joined to it. |
+
+## fire-engine
+
+![fire-engine](kenney-models/fire-engine.webp)
+
+| | |
+|---|---|
+| Kit and file | Car Kit 3.1, `firetruck.glb` |
+| Used for | A fire engine |
+| Look | A red fire engine with a grey ladder rack and blue lights. |
+| Fit | Keeps to its own half of a road tile. It faces south (Z) in the file. |
+| Size in the file (X, Y, Z) | 1.5 × 1.7 × 3.4 |
+| As drawn (X, Y, Z) | 0.18 × 0.2 × 0.4 tiles, scaled by 0.12 |
+| Triangles | 2,767 |
+| Materials | colormap, texture `car.png` |
+| Colours in the file | `#696A7F` 41%, `#E86147` 31%, `#3A3A3F` 17%, `#81859B` 7%, `#DADAE8` 2%, `#F3F3F7` 1%, `#4863C9` 1%, `#638DD7` 1% |
+| Moving parts | None as drawn. In Kenney's file the wheels are separate from the body, and here they are joined to it. |
+
+## garbage
+
+![garbage](kenney-models/garbage.webp)
+
+| | |
+|---|---|
+| Kit and file | Car Kit 3.1, `garbage-truck.glb` |
+| Used for | A garbage truck |
+| Look | A green truck with an open hopper at the back. |
+| Fit | Keeps to its own half of a road tile. It faces south (Z) in the file. |
+| Size in the file (X, Y, Z) | 1.6 × 1.6 × 3.45 |
+| As drawn (X, Y, Z) | 0.19 × 0.19 × 0.4 tiles, scaled by 0.12 |
+| Triangles | 3,124 |
+| Materials | colormap, texture `car.png` |
+| Colours in the file | `#6E7085` 43%, `#3FA97B` 26%, `#3C3C42` 20%, `#D9D9E7` 4%, `#81869C` 2%, `#5AC487` 2%, `#F3F3F7` 2%, `#B2BADF` 1% |
+| Moving parts | None as drawn. In Kenney's file the wheels are separate from the body, and here they are joined to it. |
+
+## tram
+
+![tram](kenney-models/tram.webp)
+
+| | |
+|---|---|
+| Kit and file | Train Kit 1.1, `train-tram-modern.glb` |
+| Used for | A tram |
+| Look | A grey and blue tram with a pantograph. |
+| Fit | Keeps to the track in its own half of the road, .17 from the middle. It faces south (Z) in the file. |
+| Size in the file (X, Y, Z) | 1.13 × 2.3 × 2.69 |
+| As drawn (X, Y, Z) | 0.18 × 0.38 × 0.44 tiles, scaled by 0.16 |
+| Triangles | 1,498 |
+| Materials | colormap, texture `train.png` |
+| Colours in the file | `#747A91` 30%, `#B6BFE5` 19%, `#8C91AE` 17%, `#5B65C4` 15%, `#38383D` 8%, `#5E647C` 7%, `#8EB4E8` 2%, `#DBDBE7` 2% |
+| Moving parts | None |
+
+## train-engine
+
+![train-engine](kenney-models/train-engine.webp)
+
+| | |
+|---|---|
+| Kit and file | Train Kit 1.1, `train-electric-city-a.glb` |
+| Used for | The front of a train |
+| Look | A white and dark red electric train with a sloping nose and a pantograph. |
+| Fit | Runs in the middle of a railway tile. It faces south (Z) in the file. |
+| Size in the file (X, Y, Z) | 1.1 × 1.68 × 2.4 |
+| As drawn (X, Y, Z) | 0.21 × 0.32 × 0.46 tiles, scaled by 0.19 |
+| Triangles | 1,130 |
+| Materials | colormap, texture `train.png` |
+| Colours in the file | `#7C8199` 23%, `#9498B5` 18%, `#38383D` 15%, `#61677F` 11%, `#A6ADD0` 10%, `#F3F3F7` 9%, `#DB4F55` 7%, `#BDC5ED` 3% |
+| Moving parts | None |
+
+## train-coach
+
+![train-coach](kenney-models/train-coach.webp)
+
+| | |
+|---|---|
+| Kit and file | Train Kit 1.1, `train-electric-city-b.glb` |
+| Used for | A coach of a train, behind the front |
+| Look | The same train without a nose. |
+| Fit | Runs in the middle of a railway tile, behind the front. |
+| Size in the file (X, Y, Z) | 1.3 × 2.22 × 2.7 |
+| As drawn (X, Y, Z) | 0.21 × 0.36 × 0.44 tiles, scaled by 0.16 |
+| Triangles | 1,500 |
+| Materials | colormap, texture `train.png` |
+| Colours in the file | `#A6ADD0` 32%, `#7C8199` 20%, `#EDEDF3` 12%, `#61677F` 10%, `#D54A50` 9%, `#38383D` 9%, `#9498B5` 5%, `#BDC5ED` 3% |
+| Moving parts | None |
+
+## metro-train
+
+![metro-train](kenney-models/metro-train.webp)
+
+| | |
+|---|---|
+| Kit and file | Train Kit 1.1, `train-electric-subway-a.glb` |
+| Used for | A metro train |
+| Look | A grey metro train with a red line under its windows. |
+| Fit | Runs under the streets. It faces south (Z) in the file. |
+| Size in the file (X, Y, Z) | 1.35 × 1.57 × 2.6 |
+| As drawn (X, Y, Z) | 0.26 × 0.3 × 0.5 tiles, scaled by 0.19 |
+| Triangles | 1,544 |
+| Materials | colormap, texture `train.png` |
+| Colours in the file | `#A0A8C9` 32%, `#5E647C` 19%, `#8C91AE` 18%, `#BDC5ED` 10%, `#38383D` 10%, `#747A91` 7%, `#D54A50` 4% |
+| Moving parts | None |
+
+## traffic-light
+
+![traffic-light](kenney-models/traffic-light.webp)
+
+| | |
+|---|---|
+| Kit and file | City Kit - Roads 2.2, `traffic-light.glb` |
+| Used for | At a crossroads |
+| Look | A pale blue pole with a black and yellow traffic light on top. |
+| Fit | Stands on the pavement at a corner. |
+| Size in the file (X, Y, Z) | 0.12 × 0.52 × 0.09 |
+| As drawn (X, Y, Z) | 0.09 × 0.39 × 0.07 tiles, scaled by 0.77 |
+| Triangles | 212 |
+| Materials | colormap, texture `roads.png` |
+| Colours in the file | `#858CA7` 32%, `#ADB5D9` 18%, `#515566` 18%, `#666B80` 13%, `#99A1C1` 6%, `#FF9D36` 6%, `#FFCC5E` 6% |
+| Moving parts | None |
+
+## tram-rail-straight
+
+![tram-rail-straight](kenney-models/tram-rail-straight.webp)
+
+| | |
+|---|---|
+| Kit and file | Train Kit 1.1, `railroad-rail-straight.glb` |
+| Used for | Two tram tracks on top of a road tile that opens NS, one in each lane |
+| Look | Four thin pale rails in two pairs. |
+| Fit | Fills one road tile from north to south, and stands where the road stands: its rails reach just over the top of it. Each track is .17 from the middle. |
+| Size in the file (X, Y, Z) | 0.48 × 0.02 × 1 |
+| As drawn (X, Y, Z) | 0.48 × 0.02 × 1 tiles, scaled by 1 |
+| Triangles | 320 |
+| Materials | colormap, texture `train.png` |
+| Colours in the file | `#9498B5` 28%, `#A6ADD0` 28%, `#BDC5ED` 22%, `#7C8199` 22% |
+| Moving parts | None |
+
+## tram-rail-bend
+
+![tram-rail-bend](kenney-models/tram-rail-bend.webp)
+
+| | |
+|---|---|
+| Kit and file | Train Kit 1.1, `railroad-rail-straight.glb` |
+| Used for | Two tram tracks on top of a road tile that opens NW |
+| Look | The same rails in two arcs. |
+| Fit | Opens to the north and west. The tracks are arcs round the north-west corner of the tile, .33 and .67 from it, and meet those of the tiles beside it. |
+| Size in the file (X, Y, Z) | 0.74 × 0.02 × 0.74 |
+| As drawn (X, Y, Z) | 0.74 × 0.02 × 0.74 tiles, scaled by 1 |
+| Triangles | 1,216 |
+| Materials | colormap, texture `train.png` |
+| Colours in the file | `#9498B5` 36%, `#BDC5ED` 22%, `#7C8199` 22%, `#A6ADD0` 21% |
+| Moving parts | None |
+
+## tram-stop
+
+![tram-stop](kenney-models/tram-stop.webp)
+
+| | |
+|---|---|
+| Kit and file | City Kit - Commercial 2.1, `detail-overhang-wide.glb` |
+| Used for | At the kerb, for a street to the south of it |
+| Look | A flat white and dark grey roof on two posts. |
+| Fit | Stands on the pavement. It runs from west to east (X) and is open to the south. |
+| Size in the file (X, Y, Z) | 1 × 0.4 × 0.2 |
+| As drawn (X, Y, Z) | 0.4 × 0.16 × 0.08 tiles, scaled by 0.4 |
+| Triangles | 64 |
+| Materials | colormap, texture `commercial.png` |
+| Colours in the file | `#D3D3E3` 58%, `#474A58` 32%, `#F8F8FB` 10% |
+| Moving parts | None |
+
+## metro-entrance
+
+![metro-entrance](kenney-models/metro-entrance.webp)
+
+| | |
+|---|---|
+| Kit and file | Mini Skate 2.0, `steps-rail.glb` |
+| Used for | Stairs down to the metro. None of the kits has an entrance, so a few steps with a rail stand in for it |
+| Look | Three broad orange steps with a pale edge and a blue handrail. |
+| Fit | Stands on the pavement. |
+| Size in the file (X, Y, Z) | 0.8 × 0.55 × 1.2 |
+| As drawn (X, Y, Z) | 0.27 × 0.18 × 0.4 tiles, scaled by 0.33 |
+| Triangles | 224 |
+| Materials | colormap, texture `mini-skate.png` |
+| Colours in the file | `#B66545` 36%, `#D9835C` 21%, `#9793B1` 21%, `#B8B5D0` 11%, `#6794D9` 11% |
+| Moving parts | None |
+
+## rail-straight
+
+![rail-straight](kenney-models/rail-straight.webp)
+
+| | |
+|---|---|
+| Kit and file | Train Kit 1.1, `railroad-straight.glb` |
+| Used for | A railway tile that opens NS |
+| Look | Two pale rails on orange-brown sleepers. |
+| Fit | Fills one tile from north to south, on the grass, with the track in the middle. |
+| Size in the file (X, Y, Z) | 0.17 × 0.02 × 1 |
+| As drawn (X, Y, Z) | 0.17 × 0.02 × 1 tiles, scaled by 1 |
+| Triangles | 376 |
+| Materials | colormap, texture `train.png` |
+| Colours in the file | `#C77350` 28%, `#EC9368` 18%, `#9498B5` 16%, `#A6ADD0` 16%, `#BDC5ED` 12%, `#7C8199` 10% |
+| Moving parts | None |
+
+## rail-bend
+
+![rail-bend](kenney-models/rail-bend.webp)
+
+| | |
+|---|---|
+| Kit and file | Train Kit 1.1, `railroad-straight.glb` |
+| Used for | A railway tile that opens NW |
+| Look | The same track in an arc. |
+| Fit | Opens to the north and west. The track is an arc round the north-west corner of the tile, .5 from it. |
+| Size in the file (X, Y, Z) | 0.58 × 0.02 × 0.58 |
+| As drawn (X, Y, Z) | 0.58 × 0.02 × 0.58 tiles, scaled by 1 |
+| Triangles | 920 |
+| Materials | colormap, texture `train.png` |
+| Colours in the file | `#C77350` 29%, `#9498B5` 19%, `#E58D64` 18%, `#A6ADD0` 12%, `#BDC5ED` 12%, `#7C8199` 10% |
+| Moving parts | None |
+
+## rail-crossing
+
+![rail-crossing](kenney-models/rail-crossing.webp)
+
+| | |
+|---|---|
+| Kit and file | Train Kit 1.1, `railroad-straight.glb` |
+| Used for | The railway, from north to south, on top of a road tile that runs from east to west |
+| Look | The same track, a little higher. |
+| Fit | Stands where the road stands, on top of its tile, and its rails reach just over it. |
+| Size in the file (X, Y, Z) | 0.17 × 0.03 × 1 |
+| As drawn (X, Y, Z) | 0.17 × 0.03 × 1 tiles, scaled by 1 |
+| Triangles | 376 |
+| Materials | colormap, texture `train.png` |
+| Colours in the file | `#C77350` 28%, `#EC9368` 18%, `#9498B5` 16%, `#A6ADD0` 16%, `#BDC5ED` 12%, `#7C8199` 10% |
+| Moving parts | None |
+
+## rail-station
+
+![rail-station](kenney-models/rail-station.webp)
+
+| | |
+|---|---|
+| Kit and file | City Kit - Industrial 2.0, `building-s.glb` |
+| Used for | A railway station on its plot |
+| Look | A long white shed with a grey pitched roof and a row of yellow doors. |
+| Fit | Stands in the middle of its own plot, with its front to the south (Z). The track is on the tile south of it. |
+| Size in the file (X, Y, Z) | 2.12 × 0.84 × 0.92 |
+| As drawn (X, Y, Z) | 0.92 × 0.36 × 0.4 tiles, scaled by 0.43 |
+| Triangles | 876 |
+| Materials | colormap, texture `industrial.png` |
+| Colours in the file | `#82879D` 37%, `#6F7085` 34%, `#E8E8F0` 19%, `#D0D0E1` 6%, `#3E414D` 2%, `#FFB147` 2% |
+| Moving parts | None |
+
+## hospital
+
+![hospital](kenney-models/hospital.webp)
+
+| | |
+|---|---|
+| Kit and file | City Kit - Commercial 2.1, `building-e.glb` |
+| Used for | The hospital |
+| Look | A white building of two storeys in two wings, with a green awning over the door. |
+| Fit | Stands in the middle of its own plot, with its front to the south (Z). |
+| Size in the file (X, Y, Z) | 1.64 × 0.89 × 1.01 |
+| As drawn (X, Y, Z) | 0.89 × 0.48 × 0.54 tiles, scaled by 0.54 |
+| Triangles | 1,509 |
+| Materials | colormap, texture `commercial.png` |
+| Colours in the file | `#5F657C` 49%, `#E8E8F0` 24%, `#3D3F4B` 12%, `#797E95` 10%, `#D0D0E1` 2%, `#7EA6E1` 2%, `#36A076` 1% |
+| Moving parts | None |
+
+## police-station
+
+![police-station](kenney-models/police-station.webp)
+
+| | |
+|---|---|
+| Kit and file | City Kit - Commercial 2.1, `building-h.glb` |
+| Used for | The police station |
+| Look | A building of three storeys, the upper two dark grey, with a green awning along its front. |
+| Fit | Stands in the middle of its own plot, with its front to the south (Z). |
+| Size in the file (X, Y, Z) | 0.88 × 1.29 × 1.01 |
+| As drawn (X, Y, Z) | 0.71 × 1.03 × 0.81 tiles, scaled by 0.8 |
+| Triangles | 1,512 |
+| Materials | colormap, texture `commercial.png` |
+| Colours in the file | `#676C84` 57%, `#444653` 23%, `#D8D8E6` 11%, `#81869C` 4%, `#36A076` 3%, `#7DA6E1` 2%, `#4EB882` 1% |
+| Moving parts | None |
+
+## fire-station
+
+![fire-station](kenney-models/fire-station.webp)
+
+| | |
+|---|---|
+| Kit and file | City Kit - Industrial 2.0, `building-i.glb` |
+| Used for | The fire station |
+| Look | A white building with a grey pitched roof and a broad yellow door. |
+| Fit | Stands in the middle of its own plot, with its front to the south (Z). |
+| Size in the file (X, Y, Z) | 1.03 × 0.73 × 1.3 |
+| As drawn (X, Y, Z) | 0.69 × 0.49 × 0.87 tiles, scaled by 0.67 |
+| Triangles | 798 |
+| Materials | colormap, texture `industrial.png` |
+| Colours in the file | `#65657A` 53%, `#D8D8E6` 25%, `#797D92` 12%, `#3E414D` 4%, `#F3F3F8` 1%, `#D5805A` 1%, `#5AC487` 1%, `#329C74` 1% |
+| Moving parts | None |
+
+## garbage-depot
+
+![garbage-depot](kenney-models/garbage-depot.webp)
+
+| | |
+|---|---|
+| Kit and file | City Kit - Industrial 2.0, `building-k.glb` |
+| Used for | Where the garbage trucks go |
+| Look | A white workshop with a grey sawtooth roof. |
+| Fit | Stands in the middle of its own plot, with its front to the south (Z). |
+| Size in the file (X, Y, Z) | 1.3 × 0.77 × 0.91 |
+| As drawn (X, Y, Z) | 0.87 × 0.52 × 0.61 tiles, scaled by 0.67 |
+| Triangles | 702 |
+| Materials | colormap, texture `industrial.png` |
+| Colours in the file | `#65657A` 34%, `#505362` 34%, `#D8D8E6` 16%, `#797D92` 15%, `#F3F3F8` 1%, `#87AEE5` 1% |
+| Moving parts | None |
+
+## yard
+
+![yard](kenney-models/yard.webp)
+
+| | |
+|---|---|
+| Kit and file | City Kit - Industrial 2.0, `shipping-container-b.glb`, `detail-tank.glb`, `shipping-container-c.glb`, `shipping-container-a.glb` |
+| Used for | The construction yard |
+| Look | Shipping containers, blue-violet, green and red, one of them on top of two others, and a yellow tank. |
+| Fit | Stands in the middle of its own plot, with its front to the south (Z). It is open to the south. |
+| Size in the file (X, Y, Z) | 1.78 × 0.61 × 1.72 |
+| As drawn (X, Y, Z) | 0.94 × 0.32 × 0.91 tiles, scaled by 0.53 |
+| Triangles | 2,320 |
+| Materials | colormap, texture `industrial.png` |
+| Colours in the file | `#5F6CB0` 31%, `#7180D4` 15%, `#E05D4A` 15%, `#339C75` 10%, `#7E849F` 6%, `#FFC154` 6%, `#949BB9` 5%, `#51BA83` 5% |
+| Moving parts | None |
+
+## water-tower
+
+![water-tower](kenney-models/water-tower.webp)
+
+| | |
+|---|---|
+| Kit and file | City Kit - Industrial 2.0, `water-tower.glb` |
+| Used for | The water tower. Its tank is empty and open: the water is a model of its own |
+| Look | A dark lattice tower with a pale platform, and on it the four pale staves of a tank. |
+| Fit | Stands in the middle of its own plot, with its front to the south (Z). |
+| Size in the file (X, Y, Z) | 0.85 × 2.07 × 0.83 |
+| As drawn (X, Y, Z) | 0.45 × 1.09 × 0.44 tiles, scaled by 0.53 |
+| Triangles | 856 |
+| Materials | colormap, texture `industrial.png` |
+| Colours in the file | `#515463` 41%, `#F8F8FB` 13%, `#ADB5D9` 10%, `#8D93B1` 10%, `#D3D3E3` 10%, `#FFA63E` 8%, `#717388` 6%, `#3D3F4B` 1% |
+| Moving parts | None |
+
+## water
+
+![water](kenney-models/water.webp)
+
+| | |
+|---|---|
+| Kit and file | City Kit - Industrial 2.0, `water-tower.glb` |
+| Used for | The water in the tower, full |
+| Look | A blue drum with a paler top. |
+| Fit | The same place and scale as the tower. For a level from 0 to 1 in 3D, its height is scaled by the level and its foot stays where it is, .low × scale over the ground. In 2D its picture is drawn over the tower's, as wide as the level, round the same middle. |
+| Size in the file (X, Y, Z) | 0.73 × 1.01 × 0.73 |
+| As drawn (X, Y, Z) | 0.38 × 0.53 × 0.38 tiles, scaled by 0.53 |
+| Triangles | 104 |
+| Materials | colormap, texture `industrial.png` |
+| Colours in the file | `#5F75CB` 100% |
+| Moving parts | None |
+
+## scaffold
+
+![scaffold](kenney-models/scaffold.webp)
+
+| | |
+|---|---|
+| Kit and file | Mini Skate 2.0, `structure-wood.glb` |
+| Used for | Scaffolding all round a building, one lift high |
+| Look | A square frame of orange-brown beams: a post on each corner, two rails on each side, and braces. |
+| Fit | Goes round a building of up to .84 of the plot. The next lift stands on it, its own height further up. |
+| Size in the file (X, Y, Z) | 1 × 0.25 × 1 |
+| As drawn (X, Y, Z) | 0.98 × 0.25 × 0.98 tiles, scaled by 0.98 |
+| Triangles | 248 |
+| Materials | colormap, texture `mini-skate.png` |
+| Colours in the file | `#F1976C` 71%, `#C77451` 29% |
+| Moving parts | None |
+
+## crane
+
+![crane](kenney-models/crane.webp)
+
+| | |
+|---|---|
+| Kit and file | Factory Kit 3.0, `crane.glb` |
+| Used for | A crane at a building site |
+| Look | A dark grey crane with one long arm on three legs, and orange joints. |
+| Fit | Stands on the plot, with its arm along Z and its foot north of the middle. |
+| Size in the file (X, Y, Z) | 1.93 × 3.55 × 3.68 |
+| As drawn (X, Y, Z) | 0.42 × 0.77 × 0.8 tiles, scaled by 0.22 |
+| Triangles | 564 |
+| Materials | colormap, texture `factory.png` |
+| Colours in the file | `#6F6F95` 52%, `#8484AA` 31%, `#DB9856` 8%, `#58587F` 5%, `#C87551` 2%, `#42425B` 1%, `#F0B36A` 1% |
+| Moving parts | None |
+
+## boards
+
+![boards](kenney-models/boards.webp)
+
+| | |
+|---|---|
+| Kit and file | Survival Kit 2.0, `fence-fortified.glb` |
+| Used for | A hoarding of old boards round a building that has closed |
+| Look | A rough fence of orange-brown planks of different heights. |
+| Fit | Goes all the way round a plot, just inside its edge. |
+| Size in the file (X, Y, Z) | 0.97 × 0.22 × 0.97 |
+| As drawn (X, Y, Z) | 0.95 × 0.21 × 0.95 tiles, scaled by 0.98 |
+| Triangles | 960 |
+| Materials | colormap, texture `survival.png` |
+| Colours in the file | `#B46444` 79%, `#DB845D` 21% |
 | Moving parts | None |

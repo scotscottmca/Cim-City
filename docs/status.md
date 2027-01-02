@@ -11,7 +11,8 @@ description: "Where CimCity stands as of January 1, 2027: what's shipped, what's
 ## Shipped
 
 January 2:
-- **The rewrite pauses in the background, and has a resource budget** (#92, closed): while the window is minimised, or another program is in use, nothing is drawn, counted or moved. `app/measure.ps1` holds the exported app to statement 51's limits, and CI fails above a ceiling. On the development machine, in 3D: 1.5% of the processor in view, 0.0% in the background, 0.1% minimised, 1.0% for reading WMI, and 865 MB of memory. In the same change, the plots for the city's own services and what traffic, emergencies and building sites share.
+- **The rewrite pauses in the background, and has a resource budget** (#92, closed): while the window is minimised, or another program is in use, nothing is drawn, counted or moved. `app/measure.ps1` holds the exported app to statement 51's limits, and CI fails above a ceiling. On CI's machine, with four cores and no graphics card: 3.4% of the processor in view, 0.1% in the background, 0.0% minimised, 1.0% for reading WMI, and 488 MB of memory. In 3D on the development machine: 1.5%, 0.0%, 0.1%, 1.0% and 865 MB. The measurement found that the 2D view drew its whole window in every frame, 27% of the processor, which is fixed. In the same change, the plots for the city's own services and what traffic, emergencies and building sites share.
+- **The models for traffic, transit, emergency services, construction and the water tower** (#96): 34 new ones in both sets, all of them from ANIMPIC's packs in the real set. The features that use them follow.
 
 January 1:
 - **Phase 1 of the rewrite is finished and validated** (`docs/intent/phase-1.md`): a table with every promise of the milestone "Explore the city" and what proves it, and a first baseline of processor use and memory for #92. One check is for later: a Session Host session (#140). Phase 2 is version 1, and starts with #92.
@@ -138,8 +139,8 @@ The owner has decided on a rewrite on a C# game engine (`docs/intent/INTENT.md`,
 | #93 | P3 | v1 | Rewrite: relaunch as admin | Can start. |
 | #94 | P3 | v1 | Rewrite: usage ping | The Worker, the ping and the privacy page. |
 | #95 | P3 | v1 | Rewrite: carry over what's kept | Can start. |
-| #96 | P3 | v1 | Rewrite: ANIMPIC's art for the whole city | The city is done. Left: more houses and a clearer view from far away, then transit and traffic. |
-| #104 | P3 | v1 | Rewrite: Blender models for what ANIMPIC's packs lack | People. ANIMPIC's town pack has the garbage truck and the taxi. |
+| #96 | P3 | v1 | Rewrite: ANIMPIC's art for the whole city | The city is done. Left: more houses and a clearer view from far away. |
+| #104 | P3 | v1 | Rewrite: Blender models for what ANIMPIC's packs lack | People. |
 | #141 | P3 | v1 | Rewrite: an open building follows its class in real time | Can start. |
 | #142 | P3 | v1 | Rewrite: the Services desk | Can start. |
 | #143 | P3 | v1 | Rewrite: weather, the processor as the sky and memory as a water tower | Being built. |
