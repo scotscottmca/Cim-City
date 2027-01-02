@@ -5,14 +5,30 @@ using System.Linq;
 // A plot where taxis wait, and the road tile it faces.
 sealed record Rank(Cell Plot, Cell Front);
 
-// What the taxi tour (#86) needs on the map besides roads and buildings: the ranks it leaves from, and a board for each district. The gates over the
-// roads into a namespace are in Settlement. No Godot here. The same city always has them in the same places.
+// What the city itself has a building for (statements 23 to 27, 61 and 63). The order is the order in which a place gets them.
+enum Duty { Water, Yard, Hospital, Police, Fire, Garbage }
+
+// One of those: its plot, and the road tile it faces.
+sealed record Service(Duty Duty, Settlement Place, Cell Plot, Cell Front);
+
+// What's on the map besides roads and the buildings of classes: the ranks that the taxi tour (#86) leaves from, a board for each district, and the city's own
+// services. The gates over the roads into a namespace are in Settlement. No Godot here. The same city always has them in the same places.
 sealed class Sights
 {
     // One in every place that can be read, and one in every district of a city, on the spare plot nearest the middle of it.
     public IReadOnlyList<Rank> Ranks { get; }
     // The road tile whose kerb the board stands on, in the middle of the district.
     public IReadOnlyDictionary<District, Cell> Boards { get; }
+
+    // On spare plots nearest the centre: all of them in the biggest place, and all but the water tower in every other city and town that has room. They take
+    // half of those plots at most, because a new class needs one too.
+    public IReadOnlyList<Service> Services { get; }
+
+    // The one that serves a place on the map, or null where the whole map has none.
+    public Service? Nearest(Duty duty, Cell to) => Services.Where(s => s.Duty == duty).MinBy(s => (Far(s.Plot, (to.X, to.Y)), s.Plot));
+
+    // The spare plots that nothing stands on but trees.
+    public IReadOnlySet<Cell> Free { get; }
 
     public Sights(CityMap map)
     {
@@ -35,11 +51,27 @@ sealed class Sights
                 if (parks.Parks.Count > 0)
                 {
                     var plot = parks.Parks.OrderBy(c => Far(c, parks.middle)).ThenBy(c => c).First();
-                    // Towards the viewer, where there's a street on that side.
-                    ranks.Add(new Rank(plot, new[] { 2, 1, 3, 0 }.Select(w => plot + Cell.Ways[w]).First(map.Roads.Contains)));
+                    ranks.Add(new Rank(plot, Facing(plot)));
                 }
         }
         (Ranks, Boards) = (ranks, boards);
+
+        var services = new List<Service>();
+        var used = ranks.Select(r => r.Plot).ToHashSet();
+        var biggest = map.Settlements.Where(s => s.Town.Problem == null).MaxBy(s => s.Town.Classes.Count);
+        foreach (var s in map.Settlements.Where(s => s.Town.Problem == null && (s == biggest || s.Kind != Kind.Village)))
+        {
+            var free = s.Districts.SelectMany(d => d.Parks).Where(c => !used.Contains(c)).OrderBy(c => Far(c, (s.Centre.X, s.Centre.Y))).ThenBy(c => c).ToList();
+            foreach (var (duty, plot) in Enum.GetValues<Duty>().Where(d => d != Duty.Water || s == biggest).Zip(free.Take(s == biggest ? free.Count : (free.Count + 1) / 2)))
+            {
+                services.Add(new Service(duty, s, plot, Facing(plot)));
+                used.Add(plot);
+            }
+        }
+        (Services, Free) = (services, map.Settlements.SelectMany(s => s.Districts).SelectMany(d => d.Parks).Where(c => !used.Contains(c)).ToHashSet());
+
+        // Towards the viewer, where there's a street on that side.
+        Cell Facing(Cell plot) => new[] { 2, 1, 3, 0 }.Select(w => plot + Cell.Ways[w]).First(map.Roads.Contains);
     }
 
     static (double x, double y) Middle(IEnumerable<Cell> cells) => cells.ToList() is { Count: > 0 } all ? (all.Average(c => c.X), all.Average(c => c.Y)) : (0, 0);

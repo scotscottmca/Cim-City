@@ -48,6 +48,8 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
     public float Wide { get; private set; } = 60;
     internal int Pieces { get; private set; }
     internal int Moving { get; private set; }
+    internal int Draws { get; private set; }   // how often the city has been drawn
+    internal bool Paused;                      // the app is in the background
     internal int Drawn => _movers.Values.Sum(m => m.VisibleInstanceCount);   // of those, in 3D
     internal Building? Landmark { get; private set; }   // the computer's tower, with its label. Null where there's none
     internal readonly Label Label = BlueSign(), Sight = BlueSign();   // the second is for where the taxi tour is
@@ -94,16 +96,18 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
             foreach (var p in Scenery.Around(ground, problem.Mark)) Put(p);
         }
         foreach (var c in map.Settlements.SelectMany(s => s.Gates)) Put(Scenery.Gate(map, c));
-        var ranks = map.Sights.Ranks.Select(r => r.Plot).ToHashSet();
+        foreach (var s in map.Sights.Services)
+            if (Scenery.Of(s) is { } service) { Of(s.Plot.X, s.Plot.Y).Paving.Add(Scenery.Paved(s.Plot)); Put(service); }
+            else foreach (var p in Scenery.Park(s.Plot)) Put(p);
         foreach (var r in map.Sights.Ranks)
         {
-            Of(r.Plot.X, r.Plot.Y).Paving.Add(Scenery.Under(r));
+            Of(r.Plot.X, r.Plot.Y).Paving.Add(Scenery.Paved(r.Plot));
             foreach (var p in Scenery.Rank(r)) Of(r.Plot.X, r.Plot.Y).Others.Add(p);
         }
         foreach (var d in map.Settlements.SelectMany(s => s.Districts))
         {
             if (map.Sights.Boards.TryGetValue(d, out var board)) Put(Scenery.Board(map, board));
-            foreach (var c in d.Parks) if (!ranks.Contains(c)) foreach (var p in Scenery.Park(c)) Put(p);
+            foreach (var c in d.Parks) if (map.Sights.Free.Contains(c)) foreach (var p in Scenery.Park(c)) Put(p);
             foreach (var b in d.Buildings)
             {
                 Of(b.At.X, b.At.Y).Buildings.Add(b);
@@ -161,7 +165,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
         _changed.Add(BlockAt(b.At.X, b.At.Y));
     }
 
-    // Where the crews are now. It's drawn only when there's one in view, and less often when the processor has to draw.
+    // Where everything that moves is now. It's drawn only when there's one in view, and less often when the processor has to draw.
     internal void Move(IReadOnlyList<Piece> pieces, double delta)
     {
         Moving = pieces.Count;
@@ -174,25 +178,30 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
             foreach (var many in _movers.Values) many.VisibleInstanceCount = 0;
             foreach (var g in pieces.GroupBy(p => p.Model))
             {
-                if (!_movers.TryGetValue(g.Key, out var many)) _port.AddChild(In3D(g.Key, _movers[g.Key] = many = Many3D(g.Key, Most)));
-                if (many.VisibleInstanceCount < 0) many.VisibleInstanceCount = 0;   // a new one starts at -1, for all of them
-                foreach (var p in g.Take(Most)) Put3D(many, many.VisibleInstanceCount++, p, 1);
+                if (!_movers.TryGetValue(g.Key, out var many)) _port.AddChild(In3D(g.Key, _movers[g.Key] = many = Many3D(g.Key, Room)));
+                var n = g.Count();
+                if (many.InstanceCount < n) many.InstanceCount = n * 2;
+                many.VisibleInstanceCount = n;
+                n = 0;
+                foreach (var p in g) Put3D(many, n++, p, 1);
             }
         }
         else
             foreach (var shadow in new[] { false, true })
             {
-                if (!_sprites.TryGetValue(shadow, out var many)) _layers[shadow ? 2 : 4].AddChild(In2D(shadow, _sprites[shadow] = many = Many2D(Most * 5)));
-                many.VisibleInstanceCount = Math.Min(pieces.Count, Most * 5);
+                if (!_sprites.TryGetValue(shadow, out var many)) _layers[shadow ? 2 : 4].AddChild(In2D(shadow, _sprites[shadow] = many = Many2D(Room)));
+                if (many.InstanceCount < pieces.Count) many.InstanceCount = pieces.Count * 2;
+                many.VisibleInstanceCount = pieces.Count;
                 for (var n = 0; n < many.VisibleInstanceCount; n++) Put2D(many, n, pieces[n], shadow, 1);
             }
         Redraw();
     }
-    const int Most = Crews.AtOnce * 3;   // of one model: a crew puts out three cones
+    const int Room = 32;   // at first, in the MultiMesh for what moves
 
     // Not for every building that changes: counting goes on for minutes.
     public override void _Process(double delta)
     {
+        if (Paused) return;
         if (Indoors) Walk((float)delta);
         if ((_since += delta) < 1 || _changed.Count == 0 || Indoors || !IsVisibleInTree()) return;
         _since = 0;
@@ -434,6 +443,7 @@ public partial class CityView : TextureRect   // and CityView.Inside.cs, CityVie
         PutUpLabel();
         PutUpSight();
         _port.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+        Draws++;
         QueueRedraw();
     }
 

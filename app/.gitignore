@@ -9,3 +9,4 @@ out/
 no-controllers.*
 !no-controllers.c
 !no-controllers.gdextension
+gdunit4_testadapter_v*/

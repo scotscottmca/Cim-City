@@ -27,6 +27,11 @@ public partial class Main : Control   // and Main.Tour.cs
     internal static TimeSpan Fresh = TimeSpan.FromSeconds(30);   // see Census
     internal static TimeSpan Often = TimeSpan.FromSeconds(10);
     internal static double Hurry = 1;                            // how much faster the taxi tour goes
+    internal static Func<Main, bool> Away = InBackground;
+
+    // Minimised, or another program is in use (statement 52). One of our own dialogs is a window too.
+    internal static bool InBackground(Main app) => InBackground(app.GetWindow().Mode == Window.ModeEnum.Minimized, DisplayServer.GetWindowList().Select(w => DisplayServer.WindowIsFocused(w)));
+    internal static bool InBackground(bool minimised, IEnumerable<bool> focused) => minimised || !focused.Any(f => f);
 
     // Windows' own ID for this machine. It goes straight into Dice.Device, which hashes it, and nowhere else (statement 15).
     internal static string ReadMachineId()
@@ -199,13 +204,27 @@ public partial class Main : Control   // and Main.Tour.cs
 
     public override void _Process(double delta)
     {
+        if (_census == null || _crews == null) { TakeCounts(); return; }
+        if (Pause(Away(this))) return;
         TakeCounts();
-        if (_census == null || _crews == null) return;
-        if (_census.Paused = GetWindow().Mode == Window.ModeEnum.Minimized) return;
         _crews.Advance(delta, _city.Resize);
-        var taxi = Drive(delta);
-        if (_city.Visible) _city.Move(taxi is { } t ? [.. _crews.Pieces, t] : _crews.Pieces.ToList(), delta);
+        var moving = _crews.Pieces.ToList();
+        if (Drive(delta) is { } taxi) moving.Add(taxi);
+        foreach (var some in _moving) moving.AddRange(some(delta));
+        if (_city.Visible) _city.Move(moving, delta);
     }
+    // What else moves: each gets the seconds since the last time, and says where its pieces are now. Never called while the app is in the background.
+    readonly List<Func<double, IEnumerable<Piece>>> _moving = [];
+
+    // In the background nothing is read, moves or is drawn, and the window looks only a few times a second whether it's in use again.
+    bool Pause(bool away)
+    {
+        if (away == _census!.Paused) return away;
+        (_census.Paused, _city.Paused, Engine.MaxFps) = (away, away, away ? 4 : _pace);
+        _log.Write(away ? "paused: minimised or in the background" : "goes on");
+        return away;
+    }
+    readonly int _pace = Engine.MaxFps;
 
     // The sign over the city: the class whose building is under the pointer, or the namespace whose ground is closed off.
     void PutUpSign(Building? b, Settlement? closed)
