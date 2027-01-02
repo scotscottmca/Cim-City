@@ -109,8 +109,10 @@ public partial class SceneTest
         Main.Settings.Save(Choice.TwoD);
         Work(.35, 12e6);
         var (main, city, home) = await OpenAtWork();
-        for (var i = 0; i < 400 && main.Traffic!.Pieces.Count(p => Math.Abs(p.X - home.At.X) < 8 && Math.Abs(p.Y - home.At.Y) < 8) < 10; i++) await _runner!.AwaitMillis(100);
-        city.Look(new Vector2(home.At.X, home.At.Y), 16);
+        List<Piece> Near(float x, float y) => [.. main.Traffic!.Pieces.Where(p => Math.Abs(p.X - x) < 5 && Math.Abs(p.Y - y) < 4)];
+        for (var i = 0; i < 400 && Near(home.At.X, home.At.Y).Count < 6; i++) await _runner!.AwaitMillis(100);
+        var most = main.Traffic!.Pieces.MaxBy(p => Near(p.X, p.Y).Count);   // where the most cars are, wherever the layout puts the building
+        city.Look(new Vector2(most.X, most.Y), 14);
         var layer = city.Sprites!.GetChild<Node2D>(0);   // without the lamps, which shine at night
         async Task<List<float>> Seen(bool cars)
         {
@@ -119,7 +121,7 @@ public partial class SceneTest
             await _runner.Scene().ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             var img = _runner.Scene().GetViewport().GetTexture().GetImage();
             var at = (Vector2I)city.GlobalPosition;
-            return [.. from y in Enumerable.Range(250, (int)city.Size.Y - 260) from x in Enumerable.Range(0, (int)city.Size.X) select img.GetPixel(at.X + x, at.Y + y).Luminance];   // under the sign
+            return [.. from y in Enumerable.Range(0, (int)city.Size.Y) from x in Enumerable.Range(0, (int)city.Size.X) select img.GetPixel(at.X + x, at.Y + y).Luminance];
         }
         async Task<float> Cars()
         {

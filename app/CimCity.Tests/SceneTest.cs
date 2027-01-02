@@ -43,6 +43,7 @@ public partial class SceneTest
         CityView.Hold = 0;
         Main.StandsStill = _ => false;   // Windows Server shows no animations by default
         Main.Wires = new(() => [], () => 0, () => 0, () => new HashSet<int>(), _ => new MemoryStream());
+        (Main.Looks, Main.Pace) = (new Looks(), 1);   // nothing is wrong
         Main.Away = _ => false;   // a runner's test window may never have the focus
         Main.Restart = (_, args) => { _restarts.Add(string.Join(" ", args)); return true; };
     }
@@ -58,6 +59,7 @@ public partial class SceneTest
         Main.Processes = Pulse.Windows;
         Main.Wires = Wiring.Windows;
         Main.StandsStill = city => city.Still;
+        Main.Looks = Looks.Windows;
         Engine.MaxFps = 30;
         Directory.Delete(_dir, true);
     }
