@@ -102,18 +102,24 @@ sealed class Course
     readonly List<double> _far = [0];   // how far along each point is
     public double Length => _far[^1];
 
-    public Course(IReadOnlyList<Cell> way)
+    // right is how far it keeps to the right of the middle, for two tracks side by side. from is the same for where it starts, when that's on another one.
+    public Course(IReadOnlyList<Cell> way, double right = 0, double? from = null)
     {
         for (var n = 0; n < way.Count; n++)
         {
-            Cell c = way[n], came = n > 0 ? c - way[n - 1] : default, goes = n < way.Count - 1 ? way[n + 1] - c : default;
-            if (n == 0 || n == way.Count - 1 || came == goes || came == goes * -1) { Add(c.X, c.Y); continue; }
+            Cell c = way[n], came = n > 0 ? c - way[n - 1] : way.Count > 1 ? way[1] - c : default, goes = n < way.Count - 1 ? way[n + 1] - c : came;
+            if (came == goes)
+            {
+                var side = n == 0 ? from ?? right : right;
+                Add(c.X - came.Y * side, c.Y + came.X * side);
+                continue;
+            }
             // A quarter of a circle round the corner that both sides share.
-            double x = c.X + (goes.X - came.X) / 2.0, y = c.Y + (goes.Y - came.Y) / 2.0;
+            double x = c.X + (goes.X - came.X) / 2.0, y = c.Y + (goes.Y - came.Y) / 2.0, far = goes == came.Turned() ? .5 - right : .5 + right;
             for (var k = 0; k <= 6; k++)
             {
                 var turn = k / 6.0 * Math.PI / 2;
-                Add(x - goes.X * .5 * Math.Cos(turn) + came.X * .5 * Math.Sin(turn), y - goes.Y * .5 * Math.Cos(turn) + came.Y * .5 * Math.Sin(turn));
+                Add(x - goes.X * far * Math.Cos(turn) + came.X * far * Math.Sin(turn), y - goes.Y * far * Math.Cos(turn) + came.Y * far * Math.Sin(turn));
             }
         }
     }
@@ -132,25 +138,38 @@ sealed class Course
         _points.Add((x, y));
     }
 
+    // Before its start and after its end it goes straight on.
     public (double x, double y) At(double far)
     {
-        far = Math.Clamp(far, 0, Length);
-        var n = _far.BinarySearch(far);
-        if (n >= 0) return _points[n];
-        n = ~n;
+        if (_points.Count < 2) return _points[0];
+        var n = Math.Clamp(_far.BinarySearch(far) is var found && found < 0 ? ~found : found, 1, _points.Count - 1);
         var u = (far - _far[n - 1]) / (_far[n] - _far[n - 1]);
         return (_points[n - 1].x + (_points[n].x - _points[n - 1].x) * u, _points[n - 1].y + (_points[n].y - _points[n - 1].y) * u);
     }
 
-    // A vehicle of this length with its middle this far along. They all face south in their files, and turn clockwise from there.
-    public Piece On(int vehicle, double far, double length, bool back = false, float up = 0)
+    // How far along the nearest of its points to a place is.
+    public double Nearest(double x, double y) => _far[Enumerable.Range(0, _points.Count).MinBy(n => (_points[n].x - x) * (_points[n].x - x) + (_points[n].y - y) * (_points[n].y - y))];
+
+    // A vehicle with its middle this far along. They all face south in their files, and turn clockwise from there. back is for one that looks the other way.
+    public Piece On(int vehicle, double far, bool back = false, float up = 0)
     {
-        double reach = length * .35, most = Math.Max(reach, Length - reach);
-        far = Math.Clamp(far, Math.Min(reach, most), most);
+        const double reach = .15;
         var (behind, ahead) = (At(far - reach), At(far + reach));
         if (back) (behind, ahead) = (ahead, behind);
         double turn = Math.Atan2(behind.x - ahead.x, ahead.y - behind.y);
         var quarter = (int)Math.Round(turn / (Math.PI / 2));
         return new Piece(vehicle, (quarter + 4) % 4, (float)((behind.x + ahead.x) / 2), (float)((behind.y + ahead.y) / 2), (float)(turn - quarter * Math.PI / 2), up);
+    }
+
+    // Where something is after this long: it pulls out, goes at this speed and stops at the end.
+    const double Off = 1.5;   // seconds to get up to speed, and to stop
+    public static double Lasts(double length, double speed) => length > speed * Off ? length / speed + Off : 2 * Math.Sqrt(length * Off / speed);
+    public static double Gone(double length, double speed, double time)
+    {
+        var lasts = Lasts(length, speed);
+        if (time <= 0) return 0;
+        if (time >= lasts) return length;
+        if (time > lasts / 2) return length - Gone(length, speed, lasts - time);
+        return time < Off ? speed / Off * time * time / 2 : speed * (time - Off / 2);
     }
 }
